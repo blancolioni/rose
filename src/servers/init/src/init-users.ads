@@ -229,6 +229,7 @@ package Init.Users is
       Observing       : Rose.Capabilities.Capability;
       Zones           : Rose.Capabilities.Capability;
       Random          : Rose.Capabilities.Capability;
+      Sink            : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -255,7 +256,9 @@ package Init.Users is
    --  or null if there is none. Zones is zones's Time.Zones, which petal
    --  gets the user's zone from (ADR 0079, section 5; #2158), or null.
    --  Random is the random driver's Entropy.Random, which petal gives
-   --  the Entropy.Random_Service role (ADR 0016; #1874), or null.
+   --  the Entropy.Random_Service role (ADR 0016; #1874), or null. Sink
+   --  is its Entropy.Sink, for the Entropy.Sink_Service role (#1875), or
+   --  null.
    --  False if it can't be launched.
 
    function Start_Lock

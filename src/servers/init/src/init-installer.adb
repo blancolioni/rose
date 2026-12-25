@@ -340,6 +340,21 @@ package body Init.Installer is
                Cap := Init_Caps.Get_Ticks_64_Cap;
             elsif N = "timer" and then Count = 0 then
                Cap := Init.Boot.Timer_Interface_Cap;
+            elsif N = "ata-timings" and then Count = 0 then
+
+               --  ata's Entropy.Timings, which the random driver takes
+               --  the disk's timings from (ADR 0016, section 4;
+               --  #1875). A restored cap to it names ata's endpoint by
+               --  its id, so it reaches each boot's ata (ADR 0080).
+
+               Cap := Init.Boot.ATA_Timings_Cap;
+            elsif N = "boot-console" and then Count = 0 then
+
+               --  The boot console's Writer, for a driver installed
+               --  before the persistent console, which the boot
+               --  console passes its text to (#1875).
+
+               Cap := Init.Boot.Console_Interface_Cap;
             elsif N = "register-interrupt" and then Count = 1 then
                Cap := Init.Grants.Interrupt (Owner, Values (1));
             elsif N = "device-page" and then Count = 1 then

@@ -37,6 +37,7 @@ procedure Rose.Core.Petal
    Zones_Service  : in out Rose.Interfaces.Time.Zones.Zones_Object'Class;
    Random_Service : in out
      Rose.Interfaces.Entropy.Random.Random_Object'Class;
+   Sink_Service   : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -64,7 +65,8 @@ begin
    --  with the Time.Zone_Service role, and zones's Time.Zones to those
    --  with the Time.Zones_Service role (ADR 0079, section 5; #2158).
    --  It gives the random driver's Entropy.Random to the commands
-   --  with the Entropy.Random_Service role (ADR 0016; #1874).
+   --  with the Entropy.Random_Service role (ADR 0016; #1874), and its
+   --  Entropy.Sink to those with the Entropy.Sink_Service role (#1875).
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
@@ -95,6 +97,7 @@ begin
      (Viewing_Kinds.Viewing_Kind_Table_Cap);
    Standard.Petal.Zones.Set_Zones (Zones_Service.Zones_Cap);
    Standard.Petal.Command_Launch.Set_Random (Random_Service.Random_Cap);
+   Standard.Petal.Command_Launch.Set_Sink (Sink_Service.Sink_Cap);
    Standard.Petal.Session.Run_Startup_File (Startup);
 
    --  Not interactive, petal runs only the startup file, such as the

@@ -6,7 +6,9 @@ with Rose.Interfaces.Objects;
 
 procedure Rose.Core.Random_Test
   (Random_Service : in out
-     Rose.Interfaces.Entropy.Random.Random_Object'Class)
+     Rose.Interfaces.Entropy.Random.Random_Object'Class;
+   Sink_Service   : in out
+     Rose.Interfaces.Entropy.Sink.Sink_Object'Class)
 is
    use type Ada.Streams.Stream_Element_Array;
    use type Ada.Streams.Stream_Element_Offset;
@@ -19,6 +21,18 @@ is
    Seeded        : Boolean;
 
 begin
+   if Sink_Service.Sink_Cap = Rose.Capabilities.Null_Capability then
+      Ada.Text_IO.Put_Line ("sink: none");
+   else
+      begin
+         Sink_Service.Add ((1, 2, 3, 4, 5, 6, 7, 8));
+         Ada.Text_IO.Put_Line ("sink: added");
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Ada.Text_IO.Put_Line ("sink: unreachable");
+      end;
+   end if;
+
    if Random_Service.Random_Cap = Rose.Capabilities.Null_Capability then
       Ada.Text_IO.Put_Line ("random: none");
       return;

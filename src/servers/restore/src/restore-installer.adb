@@ -7,9 +7,11 @@ with Rose.Console_IO;
 
 with Rose.Invocation;
 with Rose.Launch_Calls;
+with Rose.Launch_Manifests;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Devices.Network_Device.Client;
+with Rose.Interfaces.Caps.Constructor.Client;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Files.File.Client;
@@ -77,7 +79,10 @@ package body Restore.Installer is
    --  cap set server's Constructor as its Caps.Cap_Set_Service, and with
    --  input's Input_Sources as Devices.Input_Sources_Service if Flags has
    --  Requires_Input_Sources (#1779), and with random's Entropy.Random as
-   --  Entropy.Random_Service once random is installed (#1874). First,
+   --  Entropy.Random_Service and its Entropy.Sink as
+   --  Entropy.Sink_Service once random is installed (#1874, #1875), and
+   --  with a new Entropy.Source of random's as Entropy.Source_Service if
+   --  Flags has Requires_Entropy (#1875). First,
    --  Second and Third are its first three results, or null for each it
    --  doesn't have, as for a command with no results, and all are null
    --  if its launch call failed, which the console reports with Name
@@ -188,6 +193,15 @@ package body Restore.Installer is
    --  random's Entropy.Random, which each command that the install
    --  launches after it is given as its role Entropy.Random_Service
    --  (ADR 0016, #1874).
+   Entropy_Sink_Cap       : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  random's Entropy.Sink, which each command that the install
+   --  launches after it is given as its role Entropy.Sink_Service
+   --  (#1875).
+   Entropy_Sources_Cap    : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  random's Constructor of Entropy.Source objects, one for each
+   --  command with Requires_Entropy (#1875).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -350,8 +364,9 @@ package body Restore.Installer is
    procedure Send_Clock (Admin_Cap : Rose.Capabilities.Capability);
 
    procedure Send_Random (Random : Rose.Capabilities.Capability);
-   --  Give init random's Entropy.Random (ADR 0016; #1874), and keep
-   --  it for the commands launched after it.
+   --  Give init random's Entropy.Random (ADR 0016; #1874) and its
+   --  Entropy.Sink (#1875), and keep Random for the commands launched
+   --  after it.
 
    procedure Send_Network (Stack_Cap : Rose.Capabilities.Capability);
    --  Give init the Remote_Hosts, Status and Local_Ports ancestors of
@@ -675,6 +690,8 @@ package body Restore.Installer is
                Matches := Word = "requires_block_devices";
             when Provides_Random =>
                Matches := Word = "provides_random";
+            when Requires_Entropy =>
+               Matches := Word = "requires_entropy";
          end case;
 
          if Matches then
@@ -1533,6 +1550,8 @@ package body Restore.Installer is
                         --  for the feeds (#1875).
 
                         if Flags (Provides_Random) then
+                           Entropy_Sink_Cap := Second_Result;
+                           Entropy_Sources_Cap := Third_Result;
                            Send_Random (Public);
                         end if;
 
@@ -1663,6 +1682,52 @@ package body Restore.Installer is
       Launcher  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Endpoint  : Rose.Capabilities.Capability;
       Params    : aliased Rose.Invocation.Invocation_Record;
+      Roles     : Rose.Capabilities.Capability_Array (1 .. 6) :=
+                    (others => Rose.Capabilities.Null_Capability);
+      Count     : Natural := 0;
+
+      procedure Add_Role
+        (Role : String;
+         Cap  : Rose.Capabilities.Capability);
+      --  Send Cap as the command's role Role, if it isn't null.
+
+      function New_Source return Rose.Capabilities.Capability;
+      --  A new Entropy.Source from random, or null if there is no
+      --  random, or it makes no more.
+
+      --------------
+      -- Add_Role --
+      --------------
+
+      procedure Add_Role
+        (Role : String;
+         Cap  : Rose.Capabilities.Capability)
+      is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Count := Count + 1;
+            Roles (Count) := Cap;
+            Rose.Launch_Calls.Add_Name
+              (Rose.Launch_Manifests.Cap_Entry, Role);
+         end if;
+      end Add_Role;
+
+      ----------------
+      -- New_Source --
+      ----------------
+
+      function New_Source return Rose.Capabilities.Capability is
+         Sources : Rose.Interfaces.Caps.Constructor.Client
+           .Constructor_Client;
+      begin
+         if Entropy_Sources_Cap = Rose.Capabilities.Null_Capability then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         Rose.Interfaces.Caps.Constructor.Client.Open
+           (Sources, Entropy_Sources_Cap);
+         return Rose.Interfaces.Caps.Constructor.Client.Create (Sources);
+      end New_Source;
+
    begin
       First := Rose.Capabilities.Null_Capability;
       Second := Rose.Capabilities.Null_Capability;
@@ -1685,22 +1750,23 @@ package body Restore.Installer is
       --  install caps has no room for, after its console and usb's
       --  registry (#1779).
 
+      --  A command takes the roles it declares, and the rest are
+      --  dropped. There can be more than four, so each is named and
+      --  they are sent together (#234).
+
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Cap_Set_Service", Cap_Set_Service_Cap);
-      if Clock_Service_Cap /= Rose.Capabilities.Null_Capability then
-         Rose.Launch_Calls.Send_Cap
-           (Params, "Time.Clock_Service", Clock_Service_Cap);
-      end if;
-      if Random_Service_Cap /= Rose.Capabilities.Null_Capability then
-         Rose.Launch_Calls.Send_Cap
-           (Params, "Entropy.Random_Service", Random_Service_Cap);
+      Add_Role ("Caps.Cap_Set_Service", Cap_Set_Service_Cap);
+      Add_Role ("Time.Clock_Service", Clock_Service_Cap);
+      Add_Role ("Entropy.Random_Service", Random_Service_Cap);
+      Add_Role ("Entropy.Sink_Service", Entropy_Sink_Cap);
+      if Flags (Requires_Entropy) then
+         Add_Role ("Entropy.Source_Service", New_Source);
       end if;
       if Flags (Requires_Input_Sources) then
-         Rose.Launch_Calls.Send_Cap
-           (Params, "Devices.Input_Sources_Service", Input_Sources_Cap);
+         Add_Role ("Devices.Input_Sources_Service", Input_Sources_Cap);
       end if;
+      Rose.System_Calls.Send_Caps (Params, Roles (1 .. Count));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 4);
@@ -2131,6 +2197,7 @@ package body Restore.Installer is
 
       Rose.System_Calls.Initialize_Send (Params, Init_Cap);
       Rose.System_Calls.Send_Cap (Params, Random);
+      Rose.System_Calls.Send_Cap (Params, Entropy_Sink_Cap);
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(101));
       Rose.System_Calls.Invoke_Capability (Params);

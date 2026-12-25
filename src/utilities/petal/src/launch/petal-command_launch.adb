@@ -132,6 +132,11 @@ package body Petal.Command_Launch is
    --  The random driver's Entropy.Random, for the
    --  Entropy.Random_Service role (ADR 0016; #1874), or null.
 
+   Sink_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Sink, for the Entropy.Sink_Service
+   --  role (#1875), or null.
+
    Stats_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
@@ -4144,6 +4149,11 @@ package body Petal.Command_Launch is
                   --  can't do without random bytes (#1874).
 
                   Caps (Role.Cap_Index + 1) := Random_Cap;
+               when Sink_Service_Cap =>
+
+                  --  As for Random_Service: null without random.
+
+                  Caps (Role.Cap_Index + 1) := Sink_Cap;
                when System_Statistics_Service_Cap =>
                   if Stats_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no statistics to give the command");
@@ -5966,6 +5976,15 @@ package body Petal.Command_Launch is
            (Command_Launch.Rights, Rights_Cap);
       end if;
    end Set_Registry;
+
+   --------------
+   -- Set_Sink --
+   --------------
+
+   procedure Set_Sink (Sink : Rose.Capabilities.Capability) is
+   begin
+      Sink_Cap := Sink;
+   end Set_Sink;
 
    -----------------------
    -- Start_Interpreter --

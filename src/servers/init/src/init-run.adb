@@ -85,6 +85,10 @@ package body Init.Run is
                         Rose.Capabilities.Null_Capability;
    --  The random driver's Entropy.Random, which init gives the
    --  supervisor (ADR 0016; #1874), or null.
+   Sink_Cap         : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Sink, which init gives the
+   --  supervisor (#1875), or null.
    Exec_Interface_Cap : Rose.Capabilities.Capability :=
                           Rose.Capabilities.Null_Capability;
    --  exec's Processes.Exec, which init gives the packages server.
@@ -1187,9 +1191,11 @@ package body Init.Run is
             elsif Params.Data (1) = 101 then
 
                --  random is running, and cap 0 is its Entropy.Random
-               --  (ADR 0016; #1874).
+               --  (ADR 0016; #1874), and cap 1 its Entropy.Sink
+               --  (#1875).
 
                Random_Cap := Params.Caps (0);
+               Sink_Cap := Params.Caps (1);
             elsif Params.Data (1) = 95 then
 
                --  The userland cap set server is running, and cap 0 is
@@ -1825,6 +1831,7 @@ package body Init.Run is
          Observing       => Observing_Cap,
          Zones           => Zones_Cap,
          Random          => Random_Cap,
+         Sink            => Sink_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,

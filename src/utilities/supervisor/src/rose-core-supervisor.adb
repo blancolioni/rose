@@ -32,6 +32,7 @@ procedure Rose.Core.Supervisor
    Zones_Service    : in out Rose.Interfaces.Time.Zones.Zones_Object'Class;
    Random_Service   : in out
      Rose.Interfaces.Entropy.Random.Random_Object'Class;
+   Sink_Service     : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
    Sessions         : in out Rose.Interfaces.Screens.Session_Console
      .Session_Console_Object'Class;
@@ -63,6 +64,7 @@ begin
       Viewing  => Viewing_Kinds.Viewing_Kind_Table_Cap,
       Zones    => Zones_Service.Zones_Cap,
       Random   => Random_Service.Random_Cap,
+      Sink     => Sink_Service.Sink_Cap,
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
       Lock     => Lock.Session_Lock_Cap,

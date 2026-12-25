@@ -55,7 +55,8 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-lockable_terminal.o \
 	$(BUILDDIR)/rose-interfaces-devices-network_device.o \
-	$(BUILDDIR)/rose-interfaces-devices-network_device-client.o
+	$(BUILDDIR)/rose-interfaces-devices-network_device-client.o \
+	$(BUILDDIR)/rose-interfaces-caps-constructor-client.o
 LOG_READER_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_reader.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_reader-client.o

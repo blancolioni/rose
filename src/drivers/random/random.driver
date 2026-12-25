@@ -3,3 +3,5 @@ create-signal
 timer                      # Set_Timer, for the reseed schedule
 get-ticks                  # the kernel's 64-bit tick count
 boot-tag           1       # the kernel's command line: distrust-cpu-random
+ata-timings                # ata's Entropy.Timings: the disk's timings
+boot-console               # for random: seeded after N ms

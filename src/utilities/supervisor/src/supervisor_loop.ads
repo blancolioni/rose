@@ -21,6 +21,7 @@ package Supervisor_Loop is
       Viewing  : Rose.Capabilities.Capability;
       Zones    : Rose.Capabilities.Capability;
       Random   : Rose.Capabilities.Capability;
+      Sink     : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -35,8 +36,9 @@ package Supervisor_Loop is
    --  petal launches a kind's viewer from, or null, zones's Time.Zones,
    --  which petal gets the user's zone from (ADR 0079, section 5), or
    --  null, the random driver's Entropy.Random, which petal gives the
-   --  Entropy.Random_Service role (ADR 0016; #1874), or null, and
-   --  auth.
+   --  Entropy.Random_Service role (ADR 0016; #1874), or null, its
+   --  Entropy.Sink, for the Entropy.Sink_Service role (#1875), or null,
+   --  and auth.
    --  Sessions is the console's
    --  Session_Console, which is given each session's caps so that it can
    --  open windows for it (#586), or null. Lock is the lock process's

@@ -1,0 +1,17 @@
+--  The timings of the events that a boot server sees, which the random
+--  driver takes and credits (ADR 0016, section 4, as amended by #1875).
+--  ata serves it: ata is on the pager path, so it never calls the random
+--  driver, which could be waiting for a page that ata is to read.
+
+interface Entropy.Timings is
+
+   procedure Take
+     (Timings : out Stream_Element_Array;
+      Last    : out Stream_Element_Offset);
+   --  The low 32 bits of the timestamp counter at each event since the
+   --  last Take, oldest first, four bytes each with the low byte first,
+   --  as many whole ones as fit, which are then forgotten. The server
+   --  keeps only its latest events. Last is Timings'First - 1 if there
+   --  were none.
+
+end Entropy.Timings;

@@ -325,6 +325,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Random_Service"
                            then Random_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "Sink_Service"
+                           then Sink_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Package_State"
                            then Package_State_Cap
                            elsif Key = "cap"
