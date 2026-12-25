@@ -161,6 +161,9 @@ jobs:
       - name: Test the resolver's protocol code
         run: make test-dns
 
+      - name: Test the random driver's pool and generator
+        run: make test-random
+
       - name: Test the http scheme's HTTP and URL code
         run: make test-http
 

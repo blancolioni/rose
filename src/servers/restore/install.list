@@ -39,6 +39,19 @@ exec               drivers  launch
 
 caps               drivers  launch  provides_cap_sets
 
+# The clock is persistent, so that a restore carries its time on
+# (ADR 0020), and a command, which an update replaces (#1094). It writes
+# nothing, so it comes before the console, and before random, which
+# reads it at a restore.
+
+clock              drivers  launch  is_command provides_clock
+
+# random serves random bytes good enough for secrets (ADR 0016). It is
+# persistent, and a command, which an update replaces (#1094). It comes
+# straight after the clock, before the drivers that will feed it (#1875).
+
+random             drivers  launch  is_command
+
 # The PS/2 controller's driver comes before the console, because the
 # console reads its keyboard. It writes nothing, so it doesn't need the
 # persistent console. It drives the mouse too (#588).
@@ -69,11 +82,6 @@ screen             drivers  launch  requires_framebuffer requires_input_controll
 surface-console    drivers  launch  requires_framebuffer requires_screen is_command provides_console provides_surface_console provides_input_stream
 vga-console        drivers  launch  requires_no_framebuffer requires_keyboard_interface is_command provides_console provides_input_stream
 command            drivers  launch
-
-# The clock is persistent, so that a restore carries its time on
-# (ADR 0020), and a command, which an update replaces (#1094).
-
-clock              drivers  launch  is_command provides_clock
 
 # QEMU's virtio network card (#295). It writes to the console only on a
 # test install, or when the card won't start. Without a card, it serves a
