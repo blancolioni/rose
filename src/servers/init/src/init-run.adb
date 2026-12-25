@@ -76,6 +76,11 @@ package body Init.Run is
    Zones_Cap        : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  zones's Time.Zones (ADR 0079, section 4; #2156).
+   Zones_Admin_Cap  : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  zones's Time.Zones_Admin (ADR 0079, section 8; #2161), which init
+   --  gives to the rights broker, keeps until the install has asked for
+   --  the system's zone, and then deletes.
    Exec_Interface_Cap : Rose.Capabilities.Capability :=
                           Rose.Capabilities.Null_Capability;
    --  exec's Processes.Exec, which init gives the packages server.
@@ -714,7 +719,8 @@ package body Init.Run is
 
          if not Init.Self_Tests.Zones_Test
            (Standard_Output => Console_Stream_Cap,
-            Zones           => Zones_Cap)
+            Zones           => Zones_Cap,
+            Admin           => Zones_Admin_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: zones test failed" & NL);
@@ -1430,13 +1436,21 @@ package body Init.Run is
 
       --  The time zones (ADR 0079, section 4), before the self tests,
       --  which test them. zones reads the library, which the install has
-      --  copied.
+      --  copied, and writes the system's zone in its rose-core/settings
+      --  (section 8).
 
       Init.Users.Start_Zones
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
-         Zones           => Zones_Cap);
+         Settings        =>
+           Init.Library.Writable_Package_Directory
+             (Find_Cap        => Find_Cap,
+              Create_Endpoint => Create_Endpoint_Cap,
+              Cap_Sets        => Cap_Sets_Cap,
+              Path            => "rose-core/settings"),
+         Zones           => Zones_Cap,
+         Admin           => Zones_Admin_Cap);
       if Zones_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start zones" & NL);
@@ -1539,9 +1553,10 @@ package body Init.Run is
 
       --  The rights broker, which holds the clock's Clock_Admin
       --  interface, an observer of every process, net's Local_Ports and
-      --  the system's packages, and decides who may have them (ADR 0021,
-      --  ADR 0054, #1441, ADR 0077). Init hands them over, and keeps no
-      --  copy.
+      --  the system's packages and zones's Zones_Admin, and decides who
+      --  may have them (ADR 0021, ADR 0054, #1441, ADR 0077, ADR 0079).
+      --  Init hands them over, and keeps no copy, but for Zones_Admin,
+      --  which it keeps until it has asked for the system's zone.
 
       Init.Users.Start_Rights
         (Find_Cap        => Find_Cap,
@@ -1552,6 +1567,7 @@ package body Init.Run is
          Observing       => Observing_Cap,
          Local_Ports     => Network_Ports_Cap,
          Packages        => Packages_Cap,
+         Zones_Admin     => Zones_Admin_Cap,
          Rights          => Rights_Cap,
          Admin           => Rights_Admin_Cap);
       if Rights_Cap = Null_Capability
@@ -1670,6 +1686,16 @@ package body Init.Run is
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: login check failed" & NL);
       end if;
+
+      --  The system's zone, which the person installing names, as they
+      --  named the first user (ADR 0079, section 8; #2161).
+
+      Init.Users.Ask_Zone
+        (Console => Console_Terminal_Cap,
+         Output  => Console_Stream_Cap,
+         Zones   => Zones_Cap,
+         Admin   => Zones_Admin_Cap);
+      Zones_Admin_Cap := Null_Capability;
 
       --  Replace auth with a new version, as an update does (ADR 0031,
       --  #831). The new version has the first user, and the caps that

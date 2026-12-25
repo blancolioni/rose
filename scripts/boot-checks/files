@@ -86,6 +86,23 @@ list //library/time-zones.zip;archives.zip_archive | since 2026-01-01T00:00:01Z 
 cd package-state/rose-core/settings
 remove time-zone
 cd
+echo == zone-command
+zone
+zone --list Atlantic
+zone Europe/Atlantis
+zone Europe/Amsterdam
+zone
+zone_test
+zone --system
+zone --system Europe/Amsterdam
+sudo time zone --system America/New_York
+zone --system
+cd package-state/rose-core/settings
+remove time-zone
+cd
+zone
+sudo time zone --system UTC
+zone
 echo == zip-view
 list //library/rose-core-tests/sample.zip;archives.zip_archive
 cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt

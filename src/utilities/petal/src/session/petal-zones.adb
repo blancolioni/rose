@@ -40,8 +40,12 @@ package body Petal.Zones is
 
    Kept_Zone : Rose.Capabilities.Capability := Null_Cap;
    Kept_Name : Kept_Setting;
-   --  The zone that Session_Zone gave last, if it isn't null, and the
-   --  setting that it was for, which is empty for the system's zone.
+   Kept_User : Boolean := False;
+   --  The zone that Session_Zone gave last, if it isn't null, the setting
+   --  that it was for, which is empty for the system's zone, and whether
+   --  the setting named it. Only a zone that the setting named is given
+   --  again: the system's zone is asked for each time, since zone
+   --  --system can change it (#2161).
 
    Told_Name : Kept_Setting;
    Told      : Boolean := False;
@@ -70,14 +74,18 @@ package body Petal.Zones is
    ------------------
 
    function Session_Zone return Rose.Capabilities.Capability is
-      Name : constant String := Setting;
-      Zone : Rose.Capabilities.Capability := Null_Cap;
+      Name      : constant String := Setting;
+      Zone      : Rose.Capabilities.Capability := Null_Cap;
+      User_Zone : Boolean := False;
    begin
       if Zones_Cap = Null_Cap then
          return Null_Cap;
       end if;
 
-      if Kept_Zone /= Null_Cap and then Same (Kept_Name, Name) then
+      if Kept_Zone /= Null_Cap
+        and then Kept_User
+        and then Same (Kept_Name, Name)
+      then
          return Kept_Zone;
       end if;
 
@@ -97,6 +105,8 @@ package body Petal.Zones is
          end if;
          if Zone = Null_Cap then
             Tell (Name);
+         else
+            User_Zone := True;
          end if;
       end if;
 
@@ -120,6 +130,7 @@ package body Petal.Zones is
 
       Kept_Zone := Zone;
       Kept_Name := To_Kept (Name);
+      Kept_User := User_Zone;
       return Zone;
    end Session_Zone;
 

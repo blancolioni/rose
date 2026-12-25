@@ -621,9 +621,9 @@ The boot test serves \code{//library/rose-core-tests/serve} on 127.0.0.1, and re
 The time zones of the tz database, by name (\adr{0079}, section 4, \issue{2156}).
 
 \begin{description}
-\item[{Provides}] \code{Time.Zones}, the result of its command, \code{Rose.Core.Zones}, and a \code{Time.Zone} for each zone that it is asked for.
-\item[{Requests}] \code{Create\_Endpoint} and \code{Cap\_Set\_Service}, as roles of its command declaration, and \code{Library}, the library's root, read-only, as its argument.
-\item[{Used by}] \code{init}, which launches it at install, before the self tests, and tests it there. Petal (\issue{2158}) and \code{media} (\issue{2160}) are to have it through the public \code{Time.Zones\_Service} role.
+\item[{Provides}] \code{Time.Zones} and \code{Time.Zones\_Admin}, the results of its command, \code{Rose.Core.Zones}, and a \code{Time.Zone} for each zone that it is asked for.
+\item[{Requests}] \code{Create\_Endpoint} and \code{Cap\_Set\_Service}, as roles of its command declaration, and as its arguments \code{Library}, the library's root, read-only, and \code{Settings}, the library's \code{rose-core/settings}, which it can write.
+\item[{Used by}] \code{init}, which launches it at install, before the self tests, tests it there, and asks the person installing for the system's zone through \code{Time.Zones\_Admin}, which it gives to \code{rights} too (\issue{2161}). Petal (\issue{2158}) and \code{media} (\issue{2160}) have \code{Time.Zones} through the public \code{Time.Zones\_Service} role, and \code{zone} (see Section~\ref{_zone}) has \code{Time.Zones\_Admin} as \code{Zones\_Admin\_Service}, under \code{sudo time}.
 \end{description}
 
 \begin{itemize}
@@ -631,6 +631,8 @@ The time zones of the tz database, by name (\adr{0079}, section 4, \issue{2156})
 \item \textbf{A zone's file is read once.} \code{Rose.Time\_Zones} reads its changes of offset and its rule for the years after them, and \code{zones} keeps the zone for as long as it runs. The same name gives the same zone.
 \item \textbf{\code{Offset\_Until} lets a client cache} an offset until the next change, which is a change of offset, not of abbreviation alone. It is the last \code{Time} for a zone with no change to come, such as \code{UTC}.
 \item \textbf{\code{System\_Zone} reads \code{//library/rose-core/settings/time-zone}} each time it is asked, and gives \code{UTC} if the setting is missing or isn't a zone.
+\item \textbf{\code{Set\_System\_Zone} writes that setting,} through \code{Settings}, only if the name is a zone, and fails otherwise. Nothing else that \code{init} launches can write the library.
+\item \textbf{\code{Zone\_Count} and \code{Zone\_Name} list the zones:} every file in the archive but \code{version}, in the order of their names' bytes. The list is made the first time it is asked for.
 \item \textbf{It is replaceable.} A new version takes over the name and identifier of every zone given out, and reads their files again, from the library that an update has replaced.
 \end{itemize}
 
@@ -968,12 +970,12 @@ The rights broker (\adr{0021}, \issue{549}): it holds the caps that grant author
 
 \begin{description}
 \item[{Provides}] \code{Rights}, whose \code{Request} asks for the authority of a role and \code{Finish} ends a grant; and \code{Rights\_Admin}, whose \code{Allow} sets the policy.
-\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service}, \code{Local\_Ports\_Service} and \code{System\_Packages\_Service}, so far), as roles of its command declaration.
-\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), \code{net}'s \code{Local\_Ports} (\issue{1441}), and the system's packages, from \code{packages} (\issue{2192}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
+\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service}, \code{Local\_Ports\_Service}, \code{System\_Packages\_Service} and \code{Zones\_Admin\_Service}, so far), as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), \code{net}'s \code{Local\_Ports} (\issue{1441}), the system's packages, from \code{packages} (\issue{2192}), and the system's zone, through \code{zones}'s \code{Time.Zones\_Admin}, in the category \code{time} (\issue{2161}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
 \end{description}
 
 \begin{itemize}
-\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer, \code{Local\_Ports} and the system's packages once the broker has them, and of \code{Rights\_Admin} once the first user's policy is set.
+\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer, \code{Local\_Ports} and the system's packages once the broker has them, of \code{Time.Zones\_Admin} once the person installing has named the system's zone, and of \code{Rights\_Admin} once the first user's policy is set.
 Before that it checks the policy, through the first user's \code{User} cap: an ordinary request for the clock's admin role, or for the system's packages, is refused, and one under \code{sudo} is granted (\code{rights: policy checked} on the console).
 \item \textbf{A policy is a mode for a user and a category:} \code{none} (the default), \code{elevate}, which is for a launch under \code{sudo}, and \code{granted}, for any launch.
 A policy for a category covers the categories below it (\code{hardware} covers \code{hardware.ports}), \code{*} covers all of them, and the most specific policy wins.

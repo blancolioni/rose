@@ -87,6 +87,19 @@ package Init.Library is
    --  0050, section 3), as the Directory interface has no way to change
    --  it.
 
+   function Writable_Package_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String)
+      return Rose.Capabilities.Capability;
+   --  The Writable_Directory of the library's directory Path, which is
+   --  launched, empty, with the directories above it, if it isn't there,
+   --  or the null cap if it can't be. The cap stays init's: a caller
+   --  sends it and doesn't delete it. Init gives zones rose-core/settings
+   --  this way, for the system's zone (ADR 0079, section 8; #2161), and
+   --  nothing else that it launches gets a writable library directory.
+
    procedure Give_System_Directory
      (Surface_Console : Rose.Capabilities.Capability;
       System          : Rose.Capabilities.Capability);

@@ -13,6 +13,9 @@ with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Storage.Store.Client;
 with Rose.Interfaces.Users.Rights.Client;
+with Rose.Interfaces.Time.Zone.Client;
+with Rose.Interfaces.Time.Zones.Client;
+with Rose.Interfaces.Time.Zones_Admin.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Users.Rights_Admin.Client;
 with Rose.Interfaces.Screens.Supervisor.Client;
@@ -170,6 +173,111 @@ package body Init.Users is
 
       Forget (Terminal);
    end Ask_First_User;
+
+   --------------
+   -- Ask_Zone --
+   --------------
+
+   procedure Ask_Zone
+     (Console : Rose.Capabilities.Capability;
+      Output  : Rose.Capabilities.Capability;
+      Zones   : Rose.Capabilities.Capability;
+      Admin   : Rose.Capabilities.Capability)
+   is
+      package Zones_Client renames Rose.Interfaces.Time.Zones.Client;
+      package Zones_Admin renames Rose.Interfaces.Time.Zones_Admin.Client;
+
+      Max_Zone_Length : constant := 64;
+      --  Longer than any zone's name.
+
+      Terminal  : Rose.Interfaces.Screens.Terminal.Client.Terminal_Client;
+      Finder    : Zones_Client.Zones_Client;
+      Setter    : Zones_Admin.Zones_Admin_Client;
+      Name      : String (1 .. Max_Zone_Length);
+      Name_Last : Natural;
+      Found     : Boolean;
+
+      procedure Delete (Cap : Rose.Capabilities.Capability);
+      --  Delete Cap, unless it is null.
+
+      ------------
+      -- Delete --
+      ------------
+
+      procedure Delete (Cap : Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end Delete;
+
+   begin
+      if Console = Rose.Capabilities.Null_Capability
+        or else Zones = Rose.Capabilities.Null_Capability
+        or else Admin = Rose.Capabilities.Null_Capability
+      then
+         Delete (Admin);
+         return;
+      end if;
+
+      Rose.Interfaces.Screens.Terminal.Client.Open (Terminal, Console);
+      Zones_Client.Open (Finder, Zones);
+
+      Init.Calls.Send_String
+        (Output,
+         NL & "The time zone is a name such as Europe/Amsterdam or"
+         & " America/New_York." & NL);
+      loop
+         Init.Calls.Send_String (Output, "Time zone [UTC]: ");
+         Read_Line (Terminal, Name, Name_Last);
+         exit when Name_Last = 0;
+         declare
+            Zone : Rose.Interfaces.Time.Zone.Client.Zone_Client :=
+                     Zones_Client.Get_Zone (Finder, Name (1 .. Name_Last));
+         begin
+            Found := not Zones_Client.Has_Error
+              and then Rose.Interfaces.Time.Zone.Client.Get_Interface_Cap
+                (Zone) /= Rose.Capabilities.Null_Capability;
+            if Found then
+               Rose.Interfaces.Time.Zone.Client.Close (Zone);
+            end if;
+         end;
+         exit when Found;
+         Init.Calls.Send_String (Output, "There is no time zone called ");
+         Init.Calls.Send_String (Output, Name (1 .. Name_Last));
+         Init.Calls.Send_String (Output, "." & NL);
+      end loop;
+
+      --  The client's subprogram caps go, but not Zones, which the self
+      --  tests and the supervisor are given: its Close would delete it.
+
+      Delete (Zones_Client.Get_Get_Zone_Cap (Finder));
+      Delete (Zones_Client.Get_System_Zone_Cap (Finder));
+      Delete (Zones_Client.Get_Zone_Count_Cap (Finder));
+      Delete (Zones_Client.Get_Zone_Name_Cap (Finder));
+
+      if Name_Last = 0 then
+         Init.Calls.Send_String (Output, "The time zone is UTC." & NL);
+      else
+         Zones_Admin.Open (Setter, Admin);
+         Zones_Admin.Set_System_Zone (Setter, Name (1 .. Name_Last));
+         if Zones_Admin.Has_Error then
+            Init.Calls.Send_String
+              (Output,
+               "init: unable to set the time zone, which stays UTC" & NL);
+         else
+            Init.Calls.Send_String (Output, "The time zone is ");
+            Init.Calls.Send_String (Output, Name (1 .. Name_Last));
+            Init.Calls.Send_String (Output, "." & NL);
+         end if;
+         Zones_Admin.Close (Setter);
+      end if;
+
+      if Name_Last = 0 then
+         Delete (Admin);
+      end if;
+      Forget (Terminal);
+   end Ask_Zone;
 
    -----------------
    -- Check_Login --
@@ -1269,6 +1377,7 @@ package body Init.Users is
       Observing       : Rose.Capabilities.Capability;
       Local_Ports     : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
+      Zones_Admin     : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability)
    is
@@ -1353,7 +1462,7 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/utilities/rights/rose-core-rights.idl
-      --  declares them, each named (ADR 0052). There are six, more than
+      --  declares them, each named (ADR 0052). There are seven, more than
       --  an invocation carries, so they are named first and sent with
       --  Send_Caps (#234).
 
@@ -1374,10 +1483,12 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry,
          "Packages.System_Packages_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Time.Zones_Admin_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint, Console, Clock_Admin, Observer, Local_Ports,
-          Packages));
+          Packages, Zones_Admin));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
@@ -1525,7 +1636,9 @@ package body Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
-      Zones           : out Rose.Capabilities.Capability)
+      Settings        : Rose.Capabilities.Capability;
+      Zones           : out Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
       Zones_Launch : constant Rose.Capabilities.Capability :=
@@ -1537,6 +1650,7 @@ package body Init.Users is
       Params       : aliased Rose.Invocation.Invocation_Record;
    begin
       Zones := Rose.Capabilities.Null_Capability;
+      Admin := Rose.Capabilities.Null_Capability;
 
       if Zones_Launch = Rose.Capabilities.Null_Capability
         or else Library = Rose.Capabilities.Null_Capability
@@ -1567,9 +1681,10 @@ package body Init.Users is
         (Params, "Caps.Create_Endpoint", Create_Endpoint);
       Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
       Rose.Launch_Calls.Send_Cap (Params, "Library", Library);
+      Rose.Launch_Calls.Send_Cap (Params, "Settings", Settings);
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 2);
+      Rose.System_Calls.Receive_Caps (Params, 3);
       Rose.System_Calls.Invoke_Capability (Params);
       Rose.System_Calls.Delete_Cap (Library);
 
@@ -1582,8 +1697,9 @@ package body Init.Users is
       end if;
 
       Zones := Params.Caps (0);
-      if Params.Caps (1) /= Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Delete_Cap (Params.Caps (1));
+      Admin := Params.Caps (1);
+      if Params.Caps (2) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Params.Caps (2));
       end if;
    end Start_Zones;
 

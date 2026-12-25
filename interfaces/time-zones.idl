@@ -11,4 +11,13 @@ interface Time.Zones is
    --  The system's zone, which //library/rose-core/settings/time-zone
    --  names, or UTC if the setting is missing or isn't a zone.
 
+   function Zone_Count return Natural;
+   --  How many zones there are: every file of the tz database but its
+   --  version (ADR 0079, section 8; #2161).
+
+   function Zone_Name (Index : Positive) return String;
+   --  The name of zone Index, from 1 to Zone_Count, in the order of the
+   --  names' bytes, so that an area's zones, such as Europe/Amsterdam's,
+   --  are together. Raises if Index is past Zone_Count.
+
 end Time.Zones;

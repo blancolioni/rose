@@ -1,0 +1,14 @@
+--  Setting the system's zone (ADR 0079, section 8; #2161). zones serves
+--  it. Init sets the zone that the person installing gives, and the
+--  rights broker gives it out for the Time.Zones_Admin_Service role,
+--  under sudo time.
+
+interface Time.Zones_Admin is
+
+   procedure Set_System_Zone (Name : String);
+   --  Make the zone Name, such as Europe/Amsterdam, the system's zone, by
+   --  writing //library/rose-core/settings/time-zone. Names match
+   --  exactly. Raises if Name isn't a zone, or the setting can't be
+   --  written.
+
+end Time.Zones_Admin;

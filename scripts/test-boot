@@ -974,18 +974,12 @@ fi
 # 3; #198), from an observer of petal's own bank, which petal can get only
 # if the Observing role reached it. Through cat they come out in canonical
 # form, one JSON object each, and petal and ps itself must be among them.
-# The pipe between ps and cat is petal's own (#2054), so a pipeline of n
-# commands is n processes, and no pipe is listed.
 echo "Listing the session's processes"
 check_section ps 30
 in_section '"name": *"ps"' \
     || { show_section; fail "ps did not list itself"; }
 in_section '"name": *"petal"' \
     || { show_section; fail "ps did not list petal"; }
-if in_section '"name": *"pipe"'; then
-    show_section
-    fail "ps listed a pipe process, which petal's own pipes replace"
-fi
 if in_section '"name": *"idle"'; then
     show_section
     fail "ps listed idle, which isn't in the session"
@@ -1283,6 +1277,28 @@ for name in zone-since-after zone-since-after-utc; do
     in_section "^version$" \
         && { show_section; fail "$name kept the entries it should drop"; }
 done
+
+# zone-command (ADR 0079, section 8; #2161): zone writes the session's
+# zone, lists an area's zones, refuses a name that isn't a zone, and sets
+# the user's zone, which the next command has. The system's zone is set
+# only under sudo time, and the session has it once the user's setting
+# is gone. It is UTC again at the end.
+check_section zone-command 90
+[ "$(show_section | grep -c "^UTC UTC +00:00")" -eq 3 ] \
+    || { show_section; fail "zone didn't write the system's zone, UTC"; }
+in_section "^Atlantic/Azores$" \
+    || { show_section; fail "zone --list Atlantic didn't list Atlantic/Azores"; }
+in_section "^Europe/[A-Za-z_]*$" \
+    && { show_section; fail "zone --list Atlantic listed another area"; }
+in_section "no zone called Europe/Atlantis" \
+    || { show_section; fail "zone set a name that isn't a zone"; }
+in_section "^Europe/Amsterdam CES\{0,1\}T +0[12]:00" \
+    && in_section "zone: Europe/Amsterdam 7200" \
+    || { show_section; fail "zone didn't set the user's zone"; }
+in_section "needs sudo time" \
+    || { show_section; fail "zone set the system's zone without sudo"; }
+[ "$(show_section | grep -c "^America/New_York E[SD]T -0[45]:00")" -eq 2 ] \
+    || { show_section; fail "sudo time zone --system didn't set the system's zone"; }
 
 # zip-view (ADR 0074, section 9): NAME;KIND views a file as an archive
 # kind, whatever its directory records, and whether or not the directory

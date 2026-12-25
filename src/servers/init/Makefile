@@ -55,6 +55,8 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-time-zone-client.o \
 	$(BUILDDIR)/rose-interfaces-time-zones.o \
 	$(BUILDDIR)/rose-interfaces-time-zones-client.o \
+	$(BUILDDIR)/rose-interfaces-time-zones_admin.o \
+	$(BUILDDIR)/rose-interfaces-time-zones_admin-client.o \
 	$(BUILDDIR)/rose-interfaces-commands-lookup.o \
 	$(BUILDDIR)/rose-interfaces-commands-lookup-client.o \
 	$(BUILDDIR)/rose-interfaces-packages-maintenance.o \

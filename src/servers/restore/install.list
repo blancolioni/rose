@@ -258,6 +258,7 @@ copy               bin      save
 clear              bin      save
 date               bin      save
 set_date           bin      save
+zone               bin      save
 uptime             bin      save
 stats              bin      save
 ps                 bin      save

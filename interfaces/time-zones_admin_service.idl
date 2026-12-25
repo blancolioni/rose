@@ -1,0 +1,5 @@
+--  Setting the system's zone (ADR 0079, section 8; #2161), which needs
+--  the authority of the time category: sudo time zone --system NAME.
+
+role Time.Zones_Admin_Service : Time.Zones_Admin
+  with Category => "time";

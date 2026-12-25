@@ -425,7 +425,7 @@ A process that depends on state a checkpoint cannot hold, such as a device or th
 \label{_starting_the_shell}
 
 When a new system has been installed, \code{init} launches \code{checkpoint}.
-On a test install it then runs the tests (below). It then launches \code{auth}, asks the person installing for the first user's name and password (\issue{456}), creates that user, with a home directory (\adr{0003}), through \code{auth}, and checks that the user can log in. It then says that the system is installed, waits for enter, launches the console supervisor, \code{supervisor}, and restarts from the disk once the install's checkpoint is written (\issue{413}).
+On a test install it then runs the tests (below). It then launches \code{auth}, asks the person installing for the first user's name and password (\issue{456}), creates that user, with a home directory (\adr{0003}), through \code{auth}, and checks that the user can log in. It asks for the system's time zone, as \code{Europe/Amsterdam}, asks again for a name that isn't a zone, and keeps \code{UTC} for an empty answer (\adr{0079}, section 8; \issue{2161}). It then says that the system is installed, waits for enter, launches the console supervisor, \code{supervisor}, and restarts from the disk once the install's checkpoint is written (\issue{413}).
 
 A test install is one with \code{self-tests} on the kernel's command line, which only three of the install media's menu entries have (\issue{1009}): the last, in text mode, which \code{scripts/test-boot} and the other QEMU tests choose, the text-only one above it (below), and the one after the erasing install, which keeps the framebuffer, for \code{scripts/test-screen} (\issue{1088}).
 

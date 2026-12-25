@@ -85,11 +85,12 @@ package body Init.Library is
 
    Max_Directories : constant := 32;
    --  The library and the directories below it. Each is a process. A
-   --  test install has 20: the library, stories, three for the display's
+   --  test install has 22: the library, stories, three for the display's
    --  settings, three for trellis's scripts (#1475), two for the
    --  samples, three for the state test's package (ADR 0060), three for
-   --  Raven's Scheme libraries (#1524) and four for Leander's modules
-   --  (#1483). #1504 removes the limit.
+   --  Raven's Scheme libraries (#1524), four for Leander's modules
+   --  (#1483) and two for the system's zone setting (#2161). #1504
+   --  removes the limit.
 
    type Directory_Entry is
       record
@@ -726,5 +727,25 @@ package body Init.Library is
    begin
       Clock_Cap := Clock;
    end Set_Clock;
+
+   --------------------------------
+   -- Writable_Package_Directory --
+   --------------------------------
+
+   function Writable_Package_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String)
+      return Rose.Capabilities.Capability
+   is
+      Index : Natural;
+   begin
+      Find_Directory (Find_Cap, Create_Endpoint, Cap_Sets, Path, Index);
+      if Index = 0 then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Directories (Index).Served;
+   end Writable_Package_Directory;
 
 end Init.Library;
