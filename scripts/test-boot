@@ -458,8 +458,9 @@ if [ "$NETWORK_CARD" != none ]; then
     # of their roots fail, and lists the sticks that usb-storage serves
     # again as new (ADR 0078, section 5; #2035). The pattern stick, which
     # has no FAT file system, is listed in //media as stick-1, and every
-    # call on its tree fails. media says why on the console: a failed
-    # call carries no message.
+    # call on its tree fails. media says why on the console, and the
+    # failed call carries the reason too, the start of it on i686 (#2184),
+    # which petal prints as list's failure.
     grep -q "media: restored: trees dropped: 1" "$CONSOLE" \
         || fail "media did not drop the trees it had when it was restored"
     wait_for_console "media: stick [0-9]*: stick-1: no FAT file system" 30 \
@@ -481,8 +482,8 @@ echo stick listed
     wait_for_console "^stick listed" 60 "$mark" \
         || { console_since "$mark" | tail; fail "list //media/stick-1 did not end"; }
     console_since "$mark" | tail
-    console_since "$mark" | grep -q "INVOCATION_ERROR" \
-        || fail "the pattern stick's tree in //media did not fail"
+    console_since "$mark" | grep -q "list: Files.Directory.Entry_Count: no FAT file system" \
+        || fail "the pattern stick's tree in //media did not fail with media's reason"
 
     # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
     # which rescinds the cap, and tells usb, which signals usb-hid, which
@@ -570,6 +571,8 @@ echo after the stick went
     console_since "$mark" | tail -4
     console_since "$mark" | grep -q "^hello, world" \
         && fail "the current directory still worked after the FAT stick went"
+    console_since "$mark" | grep -q "the stick has gone" \
+        || fail "the gone FAT stick's failure did not give media's reason"
     mark=$(console_mark)
     monitor "device_add usb-storage,bus=uhci1.0,port=2,drive=mediastick,id=mediausb"
     wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \
