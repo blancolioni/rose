@@ -166,6 +166,7 @@ package Rose.Command_Signatures is
       User_Observer_Service_Cap,
       Window_Service_Cap, Surface_Service_Cap, Interpreter_Service_Cap,
       Zone_Service_Cap, Zones_Service_Cap, Random_Service_Cap,
+      Installed_Service_Cap,
       Library_Role_Cap, Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
@@ -200,7 +201,10 @@ package Rose.Command_Signatures is
    --  Zones_Service role, or the null cap when there is none (ADR 0079,
    --  section 5; #2158), the random driver's Entropy.Random for the
    --  Random_Service role, or the null cap when there is none (ADR
-   --  0016; #1874), the shell's current directory, narrowed to the
+   --  0016; #1874), the packages server's Packages.Installed view of
+   --  the system's layer for the Installed_Service role, or the null cap
+   --  when there is none (ADR 0077, section 2; #2078), the shell's
+   --  current directory, narrowed to the
    --  role's view, for the three current-directory roles (ADR 0045,
    --  section 2), the session's names server's Directory_Names for the
    --  Named_Directories role (ADR 0045, section 3; #1396), the package's
@@ -228,6 +232,14 @@ package Rose.Command_Signatures is
          --  library the role gives, as Language.Raven (ADR 0062). The
          --  metadata gives it, as "library <role> <package>", after the
          --  member's cap line.
+         Major     : Slice;
+         --  For a Library_Role_Cap, the package's major, as 1, if the
+         --  role names one: the metadata's line is then "library <role>
+         --  <package> <major>" (ADR 0077, section 9; idle#185). Petal
+         --  binds the role to that major's directory, from the packages
+         --  server, and to the base system's library/<package> if the
+         --  major isn't installed (#2078). Empty if the role names no
+         --  major.
          Interface_Name : Slice;
          --  The interface of the cap, as Time.Clock, from the metadata's
          --  "cap <name> <interface> <index>" line, or empty for a

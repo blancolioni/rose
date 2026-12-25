@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""make-test-packages DIRECTORY --command PATH --key KEY --other-key KEY
---target TARGET: make, in DIRECTORY, the packages that init's packages
-test installs (ADR 0077, section 2; #2193):
+"""make-test-packages DIRECTORY --command PATH --probe PATH --key KEY
+--other-key KEY --target TARGET: make, in DIRECTORY, the packages that
+init's packages test installs (ADR 0077, section 2; #2193):
 
     rose-core-package-test-1.0.0.zip
         Rose.Core.Package_Test 1.0.0, for TARGET, signed by the key KEY,
-        with the command package-echo, from the executable PATH, and the
-        file library/hello.txt
+        with the commands package-echo, from the executable --command,
+        and package-probe, from the executable --probe, whose metadata
+        names the package, so that petal binds its roles to the
+        package's directories (#2078), and the file library/hello.txt
     package-test-changed.zip
         the same, with library/hello.txt changed after it was signed
     package-test-other-key.zip
@@ -38,12 +40,13 @@ def fail(message):
     sys.exit("make-test-packages: " + message)
 
 
-def make_package(output, command, key, target, hello):
+def make_package(output, command, probe, key, target, hello):
     subprocess.run(
         [sys.executable, "./scripts/make-package", output,
          "--package", PACKAGE, "--version", VERSION,
          "--key", key, "--target", target,
          "--command", "package-echo=" + command,
+         "--command", "package-probe=" + probe,
          "--file", "hello.txt=" + hello],
         check=True)
 
@@ -69,6 +72,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory")
     parser.add_argument("--command", required=True)
+    parser.add_argument("--probe", required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--other-key", required=True)
     parser.add_argument("--target", required=True, choices=TARGETS)
@@ -100,7 +104,7 @@ def main():
     for name, key, target, result in variants:
         os.makedirs(os.path.join(WORK, name))
         made = os.path.join(WORK, name, ARCHIVE)
-        make_package(made, args.command, key, target, hello)
+        make_package(made, args.command, args.probe, key, target, hello)
         shutil.copyfile(made, os.path.join(args.directory, result))
 
     change_entry(os.path.join(WORK, "good", ARCHIVE),

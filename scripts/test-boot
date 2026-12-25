@@ -291,13 +291,14 @@ grep -q "hold_file: restored: the replaced file has its contents" "$CONSOLE" \
     || fail "hold_file did not find its replaced file intact after the restore"
 
 # Hold_packages checks the test package that init installed the first
-# time it is restored, and then removes it (#2193).
+# time it is restored, and then removes it (#2193), and installs it again
+# for the packages checks (#2078).
 wait_for_console "hold_packages: restored" 120 \
     || fail "hold_packages did not report the restore"
 grep "hold_packages:" "$CONSOLE" | tail -1
-grep -q "hold_packages: restored: the package was still installed" \
+grep -q "hold_packages: restored: the package was still installed, and is removed and installed again" \
     "$CONSOLE" \
-    || fail "hold_packages did not find the test package installed, and then removed"
+    || fail "hold_packages did not find the test package installed, removed and installed again"
 
 # Hold_home holds a user server and a home directory that init replaced
 # with new versions during the install, with a session open, and checks
@@ -1154,10 +1155,11 @@ in_section "^library  *directory " \
     || fail "list //system does not show the library"
 in_section "^packages  *directory " \
     || fail "list //system does not show the packages server's archives"
-if in_section "^rose-core-package-test"; then
-    show_section
-    fail "the test package's archive or library is left after its removal"
-fi
+# Hold_packages installed the test package again after its removal.
+in_section "^rose-core-package-test-1-1.0.0.zip " \
+    || fail "list //system/packages does not show the test package's archive"
+in_section "^rose-core-package-test-1 " \
+    || fail "list //library does not show the test package's library"
 in_section "^stories  *directory " \
     || fail "list //library does not show stories"
 in_section "^zork1.z3  *ordinary_file " \
@@ -1169,6 +1171,31 @@ fi
 if in_section "^added"; then
     show_section
     fail "a file was added to //library"
+fi
+
+# A package's command (#2078): petal finds it by its name and its
+# qualified name, and gives its Files.Package_Library and
+# Files.Package_State roles the package's directories, by its major: the
+# library that the packages server installed, and
+# //home/package-state/rose-core-package-test-1.
+echo "Running a package's commands"
+check_section packages 60
+if [ "$(show_section | grep -c "^hello\$")" -lt 2 ]; then
+    show_section
+    fail "package-echo did not run by both its names"
+fi
+if ! in_section "^package-probe: library: hello from a package\$"; then
+    show_section
+    fail "package-probe did not read its package's library"
+fi
+if ! in_section "^package-probe: state: probed\$"; then
+    show_section
+    fail "package-probe did not write its package state"
+fi
+if ! in_section "^rose-core-package-test-1 " \
+    || ! in_section "^probe.txt "; then
+    show_section
+    fail "the package state is not in //home/package-state/rose-core-package-test-1"
 fi
 
 # Copy reads its source through a reader that petal opens on the path

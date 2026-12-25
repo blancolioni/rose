@@ -1,0 +1,8 @@
+--  The system's layer of packages, which can only be looked at (ADR 0077,
+--  section 2; #2078): what is installed, each command by its name, and
+--  each major's library directory. It is public, since all it shows is
+--  what every user can already list in //system/packages and run. Petal
+--  binds a package command's Package_Library and Package_State roles,
+--  and a library role with a major, from it.
+
+role Packages.Installed_Service : Packages.Installed;
