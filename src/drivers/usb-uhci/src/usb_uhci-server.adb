@@ -469,6 +469,11 @@ package body USB_UHCI.Server is
    --  Take the reports of every interrupt endpoint that is polled, queue
    --  them, and signal their holders
 
+   procedure Signalled_While_Waiting (Bits : Rose.Words.Word);
+   --  The signal bits that came while the host waited, as a transfer
+   --  does: the poll's is raised again, so that On_Poll runs at the next
+   --  receive (#2186)
+
    procedure Register_IRQ (Index : Controller_Index);
    --  Register Interrupts (Index) for controller Index's interrupt, and
    --  keep the cap that acknowledges it
@@ -842,6 +847,7 @@ package body USB_UHCI.Server is
       end loop;
 
       USB_UHCI.Host.Set_Interrupt_Hook (Interrupted_At'Access);
+      USB_UHCI.Host.Set_Signal_Hook (Signalled_While_Waiting'Access);
 
       if Taken_Over then
          Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -1689,6 +1695,28 @@ package body USB_UHCI.Server is
          end if;
       end loop;
    end Service_Interrupts;
+
+   -----------------------------
+   -- Signalled_While_Waiting --
+   -----------------------------
+
+   procedure Signalled_While_Waiting (Bits : Rose.Words.Word) is
+      use type Rose.Words.Word;
+   begin
+
+      --  The poll's timer fired during a transfer, and the host's wait
+      --  took its bit, which On_Poll never saw: Poll_Armed stayed set, so
+      --  nothing set the timer again, and no plug or unplug was seen from
+      --  then on (#2186). Poll_Armed says that the bit is the armed
+      --  timer's, whose poll hasn't run. Raised again, the bit waits for
+      --  the next receive, as the timer's own does (#1229): another wait
+      --  takes it, and passes it here again, until the server's receive
+      --  gives it to On_Poll.
+
+      if Poll_Armed and then (Bits and 2 ** Poll_Signal_Bit) /= 0 then
+         Raise_Signal (Poll_Signal);
+      end if;
+   end Signalled_While_Waiting;
 
    -----------------------
    -- Start_Controllers --

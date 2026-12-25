@@ -57,6 +57,17 @@ package USB_UHCI.Host is
    --  to whatever the process is receiving, and an interrupt that isn't
    --  acknowledged keeps its line masked.
 
+   type Signal_Hook is access procedure (Bits : Rose.Words.Word);
+
+   procedure Set_Signal_Hook (Hook : Signal_Hook);
+   --  Wait passes Hook the signal bits besides its own that came while it
+   --  waited, once it has stopped receiving. The kernel sends all of the
+   --  process's raised bits in one message, so the server's own timers
+   --  can fire during a wait, as they do during a client's transfer, and
+   --  their bits come to Wait. It used to drop them, and a server that
+   --  re-arms its timer only when the bit arrives never heard from that
+   --  timer again (#2186).
+
    procedure Map_Pages;
    --  Map the DMA pages at their own addresses. Their mappings don't
    --  survive a restore, so this is done at start and when restored.
@@ -112,7 +123,9 @@ package USB_UHCI.Host is
      (Controller   : in out UHCI_Controller;
       Milliseconds : Positive);
    --  Wait on the timer. Nothing else is received meanwhile but
-   --  interrupts, which go to the hook that Set_Interrupt_Hook set.
+   --  interrupts, which go to the hook that Set_Interrupt_Hook set, and
+   --  other signals, which go to the hook that Set_Signal_Hook set when
+   --  the wait is over.
 
    procedure Bulk_Transfer
      (Controller      : in out UHCI_Controller;
