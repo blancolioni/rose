@@ -4,7 +4,7 @@
 #
 #   scripts/test-restores [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The test installs
+# ISO is the install image, images/ARCH/rose.iso by default. The test installs
 # Rose on a new disk, and then boots from it three times. On boot N,
 # hold_pages, which holds 96 MiB on the 64 MiB machine, has to report
 # restore N with every page intact. It writes a quarter of its pages
@@ -20,7 +20,7 @@
 # exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 . "$HERE/arch.sh"

@@ -20,11 +20,16 @@ OBJECTS= \
 	$(BUILDDIR)/rose-devices-port_io.o \
 	$(BUILDDIR)/rose-interfaces.o \
 	$(BUILDDIR)/rose-interfaces-devices.o \
+	$(BUILDDIR)/rose-interfaces-devices-interrupt_handler.o \
+	$(BUILDDIR)/rose-interfaces-devices-interrupt_handler-server.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_bus-client.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_device-client.o \
+	$(BUILDDIR)/rose-interfaces-storage-block_array.o \
+	$(BUILDDIR)/rose-interfaces-storage-block_array-server.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer-client.o \
 	$(BUILDDIR)/rose-invocation.o \
+	$(BUILDDIR)/rose-server.o \
 	$(BUILDDIR)/rose-system_calls.o \
 	$(BUILDDIR)/rose-system_calls-client.o \
 	$(BUILDDIR)/rose-system_calls-server.o \

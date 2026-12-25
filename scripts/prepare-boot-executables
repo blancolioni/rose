@@ -1,10 +1,10 @@
 #!/bin/sh
 . "$(dirname "$0")/arch.sh"
-rm -rf images/tmp
-mkdir -p images/tmp
-cp build/$ARCH/$ARCH-unknown-rose images/tmp/kernel
-cp build/$ARCH/modules/* images/tmp
-strip images/tmp/*
-mkdir -p images/drivers
-cp build/$ARCH/drivers/* images/drivers
-strip images/drivers/*
+rm -rf images/$ARCH/tmp
+mkdir -p images/$ARCH/tmp
+cp build/$ARCH/$ARCH-unknown-rose images/$ARCH/tmp/kernel
+cp build/$ARCH/modules/* images/$ARCH/tmp
+strip images/$ARCH/tmp/*
+mkdir -p images/$ARCH/drivers
+cp build/$ARCH/drivers/* images/$ARCH/drivers
+strip images/$ARCH/drivers/*

@@ -6,7 +6,7 @@
 #   scripts/test-update-fixture [FIXTURE [ISO]]
 #
 # FIXTURE is a disk that make-restore-fixture wrote, and ISO this build's
-# install image, images/rose.iso by default. Without FIXTURE, the test
+# install image, images/ARCH/rose.iso by default. Without FIXTURE, the test
 # uses the fixture of this build's release series X.Y, as
 # test-restore-fixture does, and passes with a note if there is none yet.
 #
@@ -45,7 +45,7 @@
 # and QEMU's files if anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ISO=${2:-$HERE/../images/rose.iso}
+ISO=${2:-$HERE/../images/${ARCH:-i686}/rose.iso}
 
 if [ $# -ge 1 ]; then
     FIXTURE=$1

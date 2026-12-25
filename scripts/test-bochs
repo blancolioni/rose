@@ -3,7 +3,7 @@
 #
 #   scripts/test-bochs [ISO]
 #
-# ISO is the install image, images/rose.iso by default. Every other boot
+# ISO is the install image, images/ARCH/rose.iso by default. Every other boot
 # test runs under QEMU, which can differ from a real PC (#905), so this
 # one runs Rose on a second emulator. The test:
 #
@@ -34,7 +34,7 @@
 # python3 and truncate. It exits with 0 if everything passed, and keeps
 # the disk image and Bochs's files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 command -v bochs > /dev/null || {

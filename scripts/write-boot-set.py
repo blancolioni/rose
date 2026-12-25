@@ -3,7 +3,7 @@
 
     write-boot-set.py DISK [BOOT_DIR]
 
-BOOT_DIR is what scripts/make-boot-disk builds, build/install/boot by
+BOOT_DIR is what scripts/make-boot-disk builds, build/ARCH/install/boot by
 default: boot.img, core.img and boot.fat. They go where the installer
 puts them (Restore.Boot_Disk): the first 440 bytes of boot.img to block
 0, keeping the protective MBR's partition entry and signature; core.img
@@ -55,7 +55,8 @@ def main():
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     path = sys.argv[1]
-    boot_dir = sys.argv[2] if len(sys.argv) == 3 else "build/install/boot"
+    boot_dir = sys.argv[2] if len(sys.argv) == 3 else \
+        "build/%s/install/boot" % os.environ.get("ARCH", "i686")
 
     def read(name):
         with open(os.path.join(boot_dir, name), "rb") as f:
