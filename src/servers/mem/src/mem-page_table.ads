@@ -42,13 +42,21 @@ package Mem.Page_Table is
    --  Is_Writable (Position) must be False.
    --  Makes the page writable, and dirty. A persistent page that wasn't
    --  dirty is added to the dirty page list. The caller keeps the list
-   --  within Rose.Limits.Max_Dirty_Pages where it can wait
-   --  (Would_Pass_Dirty_Limit); past it, the page is still added, and
-   --  the kernel's log says so.
+   --  within Dirty_Limit where it can wait (Would_Pass_Dirty_Limit);
+   --  past it, the page is still added, and the kernel's log says so.
 
    function Would_Pass_Dirty_Limit (Position : Cursor) return Boolean;
    --  True if Set_Writable (Position) would add the page to a dirty page
-   --  list that already has Rose.Limits.Max_Dirty_Pages (#998).
+   --  list that already has Dirty_Limit pages (#998).
+
+   function Dirty_Limit return Natural;
+   --  How many persistent pages may be changed between checkpoints:
+   --  Rose.Limits.Max_Dirty_Pages, or fewer while the log is below its
+   --  reserve (Set_Dirty_Limit).
+
+   procedure Set_Dirty_Limit (Pages : Natural);
+   --  Change Dirty_Limit to Pages, at most Rose.Limits.Max_Dirty_Pages.
+   --  Pages already changed past it stay changed.
 
    procedure Set_Read_Only (Position : Cursor);
    --  Has_Element (Position) must be True.
