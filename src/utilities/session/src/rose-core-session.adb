@@ -33,6 +33,7 @@ procedure Rose.Core.Session
      Rose.Interfaces.Entropy.Random.Random_Object'Class;
    Installed_Service : in out
      Rose.Interfaces.Packages.Installed.Installed_Object'Class;
+   Sink_Service     : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
    Window_Service   : in out
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    User             : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -63,6 +64,7 @@ begin
       Zones    => Zones_Service.Zones_Cap,
       Random   => Random_Service.Random_Cap,
       Packages => Installed_Service.Installed_Cap,
+      Sink     => Sink_Service.Sink_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Startup  => Startup,
       Interactive => Interactive);

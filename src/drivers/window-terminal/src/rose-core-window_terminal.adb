@@ -34,6 +34,7 @@ procedure Rose.Core.Window_Terminal
      Rose.Interfaces.Entropy.Random.Random_Object'Class;
    Installed_Service : in out
      Rose.Interfaces.Packages.Installed.Installed_Object'Class;
+   Sink_Service     : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
    Window_Service   : in out
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    Surface          : in out
@@ -63,6 +64,7 @@ begin
       Zones    => Zones_Service.Zones_Cap,
       Random   => Random_Service.Random_Cap,
       Packages => Installed_Service.Installed_Cap,
+      Sink     => Sink_Service.Sink_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Control  => Control);
 end Rose.Core.Window_Terminal;

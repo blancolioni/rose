@@ -76,7 +76,7 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  The console has every cap of the session: the supervisor calls
    --  this after Set_Session, Set_Services, Set_Network, Set_Resolver,
    --  Set_Http, Set_Statistics, Set_Observing, Set_Viewing, Set_Zones,
-   --  Set_Random and Set_Packages.
+   --  Set_Random, Set_Packages and Set_Sink.
    --  If the console is on the display server, it runs the user's
    --  display start script, home/package-state/display/start (ADR 0051,
    --  section 6; #1327). Otherwise the script runs when Ctrl+Alt+D moves
@@ -130,5 +130,10 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  others, so that the operations before it keep their numbers: the
    --  supervisor calls it before Start_Session, and leaves alone a
    --  console from before it, which doesn't answer it.
+   procedure Set_Sink (Sink : interface Entropy.Sink);
+   --  The random driver's Entropy.Sink, which a window's petal gives
+   --  the commands with the Entropy.Sink_Service role (ADR 0016,
+   --  section 4; #1875). It may be null. It comes last, as Set_Random
+   --  does, and a console from before it doesn't answer it.
 
 end Screens.Session_Console;

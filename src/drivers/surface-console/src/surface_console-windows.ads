@@ -70,6 +70,11 @@ package Surface_Console.Windows is
    --  gives the Entropy.Random_Service role (ADR 0016; #1874), or
    --  the null cap.
 
+   procedure Set_Sink (Sink : Rose.Capabilities.Capability);
+   --  The random driver's Entropy.Sink, which a window's petal gives
+   --  the Entropy.Sink_Service role (ADR 0016, section 4; #1875), or
+   --  the null cap.
+
    procedure Set_Opener (Opener : Rose.Capabilities.Capability);
    --  The session's Window_Opener, which the console serves, for the
    --  windows' sessions (#1270). End_Session forgets it.

@@ -1610,6 +1610,7 @@ package body Init.Users is
       Observing       : Rose.Capabilities.Capability;
       Zones           : Rose.Capabilities.Capability;
       Random          : Rose.Capabilities.Capability;
+      Sink            : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -1665,6 +1666,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Random_Service");
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Packages.Installed_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Sink_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
@@ -1690,6 +1692,7 @@ package body Init.Users is
           Zones,
           Random,
           Packages_Installed,
+          Sink,
           Auth,
           Sessions,
           Lock));

@@ -41,6 +41,7 @@ with Rose.Interfaces.Time.Timer;
 with Rose.Interfaces.Time.Zones;
 with Rose.Interfaces.Entropy.Random;
 with Rose.Interfaces.Packages.Installed;
+with Rose.Interfaces.Entropy.Sink;
 with Rose.Interfaces.Users.Rights;
 with Rose.Interfaces.Users.User;
 with Rose.Keys;
@@ -252,6 +253,9 @@ package body Surface_Console.Server is
      (Item     : in out Console;
       Packages : in out
         Rose.Interfaces.Packages.Installed.Installed_Object'Class);
+   overriding procedure Set_Sink
+     (Item : in out Console;
+      Sink : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class);
 
    overriding function Session_Console_Cap
      (Item : in out Console)
@@ -1411,6 +1415,19 @@ package body Surface_Console.Server is
          Rescind.Cap_Cap);
       Start_Opener;
    end Set_Session;
+
+   --------------
+   -- Set_Sink --
+   --------------
+
+   overriding procedure Set_Sink
+     (Item : in out Console;
+      Sink : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Sink (Sink.Sink_Cap);
+   end Set_Sink;
 
    --------------------
    -- Set_Statistics --

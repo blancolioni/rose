@@ -101,6 +101,20 @@ if sed -n '/The system is installed/,$p' "$CONSOLE" | grep -q "login:"; then
     fail "login asked for a user before the restart"
 fi
 
+# random is seeded by the feeds within 10 seconds of starting, on QEMU's
+# default processor, which has no RDRAND (ADR 0016, section 4; #1875).
+# It says when, on the boot console, once after it starts and once
+# after each restore.
+check_seeded() {
+    seeded=$(grep -a -o "random: seeded after [0-9]* ms" "$CONSOLE" \
+                 | head -n 1)
+    [ -n "$seeded" ] || fail "random was not seeded $1"
+    echo "$seeded $1"
+    ms=$(echo "$seeded" | sed 's/[^0-9]*\([0-9]*\) ms/\1/')
+    [ "$ms" -le 10000 ] || fail "random took more than 10 s to seed $1"
+}
+check_seeded "at the install"
+
 # Init binds its own endpoints by endpoint id during the install (ADR
 # 0075, #2021).
 grep "bind test:" "$CONSOLE" | tail -1
@@ -1291,18 +1305,19 @@ check_section zone-role 90
 [ "$(show_section | grep -c "names no zone")" -eq 1 ] \
     || { show_section; fail "petal didn't say once that the setting names no zone"; }
 
-# random-role (ADR 0016; #1874): petal gives a command with the
-# Entropy.Random_Service role the random driver's Entropy.Random. On
-# QEMU's default CPU, with no feeds yet (#1875), it is not seeded, and
-# refuses to read; seeded, as with RDSEED, two reads are full and
-# differ.
+# random-role (ADR 0016; #1874, #1875): petal gives a command with the
+# Entropy.Random_Service role the random driver's Entropy.Random, and
+# one with Entropy.Sink_Service its Entropy.Sink. The feeds have seeded
+# it by now, even on QEMU's default CPU: two reads are full and differ.
+check_seeded "after the restore"
 check_section random-role 90
-if in_section "^random: not seeded"; then
-    in_section "^random: read refused" \
-        || { show_section; fail "random read before it was seeded"; }
-elif in_section "^random: seeded"; then
+in_section "^sink: added" \
+    || { show_section; fail "petal gave no sink to the Entropy.Sink_Service role"; }
+if in_section "^random: seeded"; then
     in_section "^random: reads differ" \
         || { show_section; fail "random's reads were short or the same"; }
+elif in_section "^random: not seeded"; then
+    show_section; fail "the feeds hadn't seeded random"
 else
     show_section; fail "petal gave no random to the Entropy.Random_Service role"
 fi

@@ -335,6 +335,7 @@ A library role, such as \code{Language.Raven\_Library} & The directory \code{//l
 \code{Zones\_Service} & \code{zones}'s \code{Time.Zones}, from which a command gets any zone, or null on a system without \code{zones}. \\
 \code{Installed\_Service} & The packages server's \code{Packages.Installed}, read-only, which lists the installed packages and gives their libraries (\adr{0077}; \issue{2078}). Null on a system without \code{packages}. \\
 \code{Random\_Service} & The \code{random} driver's \code{Entropy.Random}, which reads random bytes good enough for secrets once it has been seeded, and refuses until then (\adr{0016}; \issue{1874}). Null on a system without \code{random}, and petal still runs the command. \\
+\code{Sink\_Service} & The \code{random} driver's \code{Entropy.Sink}, which mixes what a command adds into its pool, without crediting it as unpredictable (\adr{0016}, section 4; \issue{1875}). Only the feeds that the install launches can claim credit. Null on a system without \code{random}. \\
 A role with a category & A grant from the rights broker, if the user may have it. For an optional role without a \code{sudo} that covers it, a null capability (see Section~\ref{sudo}). \\
 \bottomrule
 \end{longtable}
