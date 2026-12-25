@@ -34,7 +34,7 @@ package body Init.Run is
    --  The action of an install message for a file of the library, the
    --  position of Restore.Installer.Copy (ADR 0050).
 
-   Zip_Archive_Flag : constant := 2 ** 29;
+   Zip_Archive_Flag : constant := 2 ** 30;
    --  Set in the flags of an install message for a library file that is
    --  a zip archive, which init creates with the zip kind
    --  (Restore.Installer.Zip_Archive, #2162).
@@ -86,6 +86,10 @@ package body Init.Run is
    --  zones's Time.Zones_Admin (ADR 0079, section 8; #2161), which init
    --  gives to the rights broker, keeps until the install has asked for
    --  the system's zone, and then deletes.
+   Random_Cap       : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Random, which init gives the
+   --  supervisor (ADR 0016; #1874), or null.
    Exec_Interface_Cap : Rose.Capabilities.Capability :=
                           Rose.Capabilities.Null_Capability;
    --  exec's Processes.Exec, which init gives the packages server.
@@ -183,7 +187,9 @@ package body Init.Run is
       Commands        : Rose.Capabilities.Capability)
      with No_Inline;
    --  Test the packages server, with Packages_Cap, and installs from the
-   --  library's rose-core-tests, and launch hold_packages, which checks
+   --  library's rose-core-tests, counting its caps through an observer of
+   --  the root bank, from Observing_Cap, and launch hold_packages, which
+   --  checks
    --  the installed package after a restore and removes it (#2193). Out
    --  of Run_Init, whose stack is bounded.
 
@@ -1202,6 +1208,12 @@ package body Init.Run is
                --  0053, section 4).
 
                Init.Library.Set_Clock (Clock_Cap);
+            elsif Params.Data (1) = 101 then
+
+               --  random is running, and cap 0 is its Entropy.Random
+               --  (ADR 0016; #1874).
+
+               Random_Cap := Params.Caps (0);
             elsif Params.Data (1) = 95 then
 
                --  The userland cap set server is running, and cap 0 is
@@ -1841,6 +1853,7 @@ package body Init.Run is
          Statistics      => Statistics_Cap,
          Observing       => Observing_Cap,
          Zones           => Zones_Cap,
+         Random          => Random_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,
@@ -1902,7 +1915,9 @@ package body Init.Run is
         (Standard_Output => Console,
          Packages        => Packages_Cap,
          Commands        => Commands,
-         Tests           => Tests)
+         Tests           => Tests,
+         Observer        =>
+           Init.Users.Root_Observer (Init.Boot.Storage_Cap, Observing_Cap))
       then
          Init.Calls.Send_String (Console, "init: packages test failed" & NL);
       end if;

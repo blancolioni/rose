@@ -722,6 +722,59 @@ package body Init.Users is
       end loop;
    end Read_Line;
 
+   -------------------
+   -- Root_Observer --
+   -------------------
+
+   function Root_Observer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      package Banks renames Rose.Interfaces.Storage.Bank.Client;
+      package Stores renames Rose.Interfaces.Storage.Store.Client;
+      package Ways renames Rose.Interfaces.Processes.Observing.Client;
+      Store     : Stores.Store_Client;
+      Way       : Ways.Observing_Client;
+      Root_Bank : Banks.Bank_Client;
+      Token     : Rose.Words.Word_64;
+      Call      : aliased Rose.Invocation.Invocation_Record;
+      Result    : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+   begin
+      if Storage = Rose.Capabilities.Null_Capability
+        or else Observing = Rose.Capabilities.Null_Capability
+      then
+         return Result;
+      end if;
+
+      --  Init keeps Storage and Observing, so it deletes only the caps
+      --  that opening their clients made.
+
+      Stores.Open (Store, Storage);
+      Root_Bank := Stores.Get_Root_Bank (Store);
+      Token := Banks.Observer_Token (Root_Bank);
+      Banks.Close (Root_Bank);
+      Rose.System_Calls.Delete_Cap
+        (Stores.Get_Add_Backing_Store_Cap (Store));
+      Rose.System_Calls.Delete_Cap (Stores.Get_Get_Root_Bank_Cap (Store));
+
+      --  The observer's client would make a cap for each of its
+      --  endpoints, which the broker makes for itself, so init asks
+      --  for the interface alone.
+
+      Ways.Open (Way, Observing);
+      Rose.System_Calls.Initialize_Send (Call, Ways.Get_Observe_Cap (Way));
+      Rose.System_Calls.Send_Word (Call, Token);
+      Rose.System_Calls.Receive_Caps (Call, 1);
+      Rose.System_Calls.Invoke_Capability (Call);
+      if not Call.Control.Flags (Rose.Invocation.Error) then
+         Result := Rose.Invocation.Sent_Cap (Call, 0);
+      end if;
+      Rose.System_Calls.Delete_Cap (Ways.Get_Observe_Cap (Way));
+      return Result;
+   end Root_Observer;
+
    ----------------
    -- Start_Auth --
    ----------------
@@ -1399,58 +1452,6 @@ package body Init.Users is
       Observer   : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
 
-      function Root_Observer return Rose.Capabilities.Capability;
-      --  An observer of the root bank, which sees every process, or the
-      --  null cap if observe or the store doesn't give one.
-
-      -------------------
-      -- Root_Observer --
-      -------------------
-
-      function Root_Observer return Rose.Capabilities.Capability is
-         package Banks renames Rose.Interfaces.Storage.Bank.Client;
-         package Stores renames Rose.Interfaces.Storage.Store.Client;
-         package Ways renames Rose.Interfaces.Processes.Observing.Client;
-         Store     : Stores.Store_Client;
-         Way       : Ways.Observing_Client;
-         Root_Bank : Banks.Bank_Client;
-         Token     : Rose.Words.Word_64;
-         Call      : aliased Rose.Invocation.Invocation_Record;
-         Result    : Rose.Capabilities.Capability :=
-                       Rose.Capabilities.Null_Capability;
-      begin
-         if Storage = Rose.Capabilities.Null_Capability
-           or else Observing = Rose.Capabilities.Null_Capability
-         then
-            return Result;
-         end if;
-
-         --  Init keeps Storage and Observing, so it deletes only the caps
-         --  that opening their clients made.
-
-         Stores.Open (Store, Storage);
-         Root_Bank := Stores.Get_Root_Bank (Store);
-         Token := Banks.Observer_Token (Root_Bank);
-         Banks.Close (Root_Bank);
-         Rose.System_Calls.Delete_Cap
-           (Stores.Get_Add_Backing_Store_Cap (Store));
-         Rose.System_Calls.Delete_Cap (Stores.Get_Get_Root_Bank_Cap (Store));
-
-         --  The observer's client would make a cap for each of its
-         --  endpoints, which the broker makes for itself, so init asks
-         --  for the interface alone.
-
-         Ways.Open (Way, Observing);
-         Rose.System_Calls.Initialize_Send (Call, Ways.Get_Observe_Cap (Way));
-         Rose.System_Calls.Send_Word (Call, Token);
-         Rose.System_Calls.Receive_Caps (Call, 1);
-         Rose.System_Calls.Invoke_Capability (Call);
-         if not Call.Control.Flags (Rose.Invocation.Error) then
-            Result := Rose.Invocation.Sent_Cap (Call, 0);
-         end if;
-         Rose.System_Calls.Delete_Cap (Ways.Get_Observe_Cap (Way));
-         return Result;
-      end Root_Observer;
 
    begin
       Rights := Rose.Capabilities.Null_Capability;
@@ -1475,7 +1476,7 @@ package body Init.Users is
       --  an invocation carries, so they are named first and sent with
       --  Send_Caps (#234).
 
-      Observer := Root_Observer;
+      Observer := Root_Observer (Storage, Observing);
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Add_Name
@@ -1542,6 +1543,7 @@ package body Init.Users is
       Statistics      : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
       Zones           : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -1594,6 +1596,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Observing_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Files.Viewing_Kinds");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Zones_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Random_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
@@ -1617,6 +1620,7 @@ package body Init.Users is
           Observing,
           Viewing_Table,
           Zones,
+          Random,
           Auth,
           Sessions,
           Lock));

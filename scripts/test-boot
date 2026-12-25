@@ -1264,6 +1264,22 @@ check_section zone-role 90
 [ "$(show_section | grep -c "names no zone")" -eq 1 ] \
     || { show_section; fail "petal didn't say once that the setting names no zone"; }
 
+# random-role (ADR 0016; #1874): petal gives a command with the
+# Entropy.Random_Service role the random driver's Entropy.Random. On
+# QEMU's default CPU, with no feeds yet (#1875), it is not seeded, and
+# refuses to read; seeded, as with RDSEED, two reads are full and
+# differ.
+check_section random-role 90
+if in_section "^random: not seeded"; then
+    in_section "^random: read refused" \
+        || { show_section; fail "random read before it was seeded"; }
+elif in_section "^random: seeded"; then
+    in_section "^random: reads differ" \
+        || { show_section; fail "random's reads were short or the same"; }
+else
+    show_section; fail "petal gave no random to the Entropy.Random_Service role"
+fi
+
 # zone-display (ADR 0079, section 7; #2159): a table shows its moments
 # in the user's zone, and then names the zone. The zone archive's entries
 # are dated 2026-01-01 00:00 UTC, which is 2025-12-31 19:00 in New York.

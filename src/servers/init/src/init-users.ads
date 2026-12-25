@@ -228,6 +228,7 @@ package Init.Users is
       Statistics      : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
       Zones           : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -253,6 +254,8 @@ package Init.Users is
    --  which petal launches a kind's viewer from (ADR 0074, section 9),
    --  or null if there is none. Zones is zones's Time.Zones, which petal
    --  gets the user's zone from (ADR 0079, section 5; #2158), or null.
+   --  Random is the random driver's Entropy.Random, which petal gives
+   --  the Entropy.Random_Service role (ADR 0016; #1874), or null.
    --  False if it can't be launched.
 
    function Start_Lock
@@ -275,6 +278,16 @@ package Init.Users is
    procedure Start_Console (Control : Rose.Capabilities.Capability);
    --  Call Start on the supervisor whose Supervisor interface is
    --  Control, for an install that doesn't restart.
+
+   function Root_Observer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  An observer of the root bank, which sees every process, from
+   --  Observing, observe's Observing, and the root bank's token, from
+   --  Storage, the store's Store, or the null cap if observe or the store
+   --  doesn't give one. Storage and Observing stay init's; the observer is
+   --  the caller's.
 
    procedure Start_Rights
      (Find_Cap        : Rose.Capabilities.Capability;

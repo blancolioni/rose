@@ -38,6 +38,7 @@ package Terminal_Server is
       Observe  : Rose.Capabilities.Capability;
       Viewing  : Rose.Capabilities.Capability;
       Zones    : Rose.Capabilities.Capability;
+      Random   : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
    --  Draw on Surface, serve a Terminal there, and launch session, which
@@ -45,8 +46,8 @@ package Terminal_Server is
    --  System, the network's Hosts and Status (#1188), dns's Resolver
    --  (#300), http's Network.HTTP (#1382), observe's System_Statistics
    --  and Observing (#198), kinds's Viewing_Kind_Table (ADR 0074,
-   --  section 9), zones's Time.Zones (ADR 0079, section 5), the
-   --  console's
+   --  section 9), zones's Time.Zones (ADR 0079, section 5), the random
+   --  driver's Entropy.Random (ADR 0016; #1874), the console's
    --  Window_Opener for the session (#1270), and the Create_Signal cap. If
    --  the session can't start, say so, release Surface, and end. One that
    --  took over attaches the Terminal and the window with the identifiers
