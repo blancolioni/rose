@@ -43,7 +43,8 @@ package Restore.Installer is
       Provides_Input_Sources,
       Requires_Input_Sources,
       Provides_Block_Devices,
-      Requires_Block_Devices);
+      Requires_Block_Devices,
+      Provides_Random);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -140,8 +141,16 @@ package Restore.Installer is
    --  list, and is the only Requires_ flag that gives a cap on its line.
    --  Both come after init's bits, so they don't move.
 
+   --  Provides_Random: the program is random (ADR 0016), a command
+   --  whose first result, its Entropy.Random, init gets (#1874). Its
+   --  second and third, its Entropy.Sink and Constructor of
+   --  Entropy.Source objects, are for the feeds (#1875).
+   --  It comes after init's bits, so they don't move.
+
    --  A command launched by the install is given the clock as its role
-   --  Time.Clock_Service, if the clock is installed before it. media is
+   --  Time.Clock_Service, if the clock is installed before it, and
+   --  random's Entropy.Random as Entropy.Random_Service, if random is
+   --  (#1874). media is
    --  saved, not launched: init launches it after zones, with the clock
    --  and zones's Time.Zones (#2160).
 

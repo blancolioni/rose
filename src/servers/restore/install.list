@@ -49,8 +49,11 @@ clock              drivers  launch  is_command provides_clock
 # random serves random bytes good enough for secrets (ADR 0016). It is
 # persistent, and a command, which an update replaces (#1094). It comes
 # straight after the clock, before the drivers that will feed it (#1875).
+# Init gets its Entropy.Random, which petal gives the commands with the
+# Entropy.Random_Service role, and so do the commands that the install
+# launches after it (#1874).
 
-random             drivers  launch  is_command
+random             drivers  launch  is_command provides_random
 
 # The PS/2 controller's driver comes before the console, because the
 # console reads its keyboard. It writes nothing, so it doesn't need the
@@ -321,6 +324,11 @@ line_editor_test   bin      save    test_only
 # test-boot runs (#2158).
 
 zone_test          bin      save    test_only
+
+# The probe of the random bytes that petal gives the
+# Entropy.Random_Service role, which test-boot runs (#1874).
+
+random_test        bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save

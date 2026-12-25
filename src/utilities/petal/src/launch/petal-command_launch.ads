@@ -8,6 +8,11 @@ package Petal.Command_Launch is
    --  and calls its command endpoint with the arguments and the standard
    --  streams it declares.
 
+   procedure Set_Random (Random : Rose.Capabilities.Capability);
+   --  The random driver's Entropy.Random, which petal gives the
+   --  commands with the Entropy.Random_Service role, or the null
+   --  cap if there is none (ADR 0016; #1874).
+
    procedure Set_Registry
      (Commands : Rose.Capabilities.Capability;
       Terminal : Rose.Capabilities.Capability;

@@ -30,6 +30,8 @@ procedure Rose.Core.Window_Terminal
    Viewing_Kinds    : in out
      Rose.Interfaces.Files.Viewing_Kind_Table.Viewing_Kind_Table_Object'Class;
    Zones_Service    : in out Rose.Interfaces.Time.Zones.Zones_Object'Class;
+   Random_Service   : in out
+     Rose.Interfaces.Entropy.Random.Random_Object'Class;
    Window_Service   : in out
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    Surface          : in out
@@ -57,6 +59,7 @@ begin
       Observe  => Observing_Service.Observing_Cap,
       Viewing  => Viewing_Kinds.Viewing_Kind_Table_Cap,
       Zones    => Zones_Service.Zones_Cap,
+      Random   => Random_Service.Random_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Control  => Control);
 end Rose.Core.Window_Terminal;

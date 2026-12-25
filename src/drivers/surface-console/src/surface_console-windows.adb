@@ -42,6 +42,7 @@ package body Surface_Console.Windows is
    Observing_Cap : Rose.Capabilities.Capability := Null_Cap;
    Viewing_Cap  : Rose.Capabilities.Capability := Null_Cap;
    Zones_Cap    : Rose.Capabilities.Capability := Null_Cap;
+   Random_Cap   : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
    Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
@@ -209,6 +210,7 @@ package body Surface_Console.Windows is
       Drop (Observing_Cap);
       Drop (Viewing_Cap);
       Drop (Zones_Cap);
+      Drop (Random_Cap);
 
       --  The server rescinds the Window_Opener; this is a copy of its
       --  cap, which it keeps.
@@ -480,6 +482,7 @@ package body Surface_Console.Windows is
             Observing_Service => Observing_Cap,
             Viewing_Kinds    => Viewing_Cap,
             Zones_Service    => Zones_Cap,
+            Random_Service   => Random_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
             User             => User_Cap,
@@ -593,6 +596,7 @@ package body Surface_Console.Windows is
       Observing_Cap := Named.Cap ("observing");
       Viewing_Cap := Named.Cap ("viewing");
       Zones_Cap := Named.Cap ("zones");
+      Random_Cap := Named.Cap ("random");
       Opener_Cap := Named.Cap ("opener");
       Terminal_Cap := Named.Cap ("terminal");
       Script_Bank_Cap := Named.Cap ("script-bank");
@@ -686,6 +690,7 @@ package body Surface_Console.Windows is
             Observing_Service => Observing_Cap,
             Viewing_Kinds    => Viewing_Cap,
             Zones_Service    => Zones_Cap,
+            Random_Service   => Random_Cap,
             Window_Service   => Opener_Cap,
             User             => User_Cap,
             Window           => Null_Cap,
@@ -743,6 +748,15 @@ package body Surface_Console.Windows is
    begin
       Opener_Cap := Opener;
    end Set_Opener;
+
+   ----------------
+   -- Set_Random --
+   ----------------
+
+   procedure Set_Random (Random : Rose.Capabilities.Capability) is
+   begin
+      Random_Cap := Random;
+   end Set_Random;
 
    ------------------
    -- Set_Resolver --
@@ -914,6 +928,7 @@ package body Surface_Console.Windows is
       Add ("observing", Observing_Cap);
       Add ("viewing", Viewing_Cap);
       Add ("zones", Zones_Cap);
+      Add ("random", Random_Cap);
       Add ("opener", Opener_Cap);
       Add ("terminal", Terminal_Cap);
       Add ("script-bank", Script_Bank_Cap);

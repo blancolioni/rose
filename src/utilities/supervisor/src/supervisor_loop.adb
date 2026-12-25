@@ -28,6 +28,7 @@ with Rose.Interfaces.Screens.Supervisor.Server;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Time.Zones.Client;
+with Rose.Interfaces.Entropy.Random.Client;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock.Client;
@@ -70,6 +71,7 @@ package body Supervisor_Loop is
    Observe_Interface_Cap : Rose.Capabilities.Capability := 0;
    Viewing_Interface_Cap : Rose.Capabilities.Capability := 0;
    Zones_Interface_Cap  : Rose.Capabilities.Capability := 0;
+   Random_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -167,6 +169,7 @@ package body Supervisor_Loop is
       Observe  : Rose.Capabilities.Capability;
       Viewing  : Rose.Capabilities.Capability;
       Zones    : Rose.Capabilities.Capability;
+      Random   : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -192,6 +195,7 @@ package body Supervisor_Loop is
       Observe_Interface_Cap := Observe;
       Viewing_Interface_Cap := Viewing;
       Zones_Interface_Cap := Zones;
+      Random_Interface_Cap := Random;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -297,6 +301,20 @@ package body Supervisor_Loop is
                         (Zones_Interface_Cap);
          begin
             Console.Set_Zones (Zones);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         --  And a console from before Set_Random: its windows' petals
+         --  give their commands no random bytes (#1874).
+
+         declare
+            Random : Rose.Interfaces.Entropy.Random.Client.Random_Client :=
+                       Rose.Interfaces.Entropy.Random.Client.From_Cap
+                         (Random_Interface_Cap);
+         begin
+            Console.Set_Random (Random);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
@@ -569,6 +587,7 @@ package body Supervisor_Loop is
                Observing_Service => Observe_Interface_Cap,
                Viewing_Kinds        => Viewing_Interface_Cap,
                Zones_Service        => Zones_Interface_Cap,
+               Random_Service       => Random_Interface_Cap,
                Window_Service       => Opener_Cap,
                User                 => User_Cap,
                Interpreter          => Interpreter);
