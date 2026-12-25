@@ -4,7 +4,7 @@
 - **Date:** 2026-12-23
 - **Amends:** [ADR 0050](0050-the-library-directory.md), section 4 (`library` is no longer the only named directory that the system provides)
 - **Related:** #2035 (this decision), #1780 (`usb-storage` and `Storage.Block_Devices`), #1785 (USB), #2029 and #2030 (exact names, petal suggests), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0044](0044-petal-paths-as-uri-references.md) (petal's paths), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files and directories), [ADR 0070](0070-usb-devices.md) (USB), [ADR 0074](0074-zip-archives-as-a-file-kind.md) (zip archives, whose tree this shares), [ADR 0077](0077-installing-packages.md) (the base system and packages)
-- **Amended by:** [ADR 0079](0079-time-zones.md), where a stick's times are read in the system's zone (section 4)
+- **Amended by:** [ADR 0079](0079-time-zones.md), section 7, where a stick's times are read in the system's zone (this ADR's section 4)
 
 ## Context
 
@@ -29,9 +29,9 @@ Most sticks are FAT32, as their makers format them, or FAT16 if they are small. 
 
 ### 1. One persistent process, `media`
 
-- **`media` reads every stick.** It is a persistent process of the base system, launched by the install after `usb-storage`, with `requires_block_devices`. It registers with `Storage.Block_Devices`, and takes each stick's `Removable_Block_Array` as it comes.
+- **`media` reads every stick.** It is a persistent process of the base system. The install saves it after `usb-storage`, with `requires_block_devices`, and init launches it after `zones`, which gives it the system's zone (ADR 0079, section 7; #2160). It registers with `Storage.Block_Devices`, and takes each stick's `Removable_Block_Array` as it comes.
 - **It serves the trees of every stick that is in.** For each one it reads the partition table (section 5), and for each FAT file system on it, serves a tree (section 4).
-- **It never calls a client.** Clients call it, as they call any directory, and it calls only `usb-storage`, for blocks, and through its block arrays. A stick that answers slowly holds up the calls to that stick's tree.
+- **It never calls a client.** Clients call it, as they call any directory, and it calls only `usb-storage`, for blocks, and through its block arrays, and `zones`, for the system's zone when a stick comes (ADR 0079, section 7). A stick that answers slowly holds up the calls to that stick's tree.
 - **It is `Restorable`,** and keeps no stick across a restore (section 7).
 
 A process for each stick was considered (see Alternatives), but Rose has no way to launch a process when a device comes.
@@ -64,7 +64,7 @@ A process for each stick was considered (see Alternatives), but Rose has no way 
   - Otherwise its 8.3 name, from code page 437, with the case flags that Windows NT sets for an all-lower-case base or extension.
   - Hidden and system entries are listed. The volume label entry, `.` and `..` are not.
 - **Lookups are exact,** as in every other Rose directory (#2029). `Find_Entry ("readme.txt")` does not find `README.TXT`. Petal's completion and its "did you mean" (#2030) help a user who types the wrong case. FAT doesn't allow two names in one directory that differ only in case, so a tree never has two entries that a case-blind match would confuse.
-- **Times are read as UTC.** FAT stores local time, with no zone, and Rose keeps no zone (ADR 0053). So a FAT time is taken as UTC, and a stick written in another zone shows times off by that zone's offset. This is revisited when Rose has a zone. Each directory entry gives modified and created times. Created has 10 ms resolution and modified 2 s. The accessed date is not served.
+- **Times are read in the system's zone** (amended by ADR 0079, section 7). FAT stores local time, with no zone. `media` asks `zones` for the system's zone each time a stick comes, and reads the stick's times in it, so a change to the system's zone holds from the next stick. A time in a daylight-saving gap or overlap is read with the earlier offset. Without `zones`, the times are read as UTC. A stick written in another zone shows times off by the difference. Each directory entry gives modified and created times. Created has 10 ms resolution and modified 2 s. The accessed date is not served.
 
 ### 5. What it reads
 
@@ -94,7 +94,7 @@ These follow ADR 0070, sections 4 and 5.
 - The zip command, the zip view and `media` share one read-only tree library and one set of tree tests. A fix in one fixes all three.
 - `media` is one process for every stick. A stick that hangs holds up only that stick's tree, but one that makes `media` fail takes every stick's tree with it until the next boot.
 - The install list gains `media`, after `usb-storage`, on every install. An update doesn't launch new programs ([ADR 0031](0031-updating-an-installation.md)), so a system installed before this gets `media` only with a fresh install, as it gets `usb-storage`.
-- Times from a stick written outside UTC are off by its zone's offset until Rose has a zone.
+- Times from a stick written in a zone other than the system's are off by the difference (ADR 0079, section 7).
 - A stick can't be ejected from Rose yet: it is pulled out.
 
 ## Alternatives considered
@@ -110,5 +110,4 @@ These follow ADR 0070, sections 4 and 5.
 - **GPT and extended partitions.** Few sticks have them. GPT could use the parser that init already has.
 - **exFAT,** which large sticks and SD cards over 32 GB usually have. It needs its own issue. Its specification is published, and it would be served by `media` too.
 - **Writing to a stick,** and ejecting one from Rose (`Release` on the block array, from a command that a user runs).
-- **Time zones,** when Rose has them.
 - **Other removable media,** such as a second IDE disk or a CD, which `media` could serve if a block device server gave them out through `Storage.Block_Devices`.

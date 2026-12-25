@@ -1,7 +1,9 @@
 --  fat_tree: Fat_Trees on the host, for scripts/test-fat (#2035).
 --
 --  Each command reads IMAGE, a disk image, in blocks of 512 bytes, or of
---  SIZE bytes with --block-size SIZE before it.
+--  SIZE bytes with --block-size SIZE before it. With --offset SECONDS
+--  before it, as well or instead, a volume's times are read as local
+--  times in a zone SECONDS east of UTC, rather than as UTC (#2160).
 --
 --    fat_tree IMAGE volumes
 --       Print the volumes that Fat_Trees.Volumes finds, a line each: its
@@ -41,6 +43,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 
 with Fat_Trees.Volumes;
+with Fat_Tree_Offset;
 with Read_Only_Trees;
 
 procedure Fat_Tree is
@@ -79,7 +82,7 @@ procedure Fat_Tree is
       Buffer :    out Stream_Element_Array);
 
    function Argument (Index : Positive) return String;
-   --  The argument at Index, after any --block-size
+   --  The argument at Index, after any --block-size and --offset
 
    function Argument_Count return Natural;
 
@@ -275,17 +278,24 @@ procedure Fat_Tree is
       end if;
    end Read;
 
-   Source : aliased File_Source;
-   Tree   : aliased Fat_Trees.Fat_Tree;
-   Found  : Volumes.Volume_List;
+   Source     : aliased File_Source;
+   Tree       : aliased Fat_Trees.Fat_Tree;
+   Found      : Volumes.Volume_List;
+   Local_Time : Fat_Trees.Local_Time_Function := null;
 
 begin
-   if Command_Line.Argument_Count >= 2
-     and then Command_Line.Argument (1) = "--block-size"
-   then
-      Source.Size := Positive'Value (Command_Line.Argument (2));
-      Shift := 2;
-   end if;
+   while Command_Line.Argument_Count >= Shift + 2 loop
+      if Command_Line.Argument (Shift + 1) = "--block-size" then
+         Source.Size := Positive'Value (Command_Line.Argument (Shift + 2));
+      elsif Command_Line.Argument (Shift + 1) = "--offset" then
+         Fat_Tree_Offset.Seconds :=
+           Time'Value (Command_Line.Argument (Shift + 2));
+         Local_Time := Fat_Tree_Offset.Local_To_UTC'Access;
+      else
+         exit;
+      end if;
+      Shift := Shift + 2;
+   end loop;
 
    Stream_IO.Open (Source.File, Stream_IO.In_File, Argument (1));
    Source.Count :=
@@ -335,7 +345,8 @@ begin
         (Source'Unchecked_Access,
          Volumes.First_Block (Found, Index),
          Volumes.Block_Count (Found, Index),
-         Limit);
+         Limit,
+         Local_Time);
    end;
 
    if Argument (3) = "list" then

@@ -6,9 +6,10 @@ all: media
 
 # media serves the file systems on the USB sticks, read-only, as //media
 # (ADR 0078, #2035). It is a command, Rose.Core.Media, which the install
-# launches once, so that its launch call can give it the clock, and its
-# first result is its root directory, which init links into the system
-# directory: the spec of the command, its main and its metadata are
+# saves and init launches once, after zones, so that its launch call can
+# give it the clock and zones's Time.Zones (#2160), and its first result
+# is its root directory, which init links into the system directory: the
+# spec of the command, its main and its metadata are
 # generated in build/generated. It reads FAT with Fat_Trees
 # (src/library/fat) and serves each file system's tree with
 # Read_Only_Trees.Services (src/library/trees), which the top-level

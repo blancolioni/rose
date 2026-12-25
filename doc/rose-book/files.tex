@@ -587,7 +587,8 @@ cat notes/todo.txt
 copy photos/beach.qoi //home
 \end{lstlisting}
 
-The persistent process \code{media} reads every stick that \code{usb-storage} serves, through \code{Storage.Block\_Devices}, and the install links its root into \code{system} as \code{media}, as it links \code{library}.
+The persistent process \code{media} reads every stick that \code{usb-storage} serves, through \code{Storage.Block\_Devices}.
+Init launches it after \code{zones}, and links its root into \code{system} as \code{media}, as it links \code{library}.
 Petal names it \code{//media} when \code{system} has it, so \code{//media/backup} and \code{//system/media/backup} are the same directory, in every session.
 
 \begin{itemize}
@@ -603,8 +604,9 @@ Every call on its tree fails, and says why, such as ``no FAT file system: \ldots
 \item \textbf{Names are exact.}
 \code{readme.txt} does not find \code{README.TXT}, as in every other directory (\issue{2029}); petal completes without regard to case, and suggests the near name (\issue{2030}).
 Each entry has its long name when it has a valid one, and otherwise its 8.3 name, with the case that Windows NT records.
-\item \textbf{Times are read as UTC.}
-FAT keeps local time with no zone, and Rose keeps no zone, so a stick written in another zone shows its times off by the zone's offset.
+\item \textbf{Times are read in the system's zone} (\adr{0079}, section 7; \issue{2160}).
+FAT keeps local time with no zone, so \code{media} reads a stick's times in the system's zone, which it asks \code{zones} for each time a stick comes.
+A stick written in another zone shows its times off by the difference, and without \code{zones} they are read as UTC.
 The time of a stick's entry in \code{//media} is when it was plugged in, and that of \code{//media} when it was last changed.
 \item \textbf{A stick that is pulled out takes its tree with it.}
 Every call through a cap to its tree fails from then on, with ``the stick has gone'', in every process that holds one, and so does a current directory on it.

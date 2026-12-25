@@ -50,6 +50,20 @@ package Init.Users is
    --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service
    --  role, with which an update can replace it.
 
+   procedure Start_Media
+     (Find_Cap : Rose.Capabilities.Capability;
+      Clock    : Rose.Capabilities.Capability;
+      Zones    : Rose.Capabilities.Capability;
+      Root     : out Rose.Capabilities.Capability);
+   --  Launch the media command, which serves the USB sticks' file
+   --  systems (ADR 0078), with Clock, the clock's Clock, for its
+   --  Time.Clock_Service role, and Zones, zones's Time.Zones, for its
+   --  Time.Zones_Service role, in whose system zone it reads the sticks'
+   --  times (ADR 0079, section 7; #2160). Either can be null. Return its
+   --  root directory, which init links into the system directory as
+   --  media, or the null cap if it can't be launched. Its console and
+   --  usb-storage's Block_Devices are its install caps.
+
    procedure Start_Packages
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
