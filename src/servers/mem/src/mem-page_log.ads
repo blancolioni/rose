@@ -63,10 +63,11 @@ package Mem.Page_Log is
 
    function Space return Log_Space;
    --  How the log's segments are used (Page_Log.Get_Space), or all 0 if
-   --  the log isn't available: how many segments are free, the open
-   --  entry's segment or 0, how many segments the log has, how many
+   --  init hasn't given mem the log: how many segments are free, the
+   --  open entry's segment or 0, how many segments the log has, how many
    --  pages can still be appended, and the log page and sequence number
-   --  of the last committed entry's header.
+   --  of the last committed entry's header. It opens the client, but
+   --  doesn't load the table of segment usage, as Is_Available does.
 
    function Free_Segments return Rose.Words.Word_32;
    --  How many of the log's segments are free, or 0 if it isn't

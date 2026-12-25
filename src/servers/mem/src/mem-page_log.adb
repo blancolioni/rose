@@ -18,6 +18,10 @@ package body Mem.Page_Log is
    Page_Log_Cap  : Rose.Capabilities.Capability := 0;
    Client        : Rose.Interfaces.Checkpoints.Page_Log.Client.Page_Log_Client;
    Client_Open   : Boolean := False;
+   Usage_Started : Boolean := False;
+
+   procedure Open_Client;
+   --  Open the client, if init has given mem the cap and it isn't open.
 
    ---------
    -- Add --
@@ -185,10 +189,9 @@ package body Mem.Page_Log is
 
    function Is_Available return Boolean is
    begin
-      if not Client_Open and then Page_Log_Cap /= 0 then
-         Rose.Interfaces.Checkpoints.Page_Log.Client.Open
-           (Client, Page_Log_Cap);
-         Client_Open := True;
+      Open_Client;
+      if Client_Open and then not Usage_Started then
+         Usage_Started := True;
 
          --  The table of segment usage counts each page appended from
          --  here on.
@@ -231,6 +234,19 @@ package body Mem.Page_Log is
       return 0;
    end Log_Page_Of;
 
+   -----------------
+   -- Open_Client --
+   -----------------
+
+   procedure Open_Client is
+   begin
+      if not Client_Open and then Page_Log_Cap /= 0 then
+         Rose.Interfaces.Checkpoints.Page_Log.Client.Open
+           (Client, Page_Log_Cap);
+         Client_Open := True;
+      end if;
+   end Open_Client;
+
    ----------
    -- Read --
    ----------
@@ -263,7 +279,8 @@ package body Mem.Page_Log is
    function Space return Log_Space is
       Free, Open, Count, Pages, Last, Sequence : Rose.Words.Word;
    begin
-      if not Is_Available then
+      Open_Client;
+      if not Client_Open then
          return (others => 0);
       end if;
       Rose.Interfaces.Checkpoints.Page_Log.Client.Get_Space

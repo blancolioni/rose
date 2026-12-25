@@ -66,5 +66,14 @@ interface Processes.Memory is
    --  freed (#952). The log server sends this without waiting, and it
    --  is lost if the memory server is busy; the next commit sends it
    --  again.
+
+   procedure Set_Checkpointer
+     (Request_Checkpoint : Capability);
+   --  The checkpoint server's Checkpointer.Request_Checkpoint, which the
+   --  checkpoint server gives mem when it starts, on every boot. Without
+   --  it, mem can't ask for a checkpoint, so until the first one it let
+   --  every write past its limit of changed pages, and a boot with the
+   --  log below its reserve could fill the log (#2122). Checkpoint gives
+   --  the same cap.
 	 
 end Processes.Memory;

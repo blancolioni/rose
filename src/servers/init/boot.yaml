@@ -156,6 +156,9 @@ stages:
         # For the log server, to say that an entry is committed, so
         # that mem cleans the log (#952).
         mem_log_committed: Processes.Memory.Log_Committed_Endpoint
+        # For the checkpoint server, to give mem its Request_Checkpoint
+        # when it starts (#2122).
+        mem_set_checkpointer: Processes.Memory.Set_Checkpointer_Endpoint
         memory_restore: Checkpoints.Memory_Restore.Memory_Restore_Interface
         mem_replace_process: Processes.Replacer.Replacer_Interface
         # For the observe server (ADR 0054).
@@ -383,6 +386,6 @@ stages:
              leave_checkpoint,
              memory_checkpoint, append_to_log, store_checkpoint,
              checkpoint_hold, log_last_entry, create_signal,
-             checkpoint_heap, checkpoint_heap_growth]
+             checkpoint_heap, checkpoint_heap_growth, mem_set_checkpointer]
       exports:
         checkpointer: Checkpoints.Checkpointer.Take_Checkpoint_Endpoint

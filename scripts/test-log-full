@@ -18,7 +18,8 @@
 #      restore the checkpoint that check-log.py says and show the login
 #      prompt, leaves the system idle for MINUTES minutes, and stops the
 #      machine wherever it is; then runs check-log.py, which has to find
-#      the log consistent. The log must never fill up. The boots stop
+#      the log consistent, with no entry's tables larger than
+#      Rose.Limits.Log_Table_Margin. The log must never fill up. The boots stop
 #      once the log has gone below the reserve, freed segments, and
 #      used a freed segment again.
 #
@@ -54,19 +55,22 @@ limit () {
 }
 dirty=$(limit Max_Dirty_Pages)
 written=$(limit Checkpoint_Written_Pages)
+handover=$(limit Handover_Written_Pages)
 margin=$(limit Log_Table_Margin)
 segment=$(limit Segment_Pages)
 cleaning=$(limit Clean_Margin_Segments)
-[ -n "$dirty" ] && [ -n "$written" ] && [ -n "$margin" ] \
-    && [ -n "$segment" ] && [ -n "$cleaning" ] \
+[ -n "$dirty" ] && [ -n "$written" ] && [ -n "$handover" ] \
+    && [ -n "$margin" ] && [ -n "$segment" ] && [ -n "$cleaning" ] \
     || { echo "cannot read the reserve from $limits"; exit 2; }
-reserve=$(( (dirty + written + margin + segment - 2) / (segment - 1)
-            + cleaning + 1 ))
+commit=$(( (margin + segment - 2) / (segment - 1) + 1 ))
+reserve=$(( (dirty + written + handover + margin + segment - 2)
+            / (segment - 1) + cleaning + 1 + commit ))
 
 check_log () {
     # check_log WHEN: run check-log.py on the disk, and fail if it finds
     # the log inconsistent
-    python3 "$HERE/check-log.py" -v "$DISK" > "$WORK/check-log.txt" 2>&1 \
+    python3 "$HERE/check-log.py" -v --table-margin "$margin" "$DISK" \
+        > "$WORK/check-log.txt" 2>&1 \
         || { cat "$WORK/check-log.txt"; fail "check-log.py: $1"; }
     grep -E "^log|^segments|lists entries|restore reads" \
          "$WORK/check-log.txt" | tail -4

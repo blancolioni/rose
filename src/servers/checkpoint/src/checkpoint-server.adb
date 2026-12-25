@@ -240,6 +240,8 @@ package body Checkpoint.Server is
 
       Console_Cap : constant Rose.Capabilities.Capability := Get_Cap (1);
       Timer_Cap   : constant Rose.Capabilities.Capability := Get_Cap (2);
+      Set_Checkpointer_Cap : constant Rose.Capabilities.Capability :=
+                               Get_Cap (13);
    begin
 
       Enter_Checkpoint_Cap := Get_Cap (3);
@@ -283,6 +285,22 @@ package body Checkpoint.Server is
         (Server_Context     => Server_Context,
          Take_Checkpoint    => Take_Checkpoint'Access,
          Request_Checkpoint => Request_Checkpoint'Access);
+
+      --  Mem keeps this cap, to ask for a checkpoint: from the start of
+      --  the boot, and not only from the first checkpoint, so that its
+      --  limit of changed pages holds before then too (#2122).
+
+      declare
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send (Params, Set_Checkpointer_Cap);
+         Rose.System_Calls.Send_Cap
+           (Params,
+            Rose.Interfaces.Checkpoints.Checkpointer.Server
+              .Get_Request_Checkpoint_Cap);
+         Rose.System_Calls.Invoke_Capability (Params);
+      end;
+      Rose.System_Calls.Delete_Cap (Set_Checkpointer_Cap);
 
       Set_Timer;
 
