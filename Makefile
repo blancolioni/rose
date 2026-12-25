@@ -2,12 +2,11 @@ ROOT=.
 PARALLEL=yes
 include $(ROOT)/mk/common.mk
 
-# One architecture per tree: build/arch records the one it last built,
-# and building another clears what the two share (scripts/switch-arch,
-# #1769).
-ifeq ($(filter clean,$(MAKECMDGOALS)),)
-$(shell sh scripts/switch-arch $(ARCH) >&2)
-endif
+# Everything a build makes is below its architecture (#2205), so a tree
+# holds the i686 and the x86_64 builds at once: the install in
+# INSTALL_DIR, and the ISO and its parts in IMAGES.
+INSTALL_DIR=build/$(ARCH)/install
+IMAGES=images/$(ARCH)
 
 TARGET=$(ARCH)-unknown-rose
 ROSE=./build/$(TARGET)
@@ -201,9 +200,9 @@ check-arch-dirs:
 
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
-# against DRIVERS and UTILITIES, then copied to build/install, which
+# against DRIVERS and UTILITIES, then copied to build/ARCH/install, which
 # scripts/rose-iso-install puts on the ISO. The copy is only made again
-# when one of these changes, so a line added to build/install/list by
+# when one of these changes, so a line added to build/ARCH/install/list by
 # hand, for a program from outside Rose, stays until then.
 INSTALL_LIST=src/servers/restore/install.list
 INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
@@ -212,11 +211,11 @@ check-install-list:
 	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
 	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)"
 
-install-list: build/install/list
+install-list: $(INSTALL_DIR)/list
 
-build/install/list: $(INSTALL_LIST) $(INSTALL_FLAGS) scripts/check-install-list Makefile
+$(INSTALL_DIR)/list: $(INSTALL_LIST) $(INSTALL_FLAGS) scripts/check-install-list Makefile
 	$(MAKE) check-install-list
-	mkdir -p build/install
+	mkdir -p $(INSTALL_DIR)
 	cp $(INSTALL_LIST) $@
 
 # Boot the ISO under QEMU, run the self tests, and check the checkpoint log.
@@ -235,7 +234,7 @@ test-restore:
 
 # Three boots from one install, each restoring the checkpoint of the boot
 # before, with hold_pages' 96 MiB checked each time (#975).  It needs
-# images/rose.iso, so run "make" first.  It takes about fifteen minutes,
+# images/ARCH/rose.iso, so run "make" first.  It takes about fifteen minutes,
 # and isn't part of CI.
 test-restores:
 	sh ./scripts/test-restores
@@ -243,12 +242,12 @@ test-restores:
 # The update test (#830): this build's install media has to update the
 # same fixture, keeping its checkpoint and replacing its replaceable
 # servers, and then hd0 has to boot the new set and Previous.  It needs
-# images/rose.iso, so run "make" first, and passes with a message while
+# images/ARCH/rose.iso, so run "make" first, and passes with a message while
 # there is no fixture.  It takes about fifteen minutes.  CI runs it.
 test-update:
 	sh ./scripts/test-update-fixture
 
-# The fixture for test-restore: install images/rose.iso, edit a file, and
+# The fixture for test-restore: install images/ARCH/rose.iso, edit a file, and
 # keep the disk, compressed, in images/fixtures.  At a release, upload it
 # to the release (scripts/make-restore-fixture).
 restore-fixture:
@@ -637,41 +636,41 @@ $(BOOT_MODULES): %:
 
 $(DRIVERS): %:
 	$(MAKE) -C src/drivers/$@
-	cp src/drivers/$@/$@.driver build/install/drivers/$@.caps
+	cp src/drivers/$@/$@.driver $(INSTALL_DIR)/drivers/$@.caps
 
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
 $(UTILITIES): %:
-	mkdir -p build/install/bin/
+	mkdir -p $(INSTALL_DIR)/bin/
 	$(MAKE) -C src/utilities/$@
-	strip -o build/install/bin/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
+	strip -o $(INSTALL_DIR)/bin/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
 	if [ -f src/utilities/$@/$@.caps ]; then \
-	  cp src/utilities/$@/$@.caps build/install/bin/$@.caps; \
+	  cp src/utilities/$@/$@.caps $(INSTALL_DIR)/bin/$@.caps; \
 	else \
-	  rm -f build/install/bin/$@.caps; \
+	  rm -f $(INSTALL_DIR)/bin/$@.caps; \
 	fi
 
 # The images of init's test of exec's Update copying an installed image's
 # matching pages (#1110), made from replaceable_test's. They are not in the
 # install list.
 copy-test-images: replaceable_test
-	sh ./scripts/make-copy-test-images build/install/bin/replaceable_test \
-	    build/install/bin
+	sh ./scripts/make-copy-test-images $(INSTALL_DIR)/bin/replaceable_test \
+	    $(INSTALL_DIR)/bin
 
-# The library's files (ADR 0050), at their paths below build/install/
+# The library's files (ADR 0050), at their paths below build/ARCH/install/
 # library, which is /rose/install/library on the ISO. The directory is made
 # again each time, so that a file taken out of LIBRARY isn't left there.
 # The files of LIBRARY_GENERATED come from GENERATED_LIBRARY_DIR.
 library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
-	rm -rf build/install/library
+	rm -rf $(INSTALL_DIR)/library
 	for f in $(LIBRARY); do \
-	    mkdir -p build/install/library/$$(dirname $$f) && \
-	    cp $$f build/install/library/$$f || exit 1; \
+	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
+	    cp $$f $(INSTALL_DIR)/library/$$f || exit 1; \
 	done
 	for f in $(LIBRARY_GENERATED); do \
-	    mkdir -p build/install/library/$$(dirname $$f) && \
-	    cp $(GENERATED_LIBRARY_DIR)/$$f build/install/library/$$f \
+	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
+	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
 	done
 
@@ -799,7 +798,7 @@ leander-package: leander library $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
 	    --package Language.Leander --version $(LEANDER_VERSION) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
-	    --command leander=build/install/bin/leander \
+	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
 	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
 	    --store 'library/*.skix'
@@ -856,10 +855,11 @@ ISO_VERSION = $(shell sed -n \
 ISO_PUBLISH_NAME = $(if $(findstring -rc,$(ISO_VERSION)),rose-rc,rose)
 
 publish-iso:
-	test -f images/rose.iso
+	test $(ARCH) = i686 || { echo "publish-iso: only the i686 ISO is published" >&2; exit 1; }
+	test -f $(IMAGES)/rose.iso
 	test -d $(ISO_PUBLISH_DIR)
 	test -n "$(ISO_VERSION)"
-	cp images/rose.iso $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new
+	cp $(IMAGES)/rose.iso $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new
 	mv -f $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new \
 	  $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso
 	echo "$(ISO_VERSION)" > $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso.version
@@ -1047,7 +1047,7 @@ config:
 	mkdir -p $(BUILDDIR)
 	mkdir -p $(MODULEDIR)
 	mkdir -p $(DRIVERDIR)
-	mkdir -p ./build/install/drivers
+	mkdir -p $(INSTALL_DIR)/drivers
 
 # Rose.Build, the build id in the boot banners, Rose.Interface_Level, the
 # interfaces that a checkpoint records (#375), and Rose.Views, the views
@@ -1074,7 +1074,8 @@ clean:
 	    rts/user/support/librose-util.a
 	rm -rf src/servers/*/build src/drivers/*/build src/utilities/*/build
 	rm -rf src/library/host/build
-	rm -rf images/tmp images/drivers images/rose.iso
+	rm -rf images/*/tmp images/*/drivers images/*/rose.iso
+	rm -rf images/tmp images/drivers images/rose.iso build/arch
 	rm -f logs/rose-objdump.txt logs/rose-*-objdump.txt logs/rose-*-elf.txt logs/rose-*.sha1 logs/rose-iso.log
 	find src rts projects -name "b~*" -delete
 

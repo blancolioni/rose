@@ -3,7 +3,7 @@
 #
 #   scripts/test-log-full [ISO]
 #
-# ISO is the install image, images/rose.iso by default. Only a commit
+# ISO is the install image, images/ARCH/rose.iso by default. Only a commit
 # frees segments of the log, so a log too full for a checkpoint would
 # stay full. The memory server keeps a reserve of segments for
 # checkpoints and cleaning (Rose.Limits.Log_Reserve_Segments), and pages
@@ -31,7 +31,7 @@
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 MARGIN=${MARGIN:-4}
 ROUNDS=${ROUNDS:-12}
