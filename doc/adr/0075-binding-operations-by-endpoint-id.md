@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-22
 - **Amends:** [ADR 0031](0031-updating-an-installation.md), sections 2 and 7 (what a release may add, and the bridge)
-- **Amended by:** #2021, where `Declare_Members` is the `Create_Endpoint` cap invoked without `Recv_Caps`, not a cap of its own (section 2); 2026-12-24, where extending an interface moves the positions of another parent's operations in a child that inherits both, and clients built from 0.6.0 on are not affected (Context and section 5); and 2026-12-24, where 0.6 updates from no earlier series (ADR 0031, section 7), so no program built before 0.6 runs on it, its positions need not be kept, and the positional request can go (sections 5, 6 and 7, and the steps)
+- **Amended by:** #2021, where `Declare_Members` is the `Create_Endpoint` cap invoked without `Recv_Caps`, not a cap of its own (section 2); 2026-12-24, where extending an interface moves the positions of another parent's operations in a child that inherits both, and clients built from 0.6.0 on are not affected (Context and section 5); and 2026-12-24, where 0.6 updates from no earlier series (ADR 0031, section 7), so no program built before 0.6 runs on it, its positions need not be kept, and the positional request can go (sections 5, 6 and 7, and the steps); and 2026-12-25 (#2206), where the positional request and the clients' fallback are gone, and the one request an interface cap still answers, for an ancestor's interface cap, names the ancestor by its interface id (sections 1, 3, 5 and 6, and Consequences)
 - **Related:** #1982 (this decision), #1984 (`Get_Pages` folds into `Get`, and positions are checked), #1953 (the bridge from 0.5.N, dropped), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
 
 ## Context
@@ -79,6 +79,10 @@ The generated `Open` binds every operation of the interface, inherited ones incl
 
 Servers keep answering the positional request, because programs built before this ADR still send it (section 6).
 
+Amended 2026-12-25 (#2206): there is no fallback. A bind that the kernel refuses, because nothing declared the interface's members or the cap isn't an endpoint's, fails `Open`: the user target raises `Invocation_Error`, and the kernel target leaves the client closed with the error in `Last_Error`. Hand-written clients bind as generated ones do, with `Rose.System_Calls.Bind_Caps` and `Bound_Cap`, and `Init.Calls.Open_Interface` takes the ids it binds. The section 1 sentence on falling back no longer applies.
+
+The interface cap answers one request of its own, in the server: the interface cap of an ancestor, which a client's conversion to the ancestor asks for so that it can pass the narrowed client on. It used to name the ancestor by its position in the interface's list of ancestors, which moves when a parent is added to the interface. It now sends the ancestor's interface id, as a 64-bit word, and the server answers for any of the interface's ancestors with that id; anything else fails with `Invalid_Operation`. `Rose.System_Calls.Ancestor_Cap` sends it for hand-written clients. An interface with no ancestors answers nothing.
+
 ### 4. An endpoint id keeps one meaning
 
 Binding by id is only as reliable as the ids. A new parameter, or a changed one, already gives a new id. A change of behaviour under the same name and parameters must not: it is a new operation, with a new name, and the old one is retired as ADR 0031 section 2 says. This was the practice. ADR 0031 section 2 is amended to say it.
@@ -92,6 +96,8 @@ This is fixed from 0.6.0. A client built from 0.6.0 on binds every operation by 
 A release may add an operation only to an interface with no children, or in a new interface that descends from the one it extends, which the client binds instead, as ADR 0032 section 6 describes. Adding to a parent with children waits until no client that can still be running opens it by position (section 6). #1984 put `Storage.Region` back at 0.5's positions. A new interface for `Get_Pages` would not have been enough, since mem is handed plain `Region_Access` caps by elf, restore and `Rose.Shared_Regions`, so `Get_Pages` became a `Get` of more than a page instead. `scripts/check-interface-positions` fails the build when an operation of the release that the series updates from has moved.
 
 Amended 2026-12-24: 0.6.0 is a fresh install from 0.5 (ADR 0031, section 7), so no program built before 0.6 runs on a 0.6 system, and 0.6 keeps none of 0.5's positions. `check-interface-positions` checks nothing in a 0.6 tree, as in a 0.5 one, and a 0.6 release may add an operation to any interface. From 0.7 on the rule applies again, against 0.6's frozen release, unless the positional request has gone by then (section 6).
+
+Amended 2026-12-25 (#2206): the positional request has gone, so the rule ends with it, for good. A release may add an operation to any interface, and `scripts/check-interface-positions` is removed. The index constants stay, as the order of a client's own caps, and nothing outside a program depends on them.
 
 ### 6. Taking out the positional request
 
@@ -107,6 +113,8 @@ So:
 - **Clients stop falling back** at the same point, for the interfaces in the tree. A program with its own IDL keeps the fallback while one built before this ADR can be running.
 
 Amended 2026-12-24: that point is 0.6. 0.6 updates from no earlier series, so every process on a 0.6 system was built by 0.6 or later, and binds. The servers' answer to the positional request and the clients' fallback can go, for the interfaces in the tree, as a change of its own; a program with its own IDL keeps the fallback while one built before this ADR can be running. Until then, the positional request is still answered, and nothing needs it.
+
+Amended 2026-12-25: that change is #2206, in 0.6. Generated servers, the kernel and every hand-written server and client in the tree have stopped sending and answering the positional request. No program in the tree has IDL of its own that was built before this ADR, so none keeps the fallback.
 
 ### 7. Old programs run against new servers on every build
 
@@ -124,6 +132,8 @@ Amended 2026-12-24: 0.6 has no bridge release, so in 0.6 these tests run against
 - **No new cap for clients.** Binding is an operation on the interface cap, through a value of the cap-operation field that nothing used, so the invocation ABI and every older program are unchanged. The field then has all four of its values in use: a later operation of the same kind needs a new design for it.
 - **Revocation follows the interface cap.** A bound cap shares the interface cap's derivation record, which is what a holder would expect, and costs nothing.
 - **Positions stay for a long time.** Section 5 applies until no process built before 0.6 can be running (section 6), so for longer than one series: a release can't add an operation to an interface with children. `scripts/check-interface-positions` enforces it in every build (#1984).
+
+  Amended 2026-12-25: positions went in 0.6 (#2206). No request names an operation or an ancestor by position, and a release may add an operation to any interface.
 
 ## Alternatives considered
 

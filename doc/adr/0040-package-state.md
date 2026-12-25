@@ -48,6 +48,7 @@ end Zcode.Play;
 
 - **It's in the user's home,** so the user can see it, copy it, back it up and delete it with the tools they use for everything else. Nothing about it is special to the file system.
 - **The name is the package's name, in the file naming convention:** lower case, with `-` for `.`, so the package `Games.Zcode` has `home/package-state/games-zcode`.
+- **A command of an installed package (ADR 0077) adds the major** (amended by #2078): `home/package-state/<package>-<major>`, as the packages server names the package's library, so that two majors installed side by side keep their state apart. A base command, whose package the packages server hasn't installed, keeps `<package>`.
 - **The parent directory is called `package-state`.** The prefix says whose it is, and `state` says what it holds better than `data`, which could be anything.
 - **Its name isn't hidden.** Nothing in Rose treats a leading `.` as special. Unix hides dot-files only because its first `ls` skipped names starting with `.`, which is not a reason to copy it. If a directory should be left out of listings, that is a property of the directory, not a rule about its name (see the open questions).
 

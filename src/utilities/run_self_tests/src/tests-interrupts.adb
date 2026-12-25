@@ -10,6 +10,7 @@ with Rose.System_Calls.Own_Bank;
 with Rose.System_Calls.Server;
 with Rose.Words;
 
+with Rose.Interfaces.Common.Named;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Interrupt_Probe.Client;
 with Rose.Interfaces.Processes.Launch;
@@ -33,6 +34,12 @@ package body Tests.Interrupts is
 
    Server_Endpoint : constant Rose.Objects.Endpoint_Id :=
                        16#1076_0000_0000_0B01#;
+
+   Named_Endpoint  : constant Rose.Objects.Endpoint_Id :=
+                       16#1076_0000_0000_0B02#;
+   --  An interface that this process declares with one member, Common
+   --  .Named's Name, so that the probe's generated Named client binds
+   --  Name, and its first call comes here (#2206).
    --  The endpoint that the probes call. It is this process's alone, so
    --  any id will do.
 
@@ -116,6 +123,9 @@ package body Tests.Interrupts is
                       Rose.System_Calls.Create_Endpoint_Capability;
       Entry_Cap   : Rose.Capabilities.Capability;
       Receive_Cap : Rose.Capabilities.Capability;
+      Named_Cap   : Rose.Capabilities.Capability;
+      Name_Cap    : Rose.Capabilities.Capability;
+      Name_Receive_Cap : Rose.Capabilities.Capability;
 
       function Launch_Probe
         return Rose.Interfaces.Processes.Process_Control
@@ -266,11 +276,12 @@ package body Tests.Interrupts is
 
             --  A call through a generated client that Interrupt cancels
             --  raises Rose.Interfaces.Objects.Interrupted, not
-            --  Invocation_Error. The client's first call asks this
-            --  process for the caps of Common.Named's subprograms.
+            --  Invocation_Error. The client binds Name from the
+            --  interface that this process declared, and its first call
+            --  is Name itself (#2206).
 
-            Probe.Call_Named (Entry_Cap);
-            First := Receive (Receive_Cap);
+            Probe.Call_Named (Named_Cap);
+            First := Receive (Name_Receive_Cap);
 
             if First.Reply = Rose.Capabilities.Null_Capability then
                return Fail ("no call from the probe's client");
@@ -415,16 +426,43 @@ package body Tests.Interrupts is
         Rose.System_Calls.Server.Create_Endpoint (Create, Server_Endpoint);
       Receive_Cap :=
         Rose.System_Calls.Server.Create_Receive_Cap (Create, Server_Endpoint);
+      Named_Cap :=
+        Rose.System_Calls.Server.Create_Endpoint (Create, Named_Endpoint);
+      Name_Cap :=
+        Rose.System_Calls.Server.Create_Endpoint
+          (Create, Rose.Interfaces.Common.Named.Name_Endpoint);
+      Name_Receive_Cap :=
+        Rose.System_Calls.Server.Create_Receive_Cap
+          (Create, Rose.Interfaces.Common.Named.Name_Endpoint);
 
       if Entry_Cap = Rose.Capabilities.Null_Capability
         or else Receive_Cap = Rose.Capabilities.Null_Capability
+        or else Named_Cap = Rose.Capabilities.Null_Capability
+        or else Name_Cap = Rose.Capabilities.Null_Capability
+        or else Name_Receive_Cap = Rose.Capabilities.Null_Capability
       then
          return Fail ("no endpoint");
       end if;
 
+      declare
+         use type Rose.Invocation.Invocation_Error;
+         Error : Rose.Invocation.Invocation_Error;
+      begin
+         Rose.System_Calls.Declare_Members
+           (Named_Endpoint,
+            (1 => Rose.Interfaces.Common.Named.Name_Endpoint),
+            Error);
+         if Error /= Rose.Invocation.OK then
+            return Fail ("the Named interface can't be declared");
+         end if;
+      end;
+
       return Result : constant Boolean := Run do
          Rose.System_Calls.Delete_Cap (Entry_Cap);
          Rose.System_Calls.Delete_Cap (Receive_Cap);
+         Rose.System_Calls.Delete_Cap (Named_Cap);
+         Rose.System_Calls.Delete_Cap (Name_Cap);
+         Rose.System_Calls.Delete_Cap (Name_Receive_Cap);
       end return;
    end Interrupt_Test;
 

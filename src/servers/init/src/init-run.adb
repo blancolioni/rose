@@ -7,7 +7,9 @@ with Rose.Words;
 
 with Rose.Interfaces.Processes.Exec;
 with Rose.Interfaces.Commands.Map;
+with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Process_Control;
+with Rose.Interfaces.Streams.Writer;
 
 with Rose.Invocation;
 with Rose.System_Calls;
@@ -33,6 +35,11 @@ package body Init.Run is
    Copy_Action : constant := 2;
    --  The action of an install message for a file of the library, the
    --  position of Restore.Installer.Copy (ADR 0050).
+
+   Zip_Archive_Flag : constant := 2 ** 30;
+   --  Set in the flags of an install message for a library file that is
+   --  a zip archive, which init creates with the zip kind
+   --  (Restore.Installer.Zip_Archive, #2162).
 
    Requires_Framebuffer_Flag : constant := 128;
    Requires_No_Framebuffer_Flag : constant := 512;
@@ -85,6 +92,10 @@ package body Init.Run is
                         Rose.Capabilities.Null_Capability;
    --  The random driver's Entropy.Random, which init gives the
    --  supervisor (ADR 0016; #1874), or null.
+   Sink_Cap         : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Sink, which init gives the
+   --  supervisor (#1875), or null.
    Exec_Interface_Cap : Rose.Capabilities.Capability :=
                           Rose.Capabilities.Null_Capability;
    --  exec's Processes.Exec, which init gives the packages server.
@@ -102,6 +113,24 @@ package body Init.Run is
    --  Exec's Update_In_Bank, for the test of installing a program into
    --  a bank, and whether a step of that test failed (#2076). Here for
    --  the same reason.
+   Exec_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+                (Rose.Interfaces.Processes.Exec.Install_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Set_Standard_Output_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Update_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Retire_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Update_In_Bank_Endpoint);
+   Map_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+               (Rose.Interfaces.Commands.Map.Find_Endpoint,
+                Rose.Interfaces.Commands.Map.Add_Endpoint,
+                Rose.Interfaces.Commands.Map.Get_Commands_Endpoint);
+   Writer_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+                  (1 => Rose.Interfaces.Streams.Writer.Write_Endpoint);
+   Launch_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+                  (1 => Rose.Interfaces.Processes.Launch.Launch_Endpoint);
+   --  The members that init binds of exec's Exec, the command registry's
+   --  Map, the console's Writer and a command's Launch (#2206). They are
+   --  here, not in Run_Init, whose frame is at the stack limit.
+
    Http_Cap         : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
@@ -135,6 +164,65 @@ package body Init.Run is
    --  took the console's lock, and set Lock_Control (ADR 0018, #507).
    --  System is the system directory, whose library the lock binds
    --  login's library roles from (ADR 0067).
+
+   procedure Bind_Command_Registry
+     (Registry : Rose.Capabilities.Capability;
+      Console  : Rose.Capabilities.Capability;
+      Find     : out Rose.Capabilities.Capability;
+      Add      : out Rose.Capabilities.Capability;
+      Commands : out Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Bind Find, Add and Get_Commands of the command registry's Map
+   --  interface, whose cap is Registry, trying again while it starts,
+   --  and call Get_Commands for its Commands interface (#460). A cap
+   --  that can't be had is null, and Console says so. It is here, not
+   --  in Run_Init, whose frame is at the stack limit (#2206).
+
+   ---------------------------
+   -- Bind_Command_Registry --
+   ---------------------------
+
+   procedure Bind_Command_Registry
+     (Registry : Rose.Capabilities.Capability;
+      Console  : Rose.Capabilities.Capability;
+      Find     : out Rose.Capabilities.Capability;
+      Add      : out Rose.Capabilities.Capability;
+      Commands : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+      Null_Cap : constant Rose.Capabilities.Capability :=
+                   Rose.Capabilities.Null_Capability;
+      Caps     : Init.Calls.Array_Of_Capabilities (1 .. 3);
+      No_Words : Init.Calls.Array_Of_Words (1 .. 0);
+   begin
+      for I in 1 .. 4 loop
+         Init.Calls.Open_Interface (Registry, Map_Ids, Caps);
+         exit when Caps (2) /= Null_Cap;
+         Init.Boot_Steps.Wait (500);
+      end loop;
+
+      Find := Caps (1);
+      Add := Caps (2);
+      Commands := Null_Cap;
+
+      if Add = Null_Cap then
+         Init.Calls.Send_String
+           (Console, "unable to find command interface" & NL);
+      end if;
+      if Find = Null_Cap then
+         Init.Calls.Send_String (Console, "find cap was null" & NL);
+      end if;
+
+      --  The registry's Commands interface, which finds commands but
+      --  cannot change the registry, for petal and the self tests (#460).
+
+      if Caps (3) /= Null_Cap then
+         Commands := Init.Calls.Call (Caps (3), No_Words);
+      end if;
+      if Commands = Null_Cap then
+         Init.Calls.Send_String (Console, "commands cap was null" & NL);
+      end if;
+   end Bind_Command_Registry;
 
    procedure Exec_Bank_Step
      (Binary_Stream   : Rose.Capabilities.Capability;
@@ -331,7 +419,12 @@ package body Init.Run is
         Null_Capability;
       --  The system directory, as a Fixed_Directory (ADR 0035, 0036).
       Auth_Control   : Rose.Capabilities.Capability;
-      Kinds_Cap      : Rose.Capabilities.Capability;
+      Kinds_Cap      : Rose.Capabilities.Capability := Null_Capability;
+      Kinds_Tried    : Boolean := False;
+      --  The kind table, and whether init has tried to start kinds, which
+      --  it does before the install copies the first library file, so
+      --  that the library's directories can hold a file of a kind
+      --  (#2162), or else after the install.
       --  Auth's Replaceable interface, which init replaces it through
       --  once the first user is made (#831), and then deletes.
       Supervisor_Control : Rose.Capabilities.Capability :=
@@ -376,18 +469,18 @@ package body Init.Run is
         (Process_Cap : Rose.Capabilities.Capability)
          return Rose.Capabilities.Capability
       is
-         Caps          : Init.Calls.Array_Of_Capabilities
-           (1 .. Rose.Interfaces.Processes.Process_Control.Subprogram_Count);
+         Caps          : Init.Calls.Array_Of_Capabilities (1 .. 1);
          Public_Cap    : Rose.Capabilities.Capability;
          Interface_Cap : Rose.Capabilities.Capability := Null_Capability;
       begin
-         --  The caps of the Process_Control interface that elf's launch
-         --  returns (#99).
-         Init.Calls.Open_Interface (Process_Cap, Caps);
+         --  The Published_Interface cap of the Process_Control interface
+         --  that elf's launch returns (#99).
 
          Public_Cap :=
-           Caps (Rose.Interfaces.Processes.Process_Control
-             .Published_Interface_Index + 1);
+           Rose.System_Calls.Bound_Cap
+             (Process_Cap,
+              Rose.Interfaces.Processes.Process_Control
+                .Published_Interface_Endpoint);
 
          if Public_Cap /= Null_Capability then
             for I in 1 .. 4 loop
@@ -918,8 +1011,7 @@ package body Init.Run is
                                   Standard_Output => Console_Interface_Cap,
                                   Binary_Stream   => Params.Caps (1),
                                   Binary_Length   => Params.Data (0));
-                  Caps     : Init.Calls.Array_Of_Capabilities
-                    (1 .. Rose.Interfaces.Processes.Exec.Subprogram_Count);
+                  Caps     : Init.Calls.Array_Of_Capabilities (1 .. 5);
                   Public_Cap : constant Rose.Capabilities.Capability :=
                                  Get_Public_Interface_From_Process (Exec_Cap);
                begin
@@ -930,21 +1022,13 @@ package body Init.Run is
                        (Console_Stream_Cap,
                         "unable to find exec interface" & NL);
                   else
-                     Init.Calls.Open_Interface (Public_Cap, Caps);
+                     Init.Calls.Open_Interface (Public_Cap, Exec_Ids, Caps);
                      Exec_Interface_Cap := Public_Cap;
-                     Install_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec.Install_Index + 1);
-                     Set_Output_Cap :=
-                       Caps
-                         (Rose.Interfaces.Processes.Exec
-                           .Set_Standard_Output_Index + 1);
-                     Exec_Update_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec.Update_Index + 1);
-                     Exec_Retire_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec.Retire_Index + 1);
-                     Exec_Update_In_Bank_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec
-                             .Update_In_Bank_Index + 1);
+                     Install_Cap := Caps (1);
+                     Set_Output_Cap := Caps (2);
+                     Exec_Update_Cap := Caps (3);
+                     Exec_Retire_Cap := Caps (4);
+                     Exec_Update_In_Bank_Cap := Caps (5);
                   end if;
                end;
 
@@ -961,54 +1045,13 @@ package body Init.Run is
                                      Standard_Output => Console_Interface_Cap,
                                      Binary_Stream   => Params.Caps (1),
                                      Binary_Length   => Params.Data (0));
-                  Caps     : Init.Calls.Array_Of_Capabilities
-                    (1 .. Rose.Interfaces.Commands.Map.Subprogram_Count);
                   Public_Cap : constant Rose.Capabilities.Capability :=
                                   Get_Public_Interface_From_Process
                                     (Command_Cap);
-                  No_Words   : Init.Calls.Array_Of_Words (1 .. 0);
                begin
-                  Add_Cap := Null_Capability;
-                  for I in 1 .. 4 loop
-                     Init.Calls.Open_Interface (Public_Cap, Caps);
-                     Find_Cap := Caps (Rose.Interfaces.Commands.Map
-                       .Find_Index + 1);
-                     Add_Cap := Caps (Rose.Interfaces.Commands.Map
-                       .Add_Index + 1);
-                     exit when Add_Cap /= Null_Capability;
-                     Wait (500);
-                  end loop;
-
-                  if Add_Cap = Null_Capability then
-                     Init.Calls.Send_String
-                       (Console_Stream_Cap,
-                        "unable to find command interface" & NL);
-                  end if;
-                  if Find_Cap = Null_Capability then
-                     Init.Calls.Send_String
-                       (Console_Stream_Cap,
-                        "find cap was null" & NL);
-                  end if;
-
-                  --  The registry's Commands interface, which finds
-                  --  commands but cannot change the registry, for
-                  --  petal and the self tests (#460).
-
-                  declare
-                     Get_Commands : constant Rose.Capabilities.Capability :=
-                       Caps (Rose.Interfaces.Commands.Map
-                         .Get_Commands_Index + 1);
-                  begin
-                     if Get_Commands /= Null_Capability then
-                        Commands_Cap :=
-                          Init.Calls.Call (Get_Commands, No_Words);
-                     end if;
-                  end;
-                  if Commands_Cap = Null_Capability then
-                     Init.Calls.Send_String
-                       (Console_Stream_Cap,
-                        "commands cap was null" & NL);
-                  end if;
+                  Bind_Command_Registry
+                    (Public_Cap, Console_Stream_Cap,
+                     Find_Cap, Add_Cap, Commands_Cap);
                end;
             elsif Params.Data (1) = 99 then
                Console_Lock_Cap := Params.Caps (0);
@@ -1138,14 +1181,28 @@ package body Init.Run is
             elsif Params.Data (1) = Copy_Action then
 
                --  A file for the library (ADR 0050). Restore gets no caps
-               --  back.
+               --  back. The kinds, which the install list saves before
+               --  any library file, are started first, so that every
+               --  library directory has the kind table (#2162).
+
+               if not Kinds_Tried then
+                  Kinds_Tried := True;
+                  Init.Users.Start_Kinds
+                    (Find_Cap        => Find_Cap,
+                     Create_Endpoint => Create_Endpoint_Cap,
+                     Cap_Sets        => Cap_Sets_Cap,
+                     Table           => Kinds_Cap);
+                  Init.Library.Set_Kinds (Kinds_Cap);
+               end if;
 
                if not Init.Library.Copy_File
                  (Find_Cap        => Find_Cap,
                   Create_Endpoint => Create_Endpoint_Cap,
                   Cap_Sets        => Cap_Sets_Cap,
                   Console         => Console_Stream_Cap,
-                  Message         => Params)
+                  Message         => Params,
+                  Zip_Archive     =>
+                    (Params.Data (2) / Zip_Archive_Flag) mod 2 = 1)
                then
                   Rose.System_Calls.Send_Error
                     (Reply, Rose.Invocation.Request_Error);
@@ -1187,9 +1244,11 @@ package body Init.Run is
             elsif Params.Data (1) = 101 then
 
                --  random is running, and cap 0 is its Entropy.Random
-               --  (ADR 0016; #1874).
+               --  (ADR 0016; #1874), and cap 1 its Entropy.Sink
+               --  (#1875).
 
                Random_Cap := Params.Caps (0);
+               Sink_Cap := Params.Caps (1);
             elsif Params.Data (1) = 95 then
 
                --  The userland cap set server is running, and cap 0 is
@@ -1225,7 +1284,10 @@ package body Init.Run is
                   end Send_Console;
 
                begin
-                  Init.Calls.Open_Interface (Console_Interface_Cap, Caps);
+                  --  The console's cap is its Writer interface.
+
+                  Init.Calls.Open_Interface
+                    (Console_Interface_Cap, Writer_Ids, Caps);
                   Console_Stream_Cap := Caps (1);
                   Init.Calls.Set_Console (Console_Stream_Cap);
                   Send_Console (Console_Redirect_Cap);
@@ -1316,9 +1378,10 @@ package body Init.Run is
 
                      declare
                         Launch_Caps : Init.Calls.Array_Of_Capabilities
-                          (1 .. 3);
+                          (1 .. 1);
                      begin
-                        Init.Calls.Open_Interface (Launch, Launch_Caps);
+                        Init.Calls.Open_Interface
+                          (Launch, Launch_Ids, Launch_Caps);
                         Rose.System_Calls.Send_Cap (Reply, Launch_Caps (1));
                         Rose.System_Calls.Send_Cap (Reply, Launch);
                      end;
@@ -1503,13 +1566,18 @@ package body Init.Run is
       --  The table of the kinds of file, which the packages server's
       --  archives, the system directory and every home directory are
       --  given, so that they can create record files (ADR 0047, #1157)
-      --  and archives (#2193).
+      --  and archives (#2193). An install that copied a library file
+      --  started it already, before the first (#2162).
 
-      Init.Users.Start_Kinds
-        (Find_Cap        => Find_Cap,
-         Create_Endpoint => Create_Endpoint_Cap,
-         Cap_Sets        => Cap_Sets_Cap,
-         Table           => Kinds_Cap);
+      if not Kinds_Tried then
+         Kinds_Tried := True;
+         Init.Users.Start_Kinds
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Cap_Sets        => Cap_Sets_Cap,
+            Table           => Kinds_Cap);
+         Init.Library.Set_Kinds (Kinds_Cap);
+      end if;
       if Kinds_Cap = Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start kinds" & NL);
@@ -1639,13 +1707,15 @@ package body Init.Run is
             "init: unable to create the system directory" & NL);
       end if;
 
-      --  The registry's Commands go to the console on a surface, which
-      --  finds the display server there by name at each Ctrl+Alt+D
-      --  (#2080). A text-only install has none.
+      --  The commands go to the console on a surface, which finds the
+      --  display server there by name at each Ctrl+Alt+D (#2080): the
+      --  packages server's Commands.Lookup, which finds installed
+      --  packages' commands as well as the registry's (#2078), or the
+      --  registry if packages didn't start. A text-only install has none.
 
       Init.Library.Give_Commands
         (Surface_Console => Session_Console_Cap,
-         Commands        => Commands_Cap,
+         Commands        => Init.Users.Find_Commands (Commands_Cap),
          Console         => Console_Stream_Cap);
 
       --  The display's default settings, which the library now has, go to
@@ -1825,6 +1895,7 @@ package body Init.Run is
          Observing       => Observing_Cap,
          Zones           => Zones_Cap,
          Random          => Random_Cap,
+         Sink            => Sink_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,

@@ -1,4 +1,4 @@
-command Rose.Core.Input : Caps.Cap_Set_Service
+command Rose.Core.Input : Caps.Cap_Set_Service, Entropy.Source_Service
   with Summary     => "Every keyboard and mouse, in one Input_Controller.",
        Description => """
           Input puts the keyboards and mice in one Input_Controller
@@ -29,9 +29,13 @@ command Rose.Core.Input : Caps.Cap_Set_Service
           sends to and each source's listener, with the buttons down on
           each source, and its listeners' caps. Its sources' caps name
           their listeners, which move to the new version, so neither ps2
-          nor the other sources are asked again. Cap_Set_Service is its
-          argument, which the handover passes on (#901), so a new version
-          is launched with Previous alone.
+          nor the other sources are asked again. Cap_Set_Service and
+          Source_Service are its arguments, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+
+          It feeds the random driver (ADR 0016, section 4; #1875): it
+          sends the timings of keys and the mouse, never which they were,
+          to the Entropy.Source that the install makes for it.
           """,
        Server      => Input_Server.Start_Server,
        Replaceable => Input_Server

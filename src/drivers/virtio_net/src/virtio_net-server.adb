@@ -2,6 +2,7 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Invocation;
+with Rose.Entropy_Feeds;
 with Rose.Objects;
 with Rose.Server;
 with Rose.Standard_Streams;
@@ -13,6 +14,7 @@ with Rose.Interfaces.Devices.Network_Device.Server;
 with Rose.Interfaces.Devices.Pci_Device.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Streams.Writer;
 
 with Virtio_Net.Device;
 
@@ -187,6 +189,7 @@ package body Virtio_Net.Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Source_Service  : Rose.Capabilities.Capability;
       Device          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
@@ -195,7 +198,14 @@ package body Virtio_Net.Server is
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
-      --  The command's only role is Cap_Set_Service: its own caps are
+      --  Its role Source_Service is random's Entropy.Source, which the
+      --  install makes for it (ADR 0016, section 4; #1875), and which it
+      --  sends the timings of the card's interrupts. It is null
+      --  if random isn't installed.
+
+      Rose.Entropy_Feeds.Open (Source_Service);
+
+      --  Its other role is Cap_Set_Service: its own caps are
       --  install caps, in the slots that virtio_net.driver and the
       --  install put them in, which an update keeps (#1094).
 
@@ -276,6 +286,10 @@ package body Virtio_Net.Server is
       end if;
 
       Acknowledge;
+
+      --  When the card interrupted is a timing for random (#1875).
+
+      Rose.Entropy_Feeds.Note;
 
       if Send_Second then
          Send_Second := False;
@@ -446,15 +460,15 @@ package body Virtio_Net.Server is
    ------------------
 
    function Open_Console return Boolean is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      Write : constant Rose.Capabilities.Capability :=
+                Rose.System_Calls.Bound_Cap
+                  (Console_Writer_Cap,
+                   Rose.Interfaces.Streams.Writer.Write_Endpoint);
+      --  The console's Writer interface gives its Write cap
+      --  by binding (#2206).
    begin
-      Rose.System_Calls.Initialize_Send (Params, Console_Writer_Cap);
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if not Params.Control.Flags (Rose.Invocation.Error)
-        and then Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         Rose.Standard_Streams.Set (Standard_Output => Params.Caps (0));
+      if Write /= Rose.Capabilities.Null_Capability then
+         Rose.Standard_Streams.Set (Standard_Output => Write);
          return True;
       else
          return False;

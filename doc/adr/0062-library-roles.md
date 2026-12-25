@@ -55,6 +55,7 @@ command Rose.Core.Trellis : ..., Language.Raven_Library
 - **Idle writes the aspect into the command's metadata,** beside the role's `category`, as a line naming the member and the package.
 - **Petal binds a library role** as it binds `Package_Library`, with the package from the aspect instead of the command's own: `library/<package>`, read-only, or the null directory when the package has nothing in the library or petal doesn't hold the library (ADR 0040, section 5). Never the null cap, so a command never has to check for one.
 - **Petal knows nothing about any particular library.** A new library needs a role and an install, and no change to petal or idle.
+- **A role with a major is an installed package's library** (amended by #2078). Idle's `Major` aspect adds the major to the line, and petal binds the role to the library that the packages server installed for that package and major (ADR 0077), `library/<package>-<major>`. If that major isn't installed, petal binds `library/<package>`, the base system's, as for a role without a major. A command's own `Package_Library` is bound the same way, with the major of its own version, when the packages server has its package.
 - **Every launcher that binds a command's roles binds library roles,** not only petal. The surface console launches trellis (#655), so it needs the library too. A launcher that doesn't hold the library gives the null directory.
 
 ### 4. `Rose.Paths` names it `//library/<package>`

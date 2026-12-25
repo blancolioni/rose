@@ -70,6 +70,16 @@ package Init.Users is
    --  media, or the null cap if it can't be launched. Its console and
    --  usb-storage's Block_Devices are its install caps.
 
+   function Find_Commands
+     (Registry : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  Where commands are found by name for the lock, the supervisor and
+   --  the sessions, and the console on a surface: the packages server's
+   --  Commands.Lookup view of the system's layer, which looks a name up
+   --  in Registry, the base system's registry, first (ADR 0077, section
+   --  2; #2078), or Registry itself if packages didn't start. The cap is
+   --  init's; the caller doesn't delete it.
+
    procedure Start_Packages
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -93,7 +103,9 @@ package Init.Users is
    --  system's Packages.Maintenance, Packages, which init gives the
    --  rights broker. Both are null if anything fails. Cap_Sets is the cap
    --  set server's Constructor, its Cap_Set_Service role, with which an
-   --  update can replace it.
+   --  update can replace it. It keeps the layer's Commands.Lookup and
+   --  Packages.Installed views for Find_Commands and Start_Supervisor
+   --  (#2078).
 
    procedure Start_Observe
      (Find_Cap        : Rose.Capabilities.Capability;
@@ -229,6 +241,7 @@ package Init.Users is
       Observing       : Rose.Capabilities.Capability;
       Zones           : Rose.Capabilities.Capability;
       Random          : Rose.Capabilities.Capability;
+      Sink            : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -255,7 +268,13 @@ package Init.Users is
    --  or null if there is none. Zones is zones's Time.Zones, which petal
    --  gets the user's zone from (ADR 0079, section 5; #2158), or null.
    --  Random is the random driver's Entropy.Random, which petal gives
-   --  the Entropy.Random_Service role (ADR 0016; #1874), or null.
+   --  the Entropy.Random_Service role (ADR 0016; #1874), or null. Sink
+   --  is its Entropy.Sink, for the Entropy.Sink_Service role (#1875), or
+   --  null.
+   --  It finds commands with Find_Commands (Commands), and is given the
+   --  packages server's Packages.Installed view, which Start_Packages
+   --  kept, for petal's Packages.Installed_Service role, or null if
+   --  packages didn't start (ADR 0077, section 2; #2078).
    --  False if it can't be launched.
 
    function Start_Lock

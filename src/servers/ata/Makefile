@@ -12,6 +12,7 @@ OBJECTS= \
 	$(BUILDDIR)/ata-drives.o \
 	$(BUILDDIR)/ata.o \
 	$(BUILDDIR)/ata-server.o \
+	$(BUILDDIR)/ata-timings.o \
 	$(BUILDDIR)/rose.o \
 	$(BUILDDIR)/rose-capabilities.o \
 	$(BUILDDIR)/rose-console_io.o \
@@ -24,6 +25,9 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-devices-interrupt_handler-server.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_bus-client.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_device-client.o \
+	$(BUILDDIR)/rose-interfaces-entropy.o \
+	$(BUILDDIR)/rose-interfaces-entropy-timings.o \
+	$(BUILDDIR)/rose-interfaces-entropy-timings-server.o \
 	$(BUILDDIR)/rose-interfaces-storage-block_array.o \
 	$(BUILDDIR)/rose-interfaces-storage-block_array-server.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer.o \

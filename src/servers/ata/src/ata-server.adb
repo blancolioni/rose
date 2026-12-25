@@ -11,6 +11,7 @@ with Rose.Interfaces.Devices.Interrupt_Handler.Server;
 with Rose.Interfaces.Devices.Pci_Bus.Client;
 with Rose.Interfaces.Devices.Pci_Device.Client;
 with Rose.Interfaces.Storage.Block_Array.Server;
+with Rose.Interfaces.Entropy.Timings.Server;
 with Rose.Devices.Port_IO;
 
 with Rose.Console_IO;
@@ -18,6 +19,7 @@ with Rose.Console_IO;
 with ATA.Commands;
 with ATA.DMA;
 with ATA.Drives;
+with ATA.Timings;
 
 package body ATA.Server is
 
@@ -93,6 +95,13 @@ package body ATA.Server is
    procedure Handle_Interrupt
      (Id   : Rose.Objects.Capability_Identifier;
       Code : Rose.Words.Word);
+
+   procedure Take_Timings
+     (Id     : Rose.Objects.Capability_Identifier;
+      Buffer : out System.Storage_Elements.Storage_Array;
+      Last   : out System.Storage_Elements.Storage_Offset);
+   --  The completions' timings, for the random driver, through
+   --  Entropy.Timings (ADR 0016, section 4; #1875).
 
    -------------------
    -- Create_Server --
@@ -420,10 +429,28 @@ package body ATA.Server is
       Register_Interrupt (Primary_IRQ_Cap, Primary_Interrupt);
       Register_Interrupt (Secondary_IRQ_Cap, Secondary_Interrupt);
 
+      Rose.Interfaces.Entropy.Timings.Server.Attach_Interface
+        (Server_Context => Context,
+         Take           => Take_Timings'Access);
+
       Declare_Get_Interface;
 
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ------------------
+   -- Take_Timings --
+   ------------------
+
+   procedure Take_Timings
+     (Id     : Rose.Objects.Capability_Identifier;
+      Buffer : out System.Storage_Elements.Storage_Array;
+      Last   : out System.Storage_Elements.Storage_Offset)
+   is
+      pragma Unreferenced (Id);
+   begin
+      ATA.Timings.Take (Buffer, Last);
+   end Take_Timings;
 
    ------------------
    -- Write_Blocks --

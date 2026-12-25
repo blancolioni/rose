@@ -1,4 +1,4 @@
-command Rose.Core.Virtio_Net : Caps.Cap_Set_Service
+command Rose.Core.Virtio_Net : Caps.Cap_Set_Service, Entropy.Source_Service
   with Summary     => "The driver of QEMU's virtio network card.",
        Description => """
           Virtio_Net serves Devices.Network_Device for QEMU's virtio
@@ -20,8 +20,13 @@ command Rose.Core.Virtio_Net : Caps.Cap_Set_Service
           acknowledgement. The new version maps the same DMA pages and
           carries on, without resetting the card, and the kernel sends
           it the interrupt that the old version registered.
-          Cap_Set_Service is its argument, which the handover passes on
-          (#901), so a new version is launched with Previous alone.
+          Cap_Set_Service and Source_Service are its arguments, which the
+          handover passes on (#901), so a new version is launched with
+          Previous alone.
+
+          It feeds the random driver (ADR 0016, section 4; #1875): it
+          sends the timings of the card's interrupts, never what came, to
+          the Entropy.Source that the install makes for it.
           """,
        Server      => Virtio_Net_Server.Start_Server,
        Replaceable => Virtio_Net_Server

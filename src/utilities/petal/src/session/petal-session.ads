@@ -104,22 +104,51 @@ package Petal.Session is
    --  keeps, or the null cap if there is no home. The caller doesn't
    --  delete it.
 
+   procedure Set_Packages (Installed : Rose.Capabilities.Capability);
+   --  Keep Installed, the packages server's Packages.Installed view of
+   --  the system's layer (ADR 0077, section 2; #2078), which binds a
+   --  package command's roles and library roles with a major. Without
+   --  it, every command is bound as the base system's.
+
+   function Packages_Installed return Rose.Capabilities.Capability;
+   --  The cap that Set_Packages kept, for the commands with the
+   --  Packages.Installed_Service role, or the null cap. The caller
+   --  doesn't delete it.
+
+   function Package_Major
+     (Package_Name : String;
+      Version      : String)
+      return String;
+   --  The major of Version, ADR 0077 section 9's, if the system's layer
+   --  of packages has the package Package_Name in that major: then a
+   --  command whose metadata gives that package and version is the
+   --  package's, and its roles are bound to the major's directories
+   --  (#2078). "" for a command of the base system, whose package isn't
+   --  installed as a package, or if petal has no packages.
+
    function Package_State
-     (Package_Name : String)
+     (Package_Name : String;
+      Major        : String := "")
       return Rose.Capabilities.Capability;
    --  The Writable_Directory of home/package-state/<package> (ADR 0040),
    --  where <package> is Package_Name in lower case with "-" for ".",
-   --  made if it isn't there, or the null cap if there is no home or it
-   --  can't be made. Release_Files deletes the cap.
+   --  or, for a package's Major, home/package-state/<package>-<major>,
+   --  named by Rose.Packages.Names.Directory_Name (ADR 0077, section 9;
+   --  #2078), made if it isn't there, or the null cap if there is no
+   --  home or it can't be made. Release_Files deletes the cap.
 
    function Package_Library
-     (Package_Name : String)
+     (Package_Name : String;
+      Major        : String := "")
       return Rose.Capabilities.Capability;
    --  The package's directory in the library, library/<package> (ADR
    --  0060, section 1), named as for Package_State, as a read-only
    --  Directory; or, if the library has no such directory, the system
-   --  directory's null-directory (ADR 0040, section 5). The null cap if
-   --  petal has neither. Release_Files deletes the cap.
+   --  directory's null-directory (ADR 0040, section 5). With a Major
+   --  that the system's layer of packages has, the major's directory,
+   --  library/<package>-<major>, which the packages server gives (ADR
+   --  0077, section 9; #2078); without it, as for no major. The null cap
+   --  if petal has neither. Release_Files deletes the cap.
 
    function Path_Error return String;
    --  Why the last path that couldn't be resolved couldn't be.

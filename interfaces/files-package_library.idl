@@ -2,8 +2,11 @@
 --  files that were installed with the package, such as its data and the
 --  defaults that a user can override (ADR 0060). Petal binds it to
 --  library/<package>, the package's name in lower case with "-" for ".",
---  as for Files.Package_State. A package with nothing in the library
---  gets the null directory, never a null cap. A program that has both
+--  as for Files.Package_State. For a command of a package that the
+--  packages server installed, it is the library installed for the
+--  command's major, library/<package>-<major> (ADR 0077; #2078). A
+--  package with nothing in the library gets the null directory, never a
+--  null cap. A program that has both
 --  roles reads the two together as //state, with its package state over
 --  its library.
 

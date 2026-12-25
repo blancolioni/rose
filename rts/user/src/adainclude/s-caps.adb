@@ -23,9 +23,9 @@ package body System.Caps is
    begin
       if Exit_Process_Cap = 0 then
          Exit_Process_Cap :=
-           Rose.System_Calls.Get_Interface_Cap
+           Rose.System_Calls.Bound_Cap
              (System.Standard_Caps.Process_Interface_Cap,
-              Rose.Interfaces.Processes.Process.Exit_Process_Index);
+              Rose.Interfaces.Processes.Process.Exit_Process_Endpoint);
       end if;
 
       Rose.System_Calls.Initialize_Send
