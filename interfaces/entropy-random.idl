@@ -1,0 +1,25 @@
+--  An endless stream of random bytes that are good enough for secrets,
+--  from the random driver (ADR 0016, section 1). A process reads them
+--  only if it holds this cap: there is no generator that every process
+--  can use.
+
+interface Entropy.Random : Streams.Reader is
+
+   --  Read, from Streams.Reader, fills the whole buffer, up to 4096
+   --  bytes a call, and never returns empty: an empty read means the end
+   --  of a stream (ADR 0011), and this one has none. It raises, and
+   --  never waits, until the generator has been seeded (ADR 0016,
+   --  section 3). A client sees that as Invocation_Error, and Is_Seeded
+   --  says whether it was the reason.
+
+   function Is_Seeded return Boolean;
+   --  True once the generator has been seeded, and until the next
+   --  restore, after which it is seeded again before it serves.
+
+   procedure Notify_Seeded (Cap : Capability);
+   --  Invoke Cap once the generator is seeded: at once, if it is seeded
+   --  already. Cap should be a signal cap for one of the caller's own
+   --  bits (ADR 0006), so that the notice is never lost. A restore
+   --  forgets the caps it was given.
+
+end Entropy.Random;

@@ -14,7 +14,7 @@
 #
 #   scripts/test-update-persistent [ISO_A [ISO_B]]
 #
-# ISO_A and ISO_B are install images, images/rose.iso by default, and
+# ISO_A and ISO_B are install images, images/ARCH/rose.iso by default, and
 # ISO_B is ISO_A unless it is given: an update replaces every replaceable
 # server, whether or not its program changed. The test:
 #
@@ -49,7 +49,7 @@
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 
-ISO_A=${1:-images/rose.iso}
+ISO_A=${1:-images/${ARCH:-i686}/rose.iso}
 ISO_B=${2:-$ISO_A}
 
 # The persistent processes that the update has to replace (#1094).

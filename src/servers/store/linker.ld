@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__store-driver.o)
 ENTRY (main)
 
 SECTIONS

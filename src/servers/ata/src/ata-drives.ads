@@ -80,22 +80,6 @@ package ATA.Drives is
    procedure Set_Status (Drive  : ATA_Drive;
                          Status : ATA_Status);
 
-   function Get_Parameters_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability;
-
-   function Read_Block_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability;
-
-   function Write_Block_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability;
-
-   function Flush_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability;
-
    function Block_Size
      (Drive : ATA_Drive)
       return Rose.Devices.Block.Block_Size_Type;
@@ -147,10 +131,6 @@ private
          Base_DMA           : Rose.Words.Word_32           := 0;
          Block_Size         : Rose.Devices.Block.Block_Size_Type;
          Block_Count        : Rose.Devices.Block.Block_Address_Type;
-         Get_Parameters_Cap : Rose.Capabilities.Capability := 0;
-         Read_Block_Cap     : Rose.Capabilities.Capability := 0;
-         Write_Block_Cap    : Rose.Capabilities.Capability := 0;
-         Flush_Cap          : Rose.Capabilities.Capability := 0;
          Interrupt_Cap      : Rose.Capabilities.Capability := 0;
       end record;
 
@@ -217,25 +197,5 @@ private
      (Drive : ATA_Drive)
       return Rose.Devices.Block.Block_Address_Type
    is (Drive.Block_Count);
-
-   function Get_Parameters_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability
-   is (Drive.Get_Parameters_Cap);
-
-   function Read_Block_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability
-   is (Drive.Read_Block_Cap);
-
-   function Write_Block_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability
-   is (Drive.Write_Block_Cap);
-
-   function Flush_Cap
-     (Drive : ATA_Drive)
-      return Rose.Capabilities.Capability
-   is (Drive.Flush_Cap);
 
 end ATA.Drives;

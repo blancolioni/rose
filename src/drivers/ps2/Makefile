@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: ps2
-	cp ./build/bin/ps2 ../../../build/$(ARCH)/drivers/ps2
+	cp ./build/$(ARCH)/bin/ps2 ../../../build/$(ARCH)/drivers/ps2
 
 # ps2 is built with the userland run-time system, and serves
 # Input_Controller and its interrupts through the user-mode IDL target
@@ -13,8 +13,8 @@ all: ps2
 # generated in build/generated.
 
 ps2:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-ps2.idl
 	gprbuild $(GPRBUILD_CARGS)

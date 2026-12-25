@@ -15,7 +15,7 @@
 #
 # The test:
 #
-#   1. writes this build's boot set (build/install/boot, from
+#   1. writes this build's boot set (build/ARCH/install/boot, from
 #      make-boot-disk) onto a copy of the fixture, where the installer
 #      puts it, with write-boot-set.py;
 #   2. boots from the copy, which has to restore the fixture's
@@ -35,7 +35,7 @@
 # anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-BOOT_SET=$HERE/../build/install/boot
+BOOT_SET=$HERE/../build/${ARCH:-i686}/install/boot
 
 if [ $# -ge 1 ]; then
     FIXTURE=$1

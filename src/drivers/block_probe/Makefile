@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: block_probe
-	cp ./build/bin/block_probe ../../../build/$(ARCH)/drivers/block_probe
+	cp ./build/$(ARCH)/bin/block_probe ../../../build/$(ARCH)/drivers/block_probe
 
 # block_probe is the test install's user of usb-storage's block arrays
 # (#1780): it reads and writes the test stick through the block array of
@@ -11,6 +11,6 @@ all: block_probe
 # IDL target, as usb-storage is.
 
 block_probe:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild $(GPRBUILD_CARGS)

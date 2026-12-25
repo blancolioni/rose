@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: vga_console
-	cp ./build/bin/vga-console ../../../build/$(ARCH)/drivers/vga-console
+	cp ./build/$(ARCH)/bin/vga-console ../../../build/$(ARCH)/drivers/vga-console
 
 # vga-console is built with the userland run-time system, and serves its
 # interfaces through the user-mode IDL target (#367), whose packages come
@@ -14,8 +14,8 @@ all: vga_console
 # generated in build/generated.
 
 vga_console:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-vga_console.idl
 	gprbuild $(GPRBUILD_CARGS)

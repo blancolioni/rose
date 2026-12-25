@@ -109,7 +109,7 @@ A device's capability has its bus, slot and function as its identifier, so it na
 The driver for ATA disks.
 
 \begin{description}
-\item[{Provides}] \code{ATA}, and a \code{Block\_Device} for each drive, chosen by the identifier of the interface capability: hd0 is the system disk, and hd1 is the install media.
+\item[{Provides}] A \code{Block\_Array} for each drive, chosen by the identifier of its interface capability: hd0 is the system disk, and hd1 is the install media.
 \item[{Launched with}] The PCI lookup, IRQs 46 and 47, the ports \code{1F0}--\code{1F7} and \code{3F6}, the timer, and for bus-master DMA (\issue{1233}), the IDE controller's BAR 4 as 8-bit input and 8- and 32-bit output ports, and DMA pages \code{20} to \code{30} (see Section~\ref{dma-pages}).
 It moves sectors by DMA through a 64 KiB buffer at \code{20000}, described by a PRD table at \code{30000}, and keeps to programmed I/O if any of those caps is missing or the drive has no DMA.
 \item[{Used by}] \code{scan} and \code{partition}, for hd0, and \code{isofs}, for hd1.

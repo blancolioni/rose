@@ -4,7 +4,7 @@
 #
 #   scripts/test-scheme [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The test installs
+# ISO is the install image, images/ARCH/rose.iso by default. The test installs
 # Rose on a new disk, and boots from it twice:
 #
 #   1. logs in, and pipes Raven's own Scheme test suite into scheme -q,
@@ -32,7 +32,7 @@
 # It isn't part of "make test", or of CI. It exits with 0 if everything
 # passed, and keeps the disk image and QEMU's files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 . "$HERE/arch.sh"

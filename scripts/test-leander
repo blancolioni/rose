@@ -3,7 +3,7 @@
 #
 #   scripts/test-leander [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The test installs
+# ISO is the install image, images/ARCH/rose.iso by default. The test installs
 # Rose on a new disk, boots from it, logs in, and checks that leander
 #
 #   1. evaluates an expression given with -e, and fails, with Leander's
@@ -18,7 +18,7 @@
 # It isn't part of "make test", or of CI. It exits with 0 if everything
 # passed, and keeps the disk image and QEMU's files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 . "$HERE/arch.sh"

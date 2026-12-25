@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/isofs.reloc.o
 OBJECTS= \
 	$(BUILDDIR)/ada_rts.o \
@@ -41,8 +41,8 @@ all: isofs $(RELOC)
 	$(GCC) -Wl,-T$(ROOT)/projects/linker/boot-module.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/isofs $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 isofs:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 
 $(RELOC): $(OBJECTS)

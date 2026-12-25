@@ -2,12 +2,11 @@ ROOT=.
 PARALLEL=yes
 include $(ROOT)/mk/common.mk
 
-# One architecture per tree: build/arch records the one it last built,
-# and building another clears what the two share (scripts/switch-arch,
-# #1769).
-ifeq ($(filter clean,$(MAKECMDGOALS)),)
-$(shell sh scripts/switch-arch $(ARCH) >&2)
-endif
+# Everything a build makes is below its architecture (#2205), so a tree
+# holds the i686 and the x86_64 builds at once: the install in
+# INSTALL_DIR, and the ISO and its parts in IMAGES.
+INSTALL_DIR=build/$(ARCH)/install
+IMAGES=images/$(ARCH)
 
 TARGET=$(ARCH)-unknown-rose
 ROSE=./build/$(TARGET)
@@ -138,7 +137,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code install-list programs copy-test-images library leander-package stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -159,7 +158,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-arch-dirs check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -193,11 +192,17 @@ check-interface-positions:
 check-machine-code:
 	sh ./scripts/check-machine-code
 
+# Check that every project built for Rose builds below its architecture,
+# as build/$(ARCH)/obj and build/$(ARCH)/bin beside its sources (#2205), so
+# that a tree holds both architectures' builds.
+check-arch-dirs:
+	sh ./scripts/check-arch-dirs
+
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
-# against DRIVERS and UTILITIES, then copied to build/install, which
+# against DRIVERS and UTILITIES, then copied to build/ARCH/install, which
 # scripts/rose-iso-install puts on the ISO. The copy is only made again
-# when one of these changes, so a line added to build/install/list by
+# when one of these changes, so a line added to build/ARCH/install/list by
 # hand, for a program from outside Rose, stays until then.
 INSTALL_LIST=src/servers/restore/install.list
 INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
@@ -206,11 +211,11 @@ check-install-list:
 	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
 	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)"
 
-install-list: build/install/list
+install-list: $(INSTALL_DIR)/list
 
-build/install/list: $(INSTALL_LIST) $(INSTALL_FLAGS) scripts/check-install-list Makefile
+$(INSTALL_DIR)/list: $(INSTALL_LIST) $(INSTALL_FLAGS) scripts/check-install-list Makefile
 	$(MAKE) check-install-list
-	mkdir -p build/install
+	mkdir -p $(INSTALL_DIR)
 	cp $(INSTALL_LIST) $@
 
 # Boot the ISO under QEMU, run the self tests, and check the checkpoint log.
@@ -229,7 +234,7 @@ test-restore:
 
 # Three boots from one install, each restoring the checkpoint of the boot
 # before, with hold_pages' 96 MiB checked each time (#975).  It needs
-# images/rose.iso, so run "make" first.  It takes about fifteen minutes,
+# images/ARCH/rose.iso, so run "make" first.  It takes about fifteen minutes,
 # and isn't part of CI.
 test-restores:
 	sh ./scripts/test-restores
@@ -237,12 +242,12 @@ test-restores:
 # The update test (#830): this build's install media has to update the
 # same fixture, keeping its checkpoint and replacing its replaceable
 # servers, and then hd0 has to boot the new set and Previous.  It needs
-# images/rose.iso, so run "make" first, and passes with a message while
+# images/ARCH/rose.iso, so run "make" first, and passes with a message while
 # there is no fixture.  It takes about fifteen minutes.  CI runs it.
 test-update:
 	sh ./scripts/test-update-fixture
 
-# The fixture for test-restore: install images/rose.iso, edit a file, and
+# The fixture for test-restore: install images/ARCH/rose.iso, edit a file, and
 # keep the disk, compressed, in images/fixtures.  At a release, upload it
 # to the release (scripts/make-restore-fixture).
 restore-fixture:
@@ -631,41 +636,41 @@ $(BOOT_MODULES): %:
 
 $(DRIVERS): %:
 	$(MAKE) -C src/drivers/$@
-	cp src/drivers/$@/$@.driver build/install/drivers/$@.caps
+	cp src/drivers/$@/$@.driver $(INSTALL_DIR)/drivers/$@.caps
 
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
 $(UTILITIES): %:
-	mkdir -p build/install/bin/
+	mkdir -p $(INSTALL_DIR)/bin/
 	$(MAKE) -C src/utilities/$@
-	strip -o build/install/bin/$@ src/utilities/$@/build/bin/$@-driver
+	strip -o $(INSTALL_DIR)/bin/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
 	if [ -f src/utilities/$@/$@.caps ]; then \
-	  cp src/utilities/$@/$@.caps build/install/bin/$@.caps; \
+	  cp src/utilities/$@/$@.caps $(INSTALL_DIR)/bin/$@.caps; \
 	else \
-	  rm -f build/install/bin/$@.caps; \
+	  rm -f $(INSTALL_DIR)/bin/$@.caps; \
 	fi
 
 # The images of init's test of exec's Update copying an installed image's
 # matching pages (#1110), made from replaceable_test's. They are not in the
 # install list.
 copy-test-images: replaceable_test
-	sh ./scripts/make-copy-test-images build/install/bin/replaceable_test \
-	    build/install/bin
+	sh ./scripts/make-copy-test-images $(INSTALL_DIR)/bin/replaceable_test \
+	    $(INSTALL_DIR)/bin
 
-# The library's files (ADR 0050), at their paths below build/install/
+# The library's files (ADR 0050), at their paths below build/ARCH/install/
 # library, which is /rose/install/library on the ISO. The directory is made
 # again each time, so that a file taken out of LIBRARY isn't left there.
 # The files of LIBRARY_GENERATED come from GENERATED_LIBRARY_DIR.
 library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
-	rm -rf build/install/library
+	rm -rf $(INSTALL_DIR)/library
 	for f in $(LIBRARY); do \
-	    mkdir -p build/install/library/$$(dirname $$f) && \
-	    cp $$f build/install/library/$$f || exit 1; \
+	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
+	    cp $$f $(INSTALL_DIR)/library/$$f || exit 1; \
 	done
 	for f in $(LIBRARY_GENERATED); do \
-	    mkdir -p build/install/library/$$(dirname $$f) && \
-	    cp $(GENERATED_LIBRARY_DIR)/$$f build/install/library/$$f \
+	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
+	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
 	done
 
@@ -793,7 +798,7 @@ leander-package: leander library $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
 	    --package Language.Leander --version $(LEANDER_VERSION) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
-	    --command leander=build/install/bin/leander \
+	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
 	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
 	    --store 'library/*.skix'
@@ -850,10 +855,11 @@ ISO_VERSION = $(shell sed -n \
 ISO_PUBLISH_NAME = $(if $(findstring -rc,$(ISO_VERSION)),rose-rc,rose)
 
 publish-iso:
-	test -f images/rose.iso
+	test $(ARCH) = i686 || { echo "publish-iso: only the i686 ISO is published" >&2; exit 1; }
+	test -f $(IMAGES)/rose.iso
 	test -d $(ISO_PUBLISH_DIR)
 	test -n "$(ISO_VERSION)"
-	cp images/rose.iso $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new
+	cp $(IMAGES)/rose.iso $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new
 	mv -f $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new \
 	  $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso
 	echo "$(ISO_VERSION)" > $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso.version
@@ -935,7 +941,7 @@ idl:
 # any of them.
 
 USER_LIBRARY=build/$(ARCH)/user/library
-USER_RTS_UNITS=rts/user/build/rose-units.lst
+USER_RTS_UNITS=rts/user/build/$(ARCH)-rose/rose-units.lst
 
 user-library:
 	IDLE=$(IDLE) sh ./scripts/generate-user-interfaces
@@ -1041,7 +1047,7 @@ config:
 	mkdir -p $(BUILDDIR)
 	mkdir -p $(MODULEDIR)
 	mkdir -p $(DRIVERDIR)
-	mkdir -p ./build/install/drivers
+	mkdir -p $(INSTALL_DIR)/drivers
 
 # Rose.Build, the build id in the boot banners, Rose.Interface_Level, the
 # interfaces that a checkpoint records (#375), and Rose.Views, the views
@@ -1052,19 +1058,24 @@ version:
 	sh ./scripts/make-interface-level
 	sh ./scripts/make-views-table
 
-# What the build makes, and nothing else: the generated interfaces, the run-time
-# systems (which clean themselves), the programs' build directories, the
-# images, and the logs.  What is in git stays, such as logs/rose-log-files.txt,
-# and so does a disk image (rose-hd0.img): that is data.
+# What the build makes, and nothing else, for both architectures: the
+# generated interfaces, the run-time systems (with what they built outside
+# their build directories before #2205), the programs' build directories,
+# the images, and the logs.  What is in git stays, such as
+# logs/rose-log-files.txt, and so does a disk image (rose-hd0.img): that
+# is data.
+
 clean:
 	$(MAKE) -C src/library/kernelapi/generated clean
-	$(MAKE) -C rts/kernel clean
-	$(MAKE) -C rts/user clean
 	$(MAKE) -C doc clean
 	rm -rf build/*
+	rm -rf rts/kernel/build rts/kernel/gnat-src rts/user/build
+	rm -f rts/user/start/start.o rts/user/support/*.o \
+	    rts/user/support/librose-util.a
 	rm -rf src/servers/*/build src/drivers/*/build src/utilities/*/build
 	rm -rf src/library/host/build
-	rm -rf images/tmp images/drivers images/rose.iso
+	rm -rf images/*/tmp images/*/drivers images/*/rose.iso
+	rm -rf images/tmp images/drivers images/rose.iso build/arch
 	rm -f logs/rose-objdump.txt logs/rose-*-objdump.txt logs/rose-*-elf.txt logs/rose-*.sha1 logs/rose-iso.log
 	find src rts projects -name "b~*" -delete
 

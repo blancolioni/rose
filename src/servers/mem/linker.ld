@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__mem-driver.o)
 ENTRY (main)
 
 SECTIONS

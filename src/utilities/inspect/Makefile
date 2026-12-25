@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: inspect
-	cp ./build/bin/inspect-driver ../../../build/$(ARCH)/drivers/inspect
+	cp ./build/$(ARCH)/bin/inspect-driver ../../../build/$(ARCH)/drivers/inspect
 
 # The spec of Rose.Core.Inspect, its main, its metadata and its streams are
 # generated from IDL (ADR 0002) for the user target: inspect is built with
@@ -10,8 +10,8 @@ all: inspect
 # come from the userland library (projects/user_library.gpr, #1067).
 
 inspect:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-inspect.idl
 	gprbuild $(GPRBUILD_CARGS)

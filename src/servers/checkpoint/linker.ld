@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__checkpoint-driver.o)
 ENTRY (main)
 
 SECTIONS

@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: dns
-	cp ./build/bin/dns ../../../build/$(ARCH)/drivers/dns
+	cp ./build/$(ARCH)/bin/dns ../../../build/$(ARCH)/drivers/dns
 
 # dns, the resolver (ADR 0007, section 4, #300), is built with the
 # userland run-time system, and serves Network.Resolver through the
@@ -14,8 +14,8 @@ all: dns
 # generated in build/generated.
 
 dns:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-dns.idl
 	gprbuild $(GPRBUILD_CARGS)

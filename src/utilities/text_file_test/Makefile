@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: text_file_test
-	cp ./build/bin/text_file_test-driver ../../../build/$(ARCH)/drivers/text_file_test
+	cp ./build/$(ARCH)/bin/text_file_test-driver ../../../build/$(ARCH)/drivers/text_file_test
 
 # The spec of Rose.Core.Text_File_Test, its main and its metadata are
 # generated from IDL (ADR 0002) for the user target. Rose.Core and the
@@ -11,8 +11,8 @@ all: text_file_test
 # Ada.Text_IO (ADR 0045), for the boot test.
 
 text_file_test:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-text_file_test.idl
 	gprbuild $(GPRBUILD_CARGS)

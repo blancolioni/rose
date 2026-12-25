@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/partition.reloc.o
 BLOCK_DEVICE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-block_array.o \
@@ -32,11 +32,11 @@ OBJECTS= \
 	$(PARTITION_SETUP_OBJECTS)
 
 all: partition $(RELOC)
-	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/partition $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
+	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/partition $(BUILDDIR)/b__partition-driver.o $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 partition:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 
 $(RELOC): $(OBJECTS)

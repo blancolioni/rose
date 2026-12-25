@@ -3,7 +3,7 @@
 #
 #   scripts/test-plain-install [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The test installs
+# ISO is the install image, images/ARCH/rose.iso by default. The test installs
 # Rose with the install media's text mode entry with the serial console,
 # the third from the bottom, and checks that:
 #
@@ -25,7 +25,7 @@
 # exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 . "$HERE/arch.sh"

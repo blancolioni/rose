@@ -39,7 +39,10 @@ package ATA is
    BM_Out_32_Cap       : Rose.Capabilities.Capability;
    DMA_Pages_Cap       : Rose.Capabilities.Capability;
 
-   Primary_Endpoint   : constant := 16#A3AD_150D#;
-   Secondary_Endpoint : constant := 16#5C52_EAF3#;
+   --  The identifiers of the channels' caps to Handle_Interrupt
+   --  (Devices.Interrupt_Handler, #2126).
+
+   Primary_Interrupt   : constant := 0;
+   Secondary_Interrupt : constant := 1;
 
 end ATA;
