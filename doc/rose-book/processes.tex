@@ -272,12 +272,11 @@ The observer reads each field when \code{ps} asks for it, from the kernel, \code
 A process that ends while \code{ps} reads it is left out.
 At the console the records are a table, through petal's text adapter (see Section~\ref{_typed_streams}).
 Through \code{cat} they are in canonical form, one JSON object each, with times in nanoseconds and sizes in bytes.
-This also shows the pipeline's own process, \code{pipe}:
+The pipe between \code{ps} and \code{cat} is petal's own, not a process (\issue{2054}):
 
 \begin{lstlisting}
 petal> ps | cat
 {"process":576,"name":"petal","state":"calling","priority":15,"cpu_time":50000000,"invocations":1069,"received":5,"faults":348,"resident":749568,"reserved":57344,"bank":655444,"parent_bank":786515,"started":1796731529492929500,"persistent":true}
-{"process":975,"name":"pipe","state":"blocked","priority":15,"cpu_time":0,"invocations":28,"received":3,"faults":175,"resident":622592,"reserved":8192,"bank":1572949,"parent_bank":1769525,"started":1796731702052929500,"persistent":true}
 ...
 \end{lstlisting}
 

@@ -8,7 +8,6 @@ with Interfaces;
 with Ada_Text_IO;
 
 with Rose.Core.Names_Client;
-with Rose.Core.Pipe_Client;
 with Rose.Core.Prompt_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Scheme;
@@ -45,6 +44,7 @@ with Rose.Words;
 
 with Petal.Adapters;
 with Petal.Command_Lines;
+with Petal.Pipes;
 with Petal.Privileges;
 with Petal.Runners;
 with Petal.Serving;
@@ -62,6 +62,7 @@ package body Petal.Command_Launch is
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Capability_Identifier;
    use type Petal.Adapters.Adapter_Id;
+   use type Petal.Pipes.Pipe_Id;
    use type Petal.Runners.Runner_Id;
    use type Rose.Words.Word;
 
@@ -236,6 +237,9 @@ package body Petal.Command_Launch is
 
    type Pipe_Ends is
       record
+         Id     : Petal.Pipes.Pipe_Id := Petal.Pipes.No_Pipe;
+         --  The pipe, which petal serves (#2054). Petal discards it when
+         --  the line ends, unless a background job has taken it.
          Writer : Rose.Interfaces.Streams.Releasable_Writer.Client
            .Releasable_Writer_Client;
          Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
@@ -434,6 +438,7 @@ package body Petal.Command_Launch is
      array (1 .. Max_Stages)
      of Rose.Interfaces.Streams.Releasable_Reader.Client
        .Releasable_Reader_Client;
+   type Pipe_Array is array (1 .. Max_Stages) of Petal.Pipes.Pipe_Id;
 
    Max_Failure : constant := 200;
 
@@ -473,9 +478,12 @@ package body Petal.Command_Launch is
          Stage_Ended   : Stage_Flags := (others => False);
          Readers       : Reader_Array;
          Reader_Open   : Stage_Flags := (others => False);
-         --  The reader of the pipe after each stage, which petal releases
+         --  The reader of the pipe after each stage, which petal closes
          --  when the stage after the pipe ends, so that a stage that is
          --  still writing to it stops (ADR 0055, section 1).
+         Pipes         : Pipe_Array := (others => Petal.Pipes.No_Pipe);
+         --  The pipe after each stage, which petal discards when the job
+         --  ends (#2054).
          Failed        : Boolean := False;
          Failure       : String (1 .. Max_Failure);
          Failure_Length : Natural := 0;
@@ -994,11 +1002,9 @@ package body Petal.Command_Launch is
    begin
       if Pipes (Pipe).Open and then not Pipes (Pipe).Closed then
          Pipes (Pipe).Closed := True;
-         Pipes (Pipe).Reader.Close;
+         Petal.Pipes.Close_Reader (Pipes (Pipe).Id);
+         Pipes (Pipe).Reader.Forget;
       end if;
-   exception
-      when Invocation_Error =>
-         null;
    end Close_Reader;
 
    ------------------
@@ -1045,12 +1051,16 @@ package body Petal.Command_Launch is
       Release_Surface_Of (Job.Held);
       Release_Observer_Of (Job.Held);
 
-      --  A pipeline's stages, which the bank took with it.
+      --  A pipeline's stages, which the bank took with it, and its pipes.
 
       for Stage in 1 .. Job.Stage_Count loop
          if Job.Reader_Open (Stage) then
             Job.Readers (Stage).Forget;
             Job.Reader_Open (Stage) := False;
+         end if;
+         if Job.Pipes (Stage) /= Petal.Pipes.No_Pipe then
+            Petal.Pipes.Discard (Job.Pipes (Stage));
+            Job.Pipes (Stage) := Petal.Pipes.No_Pipe;
          end if;
          Release_Grants_Of (Job.Stage_Held (Stage));
          Release_Bank_Of (Job.Stage_Held (Stage));
@@ -1110,13 +1120,14 @@ package body Petal.Command_Launch is
       --  Nobody reads the pipe before the stage now: a write to it
       --  fails, and the stage before it stops if it is still writing.
 
+      --  This can be petal's server task, which never calls a pipe of
+      --  petal's own (Petal.Pipes).
+
       if Stage > 1 and then Job.Reader_Open (Stage - 1) then
-         begin
-            Job.Readers (Stage - 1).Close;
-         exception
-            when Invocation_Error =>
-               Job.Readers (Stage - 1).Forget;
-         end;
+         if Job.Pipes (Stage - 1) /= Petal.Pipes.No_Pipe then
+            Petal.Pipes.Close_Reader (Job.Pipes (Stage - 1));
+         end if;
+         Job.Readers (Stage - 1).Forget;
          Job.Reader_Open (Stage - 1) := False;
       end if;
 
@@ -2151,29 +2162,25 @@ package body Petal.Command_Launch is
       ---------------
 
       procedure Open_Pipe is
-         Writer_Cap : Rose.Capabilities.Capability;
-         Reader_Cap : Rose.Capabilities.Capability;
+         Write_Cap     : Rose.Capabilities.Capability;
+         Write_Release : Rose.Capabilities.Capability;
+         Read_Cap      : Rose.Capabilities.Capability;
+         Read_Release  : Rose.Capabilities.Capability;
       begin
-         declare
-            Found    : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-              Registry.Find ("pipe");
-            Endpoint : constant Rose.Capabilities.Capability :=
-              Found.Launch_Command (Pipeline_Bank.Bank_Cap);
-         begin
-            if Endpoint = Rose.Capabilities.Null_Capability then
-               Fail ("petal can't start a pipe");
-               return;
-            end if;
-            Rose.Core.Pipe_Client.Call
-              (Endpoint        => Endpoint,
-               Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
-               Input           => Writer_Cap,
-               Output          => Reader_Cap);
-            Rose.System_Calls.Delete_Cap (Endpoint);
-         end;
+         --  Petal serves the pipe itself (#2054).
 
-         Pipes (Stage).Writer.Open (Writer_Cap);
-         Pipes (Stage).Reader.Open (Reader_Cap);
+         Petal.Pipes.Create
+           (Pipes (Stage).Id, Write_Cap, Write_Release, Read_Cap,
+            Read_Release);
+         if Pipes (Stage).Id = Petal.Pipes.No_Pipe then
+            Fail ("petal has too many pipes open");
+            return;
+         end if;
+
+         Pipes (Stage).Writer.Open_Cap_Set
+           (Write => Write_Cap, Release => Write_Release);
+         Pipes (Stage).Reader.Open_Cap_Set
+           (Read => Read_Cap, Release => Read_Release);
          Pipes (Stage).Open := True;
          Pipes (Stage).Closed := False;
          Pipes (Stage).Writer_Moved := False;
@@ -2182,6 +2189,12 @@ package body Petal.Command_Launch is
          Output_Cap := Pipes (Stage).Writer.Get_Write_Cap;
       exception
          when Invocation_Error =>
+            if not Pipes (Stage).Open
+              and then Pipes (Stage).Id /= Petal.Pipes.No_Pipe
+            then
+               Petal.Pipes.Discard (Pipes (Stage).Id);
+               Pipes (Stage).Id := Petal.Pipes.No_Pipe;
+            end if;
             Fail ("petal can't start a pipe");
       end Open_Pipe;
 
@@ -3679,6 +3692,7 @@ package body Petal.Command_Launch is
                Releases (Last) :=
                  (Write   => Pipes (Stage).Writer.Get_Write_Cap,
                   Release => Pipes (Stage).Writer.Get_Release_Cap,
+                  Pipe    => Pipes (Stage).Id,
                   others  => <>);
                if Pipes (Stage).Writer.Get_Interface_Cap /= No_Cap then
                   Rose.System_Calls.Delete_Cap
@@ -3725,7 +3739,8 @@ package body Petal.Command_Launch is
                  Now       => Petal.Adapters.No_Now,
                  Output    => Pipes (Stage).Writer.Get_Write_Cap,
                  Release   => Pipes (Stage).Writer.Get_Release_Cap,
-                 Owns_Caps => True);
+                 Owns_Caps => True,
+                 Pipe      => Pipes (Stage).Id);
             if Pipes (Stage).Adapter = Petal.Adapters.No_Adapter then
                Fail ("cannot start its text adapter: petal has too many"
                      & " running");
@@ -5648,6 +5663,10 @@ package body Petal.Command_Launch is
             Have_Pipeline_Bank := False;
             Job.Stage_Count := Stage_Count;
             for Index in 1 .. Stage_Count loop
+               if Pipes (Index).Open then
+                  Job.Pipes (Index) := Pipes (Index).Id;
+                  Pipes (Index).Id := Petal.Pipes.No_Pipe;
+               end if;
                if Pipes (Index).Open and then not Pipes (Index).Closed then
                   Job.Readers (Index).Open_Cap_Set
                     (Read    => Pipes (Index).Reader.Get_Read_Cap,
@@ -5677,8 +5696,9 @@ package body Petal.Command_Launch is
       Petal.Session.Release_Versions;
       Petal.Session.Release_Files;
 
-      --  Petal's own caps of the pipes; the pipes, and anything else in
-      --  the bank, go with it.
+      --  Petal's own caps of the pipes, and the pipes, unless a job has
+      --  taken them; the stages, and anything else in the bank, go with
+      --  it.
 
       for Index in 1 .. Stage_Count loop
          if Pipes (Index).Open then
@@ -5697,6 +5717,10 @@ package body Petal.Command_Launch is
                     (Pipes (Index).Adapter, Unused_Closed);
                end;
                Pipes (Index).Adapter_Open := False;
+            end if;
+            if Pipes (Index).Id /= Petal.Pipes.No_Pipe then
+               Petal.Pipes.Discard (Pipes (Index).Id);
+               Pipes (Index).Id := Petal.Pipes.No_Pipe;
             end if;
             Pipes (Index).Adapted := False;
             Pipes (Index).Open := False;

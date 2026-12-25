@@ -33,6 +33,8 @@ project Lists_Tests is
       for Switches ("rose-lists-json.adb") use Checked;
       for Switches ("rose-lists-appends.adb") use Checked;
       for Switches ("rose-lists-renderers.adb") use Checked;
+      for Switches ("rose-pipe_buffers.adb") use Checked;
+      for Switches ("test_pipe_buffers.adb") use Checked;
    end Compiler;
 
 end Lists_Tests;

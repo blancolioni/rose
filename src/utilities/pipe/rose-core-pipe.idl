@@ -12,8 +12,9 @@ command Rose.Core.Pipe : Caps.Create_Endpoint
           file (ADR 0011). Releasing Output closes the pipe: a write that
           is waiting fails, and so does every later one, so a producer
           whose reader has gone stops.
-          Petal launches a pipe in a bank of its own for each join in a
-          pipeline, and destroys the bank when the pipeline ends.
+          Petal serves its pipelines' pipes itself, as this command
+          serves one (#2054); a program that wants a pipe of its own
+          launches this command.
           """,
        Server      => Pipe_Server.Start_Server
 is

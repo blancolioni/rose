@@ -7,6 +7,7 @@ with Rose.Objects;
 with Rose.Words;
 
 with Petal.Adapters;
+with Petal.Pipes;
 
 package Petal.Runners is
 
@@ -40,11 +41,15 @@ package Petal.Runners is
          Release : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
          Adapter : Petal.Adapters.Adapter_Id := Petal.Adapters.No_Adapter;
+         Pipe    : Petal.Pipes.Pipe_Id := Petal.Pipes.No_Pipe;
       end record;
    --  The caps of a stream's writer (Streams.Releasable_Writer), which
    --  the runner releases and then deletes; or a text adapter of petal's
    --  own, which the runner finishes (Petal.Adapters.Finish): it writes
    --  the rest of its text, and releases the writer that it was given.
+   --  If Pipe is one of petal's own pipes, Write and Release are its
+   --  writer's, and the runner ends its input with Petal.Pipes.End_Input,
+   --  since a call to petal's own endpoints is never taken.
 
    type Release_Array is array (Positive range <>) of Release_Caps;
 
