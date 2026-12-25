@@ -439,7 +439,7 @@ So a call is handled once: a launch isn't sent twice, and a server's held reques
 Each decision is in the kernel log, as \code{restore: waits for reply from} or \code{restore: makes its call again}.
 
 A queued message that is a call is restored with its process, so that its caller isn't left waiting.
-Anything else that was queued, such as an interrupt, belongs to the boot before the restart, and is dropped.
+Anything else that was queued, such as a timeout, belongs to the boot before the restart, and is dropped, and so does an interrupt that waited for its process to receive: a restore makes new handlers, with none waiting (\issue{2016}).
 
 \subsection{Telling a Process It Has Been Restored}
 \label{restore-notification}
