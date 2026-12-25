@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: clock
-	cp ./build/bin/clock ../../../build/$(ARCH)/drivers/clock
+	cp ./build/$(ARCH)/bin/clock ../../../build/$(ARCH)/drivers/clock
 
 # clock is built with the userland run-time system, and serves its
 # interfaces through the user-mode IDL target (#367), whose packages come
@@ -12,8 +12,8 @@ all: clock
 # metadata are generated in build/generated.
 
 clock:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-clock.idl
 	gprbuild $(GPRBUILD_CARGS)

@@ -13,8 +13,8 @@ project ATA is
        "../../library/kernelapi/system-calls",
        "../../library/kernelapi/system-calls-boot",
        "../../library/kernelapi/arch/" & Arch.Name);
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("ata-driver.adb");
 
    package Builder is

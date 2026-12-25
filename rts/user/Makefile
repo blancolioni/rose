@@ -13,10 +13,12 @@ OBJ=$(BUILD)/obj
 
 all: clean config copy support init rts
 
+# Only this architecture's run-time system is rebuilt: the other's stays
+# (#2205). Everything built for it is below BUILD, the start-up object
+# and the support library's objects too.
+
 clean:
-	rm -rf build
-	rm -f start/start.o
-	$(MAKE) -C support clean
+	rm -rf $(BUILD)
 
 config:
 	mkdir -p $(ADAINCLUDE)
@@ -34,13 +36,13 @@ copy:
 
 rts:
 	gprbuild -v rts.gpr
-	ar r $(ADALIB)/libgnat.a support/*.o
+	ar r $(ADALIB)/libgnat.a $(BUILD)/support/*.o
 	ar cr $(ADALIB)/libgnarl.a
 
-init:	
-	gcc -c $(ARCH_CFLAGS) start/start.c -o start/start.o
+init:
+	gcc -c $(ARCH_CFLAGS) start/start.c -o $(BUILD)/start.o
 
-support: support/librose-util.a
+.PHONY: support
 
-support/librose-util.a:
-	(cd support ; make)
+support:
+	$(MAKE) -C support

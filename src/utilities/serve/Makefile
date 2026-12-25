@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: serve
-	cp ./build/bin/serve-driver ../../../build/$(ARCH)/drivers/serve
+	cp ./build/$(ARCH)/bin/serve-driver ../../../build/$(ARCH)/drivers/serve
 
 # Serve answers HTTP GET and HEAD with the files of a directory, and
 # builds /status from the system's totals and the user's processes
@@ -13,8 +13,8 @@ all: serve
 # http_reader's.
 
 serve:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-serve.idl
 	gprbuild $(GPRBUILD_CARGS)

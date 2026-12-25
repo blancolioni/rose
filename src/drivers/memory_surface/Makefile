@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: memory_surface
-	cp ./build/bin/memory_surface ../../../build/$(ARCH)/drivers/memory_surface
+	cp ./build/$(ARCH)/bin/memory_surface ../../../build/$(ARCH)/drivers/memory_surface
 
 # memory_surface is a test server: a Test_Surface in plain memory, which
 # the display server's tests launch with Launch as a stand-in for the
@@ -11,6 +11,6 @@ all: memory_surface
 # userland library (projects/user_library.gpr, #1067).
 
 memory_surface:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild $(GPRBUILD_CARGS)

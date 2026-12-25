@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/init.reloc.o
 COMMON_OBJECTS= \
 	$(BUILDDIR)/ada_rts.o \
@@ -146,8 +146,8 @@ all: init $(RELOC)
 # (#374).
 
 init:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	python3 ../../../scripts/make-init -o build/generated --root ../../.. boot.yaml
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 

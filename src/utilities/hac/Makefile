@@ -5,7 +5,7 @@ include $(ROOT)/mk/common.mk
 .PHONY: all hac
 
 all: hac
-	cp ./build/bin/hac-driver ../../../build/$(ARCH)/drivers/hac
+	cp ./build/$(ARCH)/bin/hac-driver ../../../build/$(ARCH)/drivers/hac
 
 # The hac command (#1332). Its spec, main and metadata are generated from
 # IDL (ADR 0002) for the user target, and it is built with the userland
@@ -15,8 +15,8 @@ all: hac
 # hac/. hac.gpr builds HAC for the host, for "make test-host".
 
 hac:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-hac.idl
 	gprbuild -P hac_rose.gpr $(GPRBUILD_CARGS)

@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: tree_contract
-	cp ./build/bin/tree_contract-driver ../../../build/$(ARCH)/drivers/tree_contract
+	cp ./build/$(ARCH)/bin/tree_contract-driver ../../../build/$(ARCH)/drivers/tree_contract
 
 # The spec of Rose.Core.Tree_Contract, its main and its metadata are
 # generated from IDL (ADR 0002) for the user target. Rose.Core and the
@@ -12,8 +12,8 @@ all: tree_contract
 # boot test of //media (ADR 0078, #2035).
 
 tree_contract:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-tree_contract.idl
 	gprbuild $(GPRBUILD_CARGS)

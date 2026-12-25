@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: media
-	cp ./build/bin/media ../../../build/$(ARCH)/drivers/media
+	cp ./build/$(ARCH)/bin/media ../../../build/$(ARCH)/drivers/media
 
 # media serves the file systems on the USB sticks, read-only, as //media
 # (ADR 0078, #2035). It is a command, Rose.Core.Media, which the install
@@ -15,8 +15,8 @@ all: media
 # Makefile's fat-library and trees-library targets build first.
 
 media:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-media.idl
 	gprbuild $(GPRBUILD_CARGS)

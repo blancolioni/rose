@@ -16,8 +16,8 @@ project Init is
        "../../library/kernelapi/arch/" & Arch.Name,
        "../../../build/version");
 
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("init-driver.adb", "init-install_driver.adb");
 
    package Builder is

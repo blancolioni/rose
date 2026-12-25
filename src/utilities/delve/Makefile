@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: delve
-	cp ./build/bin/delve-driver ../../../build/$(ARCH)/drivers/delve
+	cp ./build/$(ARCH)/bin/delve-driver ../../../build/$(ARCH)/drivers/delve
 
 # Delve, the roguelike (#1040). The packages that don't draw on the
 # screen, Delve and its children, are in ../delve_map/src, shared with
@@ -15,8 +15,8 @@ all: delve
 # Delve isn't built for the host, which has no terminal (#1285).
 
 delve:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-games-delve.idl
 	gprbuild $(GPRBUILD_CARGS)

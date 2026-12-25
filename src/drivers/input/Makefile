@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: input
-	cp ./build/bin/input ../../../build/$(ARCH)/drivers/input
+	cp ./build/$(ARCH)/bin/input ../../../build/$(ARCH)/drivers/input
 
 # input is built with the userland run-time system, and serves
 # Input_Controller through the user-mode IDL target (#1777), whose
@@ -12,8 +12,8 @@ all: input
 # its main and its metadata are generated in build/generated.
 
 input:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-input.idl
 	gprbuild $(GPRBUILD_CARGS)
