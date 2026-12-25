@@ -148,7 +148,7 @@ Amended by #2158: petal reads the setting each time it launches a command with t
 
 - **Updating the database between releases.** A package of the tz database alone (ADR 0077) would let a rule change reach users before the next release.
 - **Long-running programs.** A server that shows times to a user, such as the display's clock, may want to hear of a change of zone. That would be a signal on `Time.Zone`, which can be added without changing the operations above.
-- **Showing the zone in a table.** Whether the table's footer or its heading names the zone is for the implementation to try.
+- **Showing the zone in a table.** Settled by #2159: a footer, one line after the rows, `times in America/New_York`, so that the heading stays the field names and a table in UTC has no extra line.
 
 ## Follow-up work
 

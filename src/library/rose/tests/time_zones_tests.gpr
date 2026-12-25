@@ -16,7 +16,9 @@ project Time_Zones_Tests is
      ("test_time_zones.adb",
       "rose.ads",
       "rose-time_zones.ads",
-      "rose-time_zones.adb");
+      "rose-time_zones.adb",
+      "rose-moments.ads",
+      "rose-moments.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_time_zones.adb");

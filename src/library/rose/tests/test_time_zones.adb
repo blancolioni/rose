@@ -2,7 +2,9 @@ with Ada.Command_Line;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
+with Interfaces;
 
+with Rose.Moments;
 with Rose.Time_Zones;
 
 procedure Test_Time_Zones is
@@ -14,6 +16,9 @@ procedure Test_Time_Zones is
    --     ./build/test_time_zones DIRECTORY
    --
    --  The moments were worked out with Python's datetime, in UTC.
+   --
+   --  It tests Rose.Moments too (ADR 0079, section 7; #2159), reading
+   --  local times with the offsets of these zones.
 
    use Rose.Time_Zones;
 
@@ -64,6 +69,20 @@ procedure Test_Time_Zones is
 
    procedure Check_Bad (Label : String; Data : String);
    --  Load raises Format_Error for Data.
+
+   type Zone_Access is access constant Zone;
+
+   Current : Zone_Access;
+   --  The zone that Current_Offset gives the offsets of, or none for UTC.
+
+   function Current_Offset (At_Time : Interfaces.Integer_64) return Integer;
+   --  A Rose.Moments.Offset_Function for Current.
+
+   procedure Check_Moment (Text : String; Expected : Seconds);
+   --  Rose.Moments.Value reads Text, in Current, as Expected.
+
+   procedure Check_Refused (Text : String);
+   --  Rose.Moments.Value raises Moment_Error for Text.
 
    -----------
    -- Check --
@@ -126,6 +145,33 @@ procedure Test_Time_Zones is
    end Check_Bad;
 
    ------------------
+   -- Check_Moment --
+   ------------------
+
+   procedure Check_Moment (Text : String; Expected : Seconds) is
+      use type Interfaces.Unsigned_64;
+      Label : constant String := "moment " & Text;
+   begin
+      Checks := Checks + 1;
+      declare
+         Got : constant Interfaces.Unsigned_64 :=
+           Rose.Moments.Value (Text, Current_Offset'Unrestricted_Access);
+      begin
+         if Got /= Interfaces.Unsigned_64 (Expected) * 1_000_000_000 then
+            Ada.Text_IO.Put_Line
+              ("FAIL " & Label & ": got"
+               & Interfaces.Unsigned_64'Image (Got / 1_000_000_000)
+               & ", expected" & Seconds'Image (Expected));
+            Failures := Failures + 1;
+         end if;
+      end;
+   exception
+      when Rose.Moments.Moment_Error =>
+         Ada.Text_IO.Put_Line ("FAIL " & Label & ": refused");
+         Failures := Failures + 1;
+   end Check_Moment;
+
+   ------------------
    -- Check_Offset --
    ------------------
 
@@ -142,6 +188,24 @@ procedure Test_Time_Zones is
              Seconds (UTC_Offset (Item, At_Time)), Seconds (Expected));
       Check (Label & " abbreviation", Abbreviation (Item, At_Time), Abbr);
    end Check_Offset;
+
+   -------------------
+   -- Check_Refused --
+   -------------------
+
+   procedure Check_Refused (Text : String) is
+      Got : Interfaces.Unsigned_64;
+   begin
+      Checks := Checks + 1;
+      Got := Rose.Moments.Value (Text, Current_Offset'Unrestricted_Access);
+      Ada.Text_IO.Put_Line
+        ("FAIL refused " & Text & ": read as"
+         & Interfaces.Unsigned_64'Image (Got));
+      Failures := Failures + 1;
+   exception
+      when Rose.Moments.Moment_Error =>
+         null;
+   end Check_Refused;
 
    -----------------
    -- Check_Until --
@@ -170,6 +234,20 @@ procedure Test_Time_Zones is
          end if;
       end if;
    end Check_Until;
+
+   --------------------
+   -- Current_Offset --
+   --------------------
+
+   function Current_Offset (At_Time : Interfaces.Integer_64) return Integer
+   is
+      use type Interfaces.Integer_64;
+   begin
+      if Current = null then
+         return 0;
+      end if;
+      return UTC_Offset (Current.all, Seconds (At_Time / 1_000_000_000));
+   end Current_Offset;
 
    ---------------
    -- Read_Zone --
@@ -281,6 +359,52 @@ begin
    begin
       Check_Offset (Eastern, "US/Eastern", Jul_1_2026, -14_400, "EDT");
    end;
+
+   --  Moments that people type (#2159). Without a zone, a local time is
+   --  UTC.
+
+   Current := null;
+   Check_Moment ("2026-07-01", Jul_1_2026);
+   Check_Moment ("2026-07-01T00:00", Jul_1_2026);
+   Check_Moment ("2026-07-01T00:00:00Z", Jul_1_2026);
+   Check_Moment ("2026-07-01T00:00:00+05:30", 1_782_844_200);
+   Check_Moment ("2026-07-01T00:00-05:00", 1_782_882_000);
+   Check_Moment ("2554-07-21T23:34:33Z", 18_446_744_073);
+   Check_Refused ("2554-07-21T23:34:34Z");
+   Check_Refused ("yesterday");
+   Check_Refused ("2999-01-01");
+   Check_Refused ("1969-12-31T23:00:00Z");
+   Check_Refused ("2026-02-29");
+   Check_Refused ("2026-07-01T24:00");
+   Check_Refused ("2026-07-01T12:60");
+   Check_Refused ("2026-07-01Z");
+   Check_Refused ("2026-07-01T12");
+   Check_Refused ("2026-07-01T12:00+5");
+   Check_Refused ("2026-07-01T12:00:00+01:00x");
+   Check_Refused ("2026-07-01 12:00");
+
+   --  In Amsterdam: a local time is read with the offset it has then, a
+   --  time in the gap when daylight saving starts, and one in the hour
+   --  that is there twice when it ends, with the offset before.
+
+   Current := new Zone'(Read_Zone ("Europe/Amsterdam"));
+   Check_Moment ("2026-01-15", 1_768_431_600);
+   Check_Moment ("2026-07-01T00:00", 1_782_856_800);
+   Check_Moment ("2026-07-01T00:00:30", 1_782_856_830);
+   Check_Moment ("2026-07-01T00:00:00Z", Jul_1_2026);
+   Check_Moment ("2026-03-29T01:59:59", 1_774_745_999);
+   Check_Moment ("2026-03-29T02:30", 1_774_747_800);
+   Check_Moment ("2026-03-29T03:00", 1_774_746_000);
+   Check_Moment ("2026-10-25T02:30", 1_792_888_200);
+   Check_Moment ("2026-10-25T03:30", 1_792_895_400);
+   Check_Refused ("1970-01-01");
+
+   --  In New York, the moment that the boot test types.
+
+   Current := new Zone'(Read_Zone ("America/New_York"));
+   Check_Moment ("2025-12-31T18:59:59", 1_767_225_599);
+   Check_Moment ("2025-12-31T18:59:59-05:00", 1_767_225_599);
+   Check_Moment ("2025-12-31T23:59:59Z", 1_767_225_599);
 
    Check_Bad ("empty", "");
    Check_Bad ("not TZif", "TZXf2" & (1 .. 60 => ASCII.NUL));

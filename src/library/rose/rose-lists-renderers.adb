@@ -198,7 +198,9 @@ package body Rose.Lists.Renderers is
       Canonical : Boolean;
       Columns   : String := "";
       Defaults  : String := "";
-      Now       : Interfaces.Integer_64 := Rose.Lists.Display.No_Now)
+      Now       : Interfaces.Integer_64 := Rose.Lists.Display.No_Now;
+      Offset    : Rose.Moments.Offset_Function := null;
+      Zone      : String := "")
    is
       Fresh_Rows  : Rose.Lists.Display.Table;
       Fresh_Lines : Rose.Lists.Text.Text_Table;
@@ -215,6 +217,7 @@ package body Rose.Lists.Renderers is
       Item.Error_Text := Null_Unbounded_String;
       if not Canonical then
          Item.Rows.Set_Now (Now);
+         Item.Rows.Set_Zone (Offset, Zone);
       end if;
    end Start;
 

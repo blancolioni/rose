@@ -81,6 +81,9 @@ procedure Test_Lists is
 
    Failures : Natural := 0;
 
+   function Minus_Five (At_Time : Interfaces.Integer_64) return Integer;
+   --  A zone five hours behind UTC at every moment, for #2159.
+
    procedure Check (OK : Boolean; Name : String);
 
    function Info (Name : String; Size : Natural) return Files.File_Info
@@ -124,6 +127,16 @@ procedure Test_Lists is
          Failures := Failures + 1;
       end if;
    end Check;
+
+   ----------------
+   -- Minus_Five --
+   ----------------
+
+   function Minus_Five (At_Time : Interfaces.Integer_64) return Integer is
+      pragma Unreferenced (At_Time);
+   begin
+      return -18_000;
+   end Minus_Five;
 
    -----------------
    -- Write_Files --
@@ -1300,6 +1313,16 @@ begin
                 "display: without Now, a moment is its date and time");
          Check (Display.Short_Moment (5, "m", Unix, Now) = "5 m",
                 "display: a short moment that isn't one is a number");
+         Check (Display.Short_Moment
+                  (Moment, "ns", Unix, Now, Minus_Five'Unrestricted_Access)
+                  = "03:00"
+                and then Display.Short_Moment
+                  (Moment - 8 * 3_600 * 1_000_000_000, "ns", Unix, Now,
+                   Minus_Five'Unrestricted_Access) = "11-28 19:00"
+                and then Display.Short_Moment
+                  (Moment, "ns", Unix, Display.No_Now,
+                   Minus_Five'Unrestricted_Access) = "2025-11-29 03:00",
+                "display: a moment in a zone, and Now's date in it (#2159)");
       end;
 
       Check (Display.Width ("a" & Micro & "s") = 3
@@ -1401,6 +1424,42 @@ begin
                      Ada.Text_IO.Put_Line ("  [" & Short.Line (I) & "]");
                   end loop;
                end if;
+            end;
+
+            --  In a zone five hours behind UTC, the stamp is earlier and
+            --  the table names the zone on a last line; "UTC" or no name
+            --  adds no line (#2159).
+
+            declare
+               Zoned : Display.Table;
+               Plain : Display.Table;
+            begin
+               Zoned.Set_Zone
+                 (Minus_Five'Unrestricted_Access, "America/New_York");
+               Plain.Set_Zone (null, "UTC");
+               Zoned.Start (Bytes (1 .. Header));
+               Plain.Start (Bytes (1 .. Header));
+               Start := Header + 1;
+               while Start <= Bytes'Last loop
+                  Length :=
+                    Schema.Record_Length (Bytes (Start .. Bytes'Last));
+                  Zoned.Add (Bytes (Start .. Start + Length - 1));
+                  Plain.Add (Bytes (Start .. Start + Length - 1));
+                  Start := Start + Length;
+               end loop;
+
+               Check (Zoned.Line_Count = 4
+                      and then Zoned.Line (2)
+                        = "t          " & "  " & "4.0 KiB" & "  "
+                          & "-1.5 s" & "  " & "2025-11-29 03:00"
+                      and then Zoned.Line (4)
+                        = "times in America/New_York"
+                      and then Plain.Line_Count = 3
+                      and then Plain.Line (2) = Table.Line (2),
+                      "display: a table in a zone names it");
+               for I in 1 .. Zoned.Line_Count loop
+                  Ada.Text_IO.Put_Line ("  [" & Zoned.Line (I) & "]");
+               end loop;
             end;
 
             --  Columns chosen by name (#1403): some, in another order,

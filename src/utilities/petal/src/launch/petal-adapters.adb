@@ -464,7 +464,9 @@ package body Petal.Adapters is
       Now       : Interfaces.Integer_64;
       Output    : Rose.Capabilities.Capability;
       Release   : Rose.Capabilities.Capability;
-      Owns_Caps : Boolean)
+      Owns_Caps : Boolean;
+      Offset    : Rose.Moments.Offset_Function := null;
+      Zone      : String := "")
       return Adapter_Id
    is
       Adapter : Adapter_Id;
@@ -477,7 +479,7 @@ package body Petal.Adapters is
       declare
          A : Adapter_Record renames Adapters (Adapter);
       begin
-         A.Renderer.Start (Canonical, Columns, Defaults, Now);
+         A.Renderer.Start (Canonical, Columns, Defaults, Now, Offset, Zone);
          A.Output := Output;
          A.Release := Release;
          A.Owns_Caps := Owns_Caps;
