@@ -35,6 +35,7 @@ package body Session_Run is
    Viewing_Cap  : Rose.Capabilities.Capability := Null_Cap;
    Zones_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Random_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   Packages_Cap : Rose.Capabilities.Capability := Null_Cap;
    Windows_Cap  : Rose.Capabilities.Capability := Null_Cap;
 
    type String_Access is access constant String;
@@ -75,6 +76,7 @@ package body Session_Run is
       Viewing  : Rose.Capabilities.Capability;
       Zones    : Rose.Capabilities.Capability;
       Random   : Rose.Capabilities.Capability;
+      Packages : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Startup  : String;
       Interactive : Boolean)
@@ -99,6 +101,7 @@ package body Session_Run is
       Viewing_Cap := Viewing;
       Zones_Cap := Zones;
       Random_Cap := Random;
+      Packages_Cap := Packages;
       Windows_Cap := Windows;
    end Keep;
 
@@ -180,6 +183,7 @@ package body Session_Run is
             Viewing_Kinds    => Viewing_Cap,
             Zones_Service    => Zones_Cap,
             Random_Service   => Random_Cap,
+            Installed_Service => Packages_Cap,
             Window_Service   => Windows_Cap,
             User             => User_Cap,
             Startup          => Startup_Name.all,

@@ -1668,13 +1668,15 @@ package body Init.Run is
             "init: unable to create the system directory" & NL);
       end if;
 
-      --  The registry's Commands go to the console on a surface, which
-      --  finds the display server there by name at each Ctrl+Alt+D
-      --  (#2080). A text-only install has none.
+      --  The commands go to the console on a surface, which finds the
+      --  display server there by name at each Ctrl+Alt+D (#2080): the
+      --  packages server's Commands.Lookup, which finds installed
+      --  packages' commands as well as the registry's (#2078), or the
+      --  registry if packages didn't start. A text-only install has none.
 
       Init.Library.Give_Commands
         (Surface_Console => Session_Console_Cap,
-         Commands        => Commands_Cap,
+         Commands        => Init.Users.Find_Commands (Commands_Cap),
          Console         => Console_Stream_Cap);
 
       --  The display's default settings, which the library now has, go to

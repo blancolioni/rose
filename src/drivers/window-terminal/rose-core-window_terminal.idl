@@ -12,7 +12,7 @@ command Rose.Core.Window_Terminal
     Network.Resolver_Service, Network.HTTP_Service,
     Processes.System_Statistics_Service, Processes.Observing_Service,
     Files.Viewing_Kinds, Time.Zones_Service, Entropy.Random_Service,
-    Screens.Window_Service
+    Packages.Installed_Service, Screens.Window_Service
   with Summary     => "Run a user's session in a window.",
        Description => """
           Window-terminal is a text terminal in a window of the display

@@ -2,7 +2,10 @@
 --  what it keeps between runs: saved games, settings, history (ADR 0040).
 --  Petal binds it to home/package-state/<package>, the package's name in
 --  lower case with "-" for ".", which it makes the first time it is
---  needed. Every command of the package gets the same directory. A
+--  needed. A command of a package that the packages server installed
+--  gets home/package-state/<package>-<major>, so that two majors keep
+--  their state apart (ADR 0077; #2078). Every command of the package, of
+--  one major, gets the same directory. A
 --  launcher with no home to give gives the null directory, never a null
 --  cap.
 

@@ -127,6 +127,9 @@ PACKAGE_TEST_KEY=build/package-keys/test
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     package-test-other-key.zip package-test-other-target.zip
 PACKAGE_OTHER_KEY=build/package-keys/other
+# The command of the test package, which is built for it alone, and never
+# installed with the base system (#2078).
+PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -165,7 +168,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-arch-dirs check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-arch-dirs check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -655,6 +658,15 @@ $(DRIVERS): %:
 # first.
 packages: $(PACKAGE_TEST_KEY).key
 
+# The test package's command (#2078), stripped as an installed program
+# is. It reaches a system only in the test package's archive.
+
+package-probe: config interfaces version user-library
+	mkdir -p $(dir $(PACKAGE_PROBE))
+	$(MAKE) -C src/packages/package_test
+	strip -o $(PACKAGE_PROBE) \
+	    src/packages/package_test/build/$(ARCH)/bin/package_probe-driver
+
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
@@ -826,14 +838,17 @@ $(PACKAGE_TEST_KEY).key:
 	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)
 
 # The packages that init's packages test installs and refuses (#2193):
-# Rose.Core.Package_Test, whose command is a copy of echo, and copies of it
-# that are changed, signed by another key, and for the other target.
+# Rose.Core.Package_Test, whose commands are a copy of echo and
+# package_probe, which petal binds the package's roles for (#2078), and
+# copies of it that are changed, signed by another key, and for the other
+# target.
 $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(PACKAGE_TESTS)) &: \
-    echo $(PACKAGE_TEST_KEY).key scripts/make-test-packages \
+    echo package-probe $(PACKAGE_TEST_KEY).key scripts/make-test-packages \
     scripts/make-package scripts/package-format.py
 	python3 ./scripts/make-test-packages \
 	    $(GENERATED_LIBRARY_DIR)/rose-core-tests \
-	    --command $(INSTALL_DIR)/bin/echo --target $(ARCH) \
+	    --command $(INSTALL_DIR)/bin/echo --probe $(PACKAGE_PROBE) \
+	    --target $(ARCH) \
 	    --key $(PACKAGE_TEST_KEY).key --other-key $(PACKAGE_OTHER_KEY).key
 
 # The binding of Trellis.Host (ADR 0065, section 2), from the copy of

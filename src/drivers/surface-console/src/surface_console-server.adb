@@ -40,6 +40,7 @@ with Rose.Interfaces.Time.Clock;
 with Rose.Interfaces.Time.Timer;
 with Rose.Interfaces.Time.Zones;
 with Rose.Interfaces.Entropy.Random;
+with Rose.Interfaces.Packages.Installed;
 with Rose.Interfaces.Users.Rights;
 with Rose.Interfaces.Users.User;
 with Rose.Keys;
@@ -246,6 +247,11 @@ package body Surface_Console.Server is
    overriding procedure Set_Random
      (Item   : in out Console;
       Random : in out Rose.Interfaces.Entropy.Random.Random_Object'Class);
+
+   overriding procedure Set_Packages
+     (Item     : in out Console;
+      Packages : in out
+        Rose.Interfaces.Packages.Installed.Installed_Object'Class);
 
    overriding function Session_Console_Cap
      (Item : in out Console)
@@ -1326,6 +1332,20 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Windows.Set_Observing (Observing.Observing_Cap);
    end Set_Observing;
+
+   ------------------
+   -- Set_Packages --
+   ------------------
+
+   overriding procedure Set_Packages
+     (Item     : in out Console;
+      Packages : in out
+        Rose.Interfaces.Packages.Installed.Installed_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Packages (Packages.Installed_Cap);
+   end Set_Packages;
 
    ----------------
    -- Set_Random --
