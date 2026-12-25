@@ -1,0 +1,14 @@
+--  Mixes data into the random driver's pool, and claims that it holds
+--  Bits bits that an outsider can't predict (ADR 0016, section 4). The
+--  install gives it only to the drivers that see such events, the feeds,
+--  and the driver knows each source by its cap. It doesn't trust the
+--  claim: it credits at most one bit for each 4 bytes of Data, and at
+--  most 64 bits a second from each source.
+
+interface Entropy.Source : Entropy.Sink is
+
+   procedure Add_Credited
+     (Data : Stream_Element_Array;
+      Bits : Word);
+
+end Entropy.Source;
