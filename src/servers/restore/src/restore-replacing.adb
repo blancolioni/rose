@@ -54,14 +54,23 @@ package body Restore.Replacing is
    --  completed
 
    type Outcome is
-     (Replaced, No_Metadata, No_Replacer, No_Replacement, Not_Ready,
-      Launch_Failed, Not_Taken_Over);
+     (Replaced, No_Metadata, No_Replacer, No_Room, No_Replacement,
+      Not_Ready, Launch_Failed, Not_Taken_Over);
    --  Replaced, or the step at which a replacement stopped
 
    Ready_Wait_Milliseconds : constant := 2;
    Ready_Waits             : constant := 1_000;
    --  How long to wait between asking whether the old version is between
    --  calls, and how many times: about two seconds in all
+
+   Room_Wait_Milliseconds : constant := 100;
+   Room_Waits             : constant := 1_200;
+   --  How long to wait between asking mem again to start a replacement
+   --  that it refused until a checkpoint has made room for the handover
+   --  (#2122), and how many times: about two minutes in all
+
+   Waited_For_Room : Boolean := False;
+   --  This update has said that it waits for a checkpoint
 
    Last_Error : Integer := 0;
    --  The position of the invocation error at which the last replacement
@@ -270,15 +279,62 @@ package body Restore.Replacing is
       end if;
 
       declare
+         use type Rose.Invocation.Invocation_Error;
+
+         function Start_Replacement return Replacements.Replacement_Client;
+         --  Ask mem to start the replacement. Mem refuses with
+         --  Request_Would_Block until a checkpoint has made room for the
+         --  handover, which the kernel won't checkpoint (#2122): wait on
+         --  the timer, which lets the checkpoint run, and ask again, up
+         --  to Room_Waits times.
+
+         -----------------------
+         -- Start_Replacement --
+         -----------------------
+
+         function Start_Replacement return Replacements.Replacement_Client
+         is
+            package Replacer_Client renames
+              Rose.Interfaces.Processes.Replacer.Client;
+         begin
+            for Attempt in 1 .. Room_Waits loop
+               declare
+                  Result : constant Replacements.Replacement_Client :=
+                    Replacer_Client.Replace_Process (Replacer, Control);
+               begin
+                  if not Replacer_Client.Has_Error
+                    or else Replacer_Client.Get_Last_Error
+                      /= Rose.Invocation.Request_Would_Block
+                    or else not Restore.Timer.Has_Timer
+                  then
+                     return Result;
+                  end if;
+               end;
+
+               if not Waited_For_Room then
+                  Rose.Console_IO.Put_Line
+                    ("restore: waiting for a checkpoint to make room for"
+                     & " the handovers");
+                  Waited_For_Room := True;
+               end if;
+               Restore.Timer.Wait (Room_Wait_Milliseconds);
+            end loop;
+            return Replacer_Client.Replace_Process (Replacer, Control);
+         end Start_Replacement;
+
          Replacement : constant Replacements.Replacement_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.Replace_Process
-             (Replacer, Control);
+           Start_Replacement;
          Committed   : Boolean;
       begin
          if Rose.Interfaces.Processes.Replacer.Client.Has_Error then
             Last_Error :=
               Rose.Invocation.Invocation_Error'Pos
                 (Rose.Interfaces.Processes.Replacer.Client.Get_Last_Error);
+            if Rose.Interfaces.Processes.Replacer.Client.Get_Last_Error
+              = Rose.Invocation.Request_Would_Block
+            then
+               return No_Room;
+            end if;
             return No_Replacement;
          elsif Replacements.Get_Interface_Cap (Replacement)
            = Rose.Capabilities.Null_Capability
@@ -397,6 +453,9 @@ package body Restore.Replacing is
                            when No_Replacer =>
                               Rose.Console_IO.Put_Line
                                 ("there is no Replacer interface");
+                           when No_Room =>
+                              Rose.Console_IO.Put_Line
+                                ("mem had no room for the handover");
                            when No_Replacement =>
                               Rose.Console_IO.Put
                                 ("mem refused to replace it, error ");

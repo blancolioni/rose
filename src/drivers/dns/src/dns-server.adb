@@ -223,9 +223,10 @@ package body DNS.Server is
       Rose.System_Calls.Use_Buffer
         (Invoke_Buffer'Address, Invoke_Buffer'Last);
 
-      --  The command's only role is Cap_Set_Service: its own caps are
-      --  install caps, in the slots that dns.driver and the install put
-      --  them in, which an update keeps (#1094).
+      --  The command's roles are Cap_Set_Service and, for Rose.Random,
+      --  Entropy.Random_Service (#1876): its own caps are install caps,
+      --  in the slots that dns.driver and the install put them in, which
+      --  an update keeps (#1094).
 
       Rose.System_Calls.Use_Capabilities
         (Create_Endpoint => Create_Endpoint_Cap,

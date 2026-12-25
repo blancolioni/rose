@@ -47,7 +47,7 @@
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
 
-ISO=${1:-images/${ARCH:-i686}/rose.iso}
+ISO=${1:-images/${ARCH:-x86_64}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 MIN_ROUNDS=${MIN_ROUNDS:-3}
 ROUNDS=${ROUNDS:-10}

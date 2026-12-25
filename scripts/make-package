@@ -94,7 +94,7 @@ def main():
     parser.add_argument("--key", required=True)
     parser.add_argument("--state", type=int, default=0)
     parser.add_argument("--target",
-                        default=os.environ.get("ARCH", "i686"))
+                        default=os.environ.get("ARCH", "x86_64"))
     parser.add_argument("--series")
     parser.add_argument("--level", type=int)
     parser.add_argument("--command", action="append", default=[])

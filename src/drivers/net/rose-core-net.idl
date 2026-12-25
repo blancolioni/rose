@@ -1,4 +1,4 @@
-command Rose.Core.Net : Caps.Cap_Set_Service
+command Rose.Core.Net : Caps.Cap_Set_Service, Entropy.Random_Service
   with Summary     => "The network stack.",
        Description => """
           Net serves Network.Stack (ADR 0007, #296): the network, as
@@ -22,9 +22,17 @@ command Rose.Core.Net : Caps.Cap_Set_Service
           connections that it has given out. As at a restore, the
           neighbours, the echoes and the queued datagrams are gone, and
           the connections are reset, so that their held calls fail; the
-          held Echo and Connect calls start again. Cap_Set_Service is
-          its argument, which the handover passes on (#901), so a new
-          version is launched with Previous alone.
+          held Echo and Connect calls start again. Cap_Set_Service and
+          Entropy.Random_Service are its arguments, which the handover
+          passes on (#901), so a new version is launched with Previous
+          alone.
+
+          Its ports, its TCP sequence numbers and its DHCP and echo
+          identifiers come from Rose.Random, which reads the random
+          driver's Entropy.Random, its Entropy.Random_Service role, once
+          the driver is seeded (ADR 0007, section 9; #1876). Until then,
+          and without the role, they come from RDRAND, or the timestamp
+          counter, and net says so once at start.
           """,
        Server      => Net_Server.Start_Server,
        Replaceable => Net_Server

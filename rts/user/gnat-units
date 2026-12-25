@@ -368,7 +368,8 @@ s-dorepr.adb
 
 # Ada.Numerics.Float_Random and Discrete_Random (#496), with
 # System.Random_Numbers. System.Random_Seed's body is Rose's own, in
-# src/adainclude: it seeds from the clock only when the program has one.
+# src/adainclude: it seeds from the random driver or the clock only when
+# the program has a cap for one (#1876).
 a-nuflra.ads
 a-nuflra.adb
 a-nudira.ads

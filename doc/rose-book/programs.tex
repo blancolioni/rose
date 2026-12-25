@@ -106,8 +106,8 @@ The \code{all} target also copies the executable to \code{build/\$(ARCH)/drivers
 \item \textbf{\code{user\_library.gpr} is the userland library} (\issue{1067}): the packages of every interface in \code{interfaces}, and Rose's own library in \code{src/library/rose}, such as \code{Rose.Command\_Line}.
 The top-level build builds it before the programs, and the linker takes only the parts a program uses.
 \item \textbf{\code{checks.gpr} gives the checks}, with \code{-gnata} and \code{-gnato}, and \code{-gnatp} too if the scenario variable \code{ROSE\_CHECKS} is \code{unchecked}.
-\item \textbf{\code{arch.gpr} gives the architecture} (\issue{1790}): \code{Arch.Name} in the run-time system's directory and in the program's own build directories, \code{build/i686/obj} and \code{build/i686/bin} on i686 (\issue{2205}), and \code{Arch.Target\_Switches}, which is \code{-m32} on i686, when compiling and linking. The scenario variable \code{ARCH} chooses it, and \code{make ARCH=...} sets it; i686 is the default.
-\item \textbf{\code{-nostdlib} and \code{-ffreestanding}:} the program has no C library, and starts at the run-time system's \code{start.o}, in \code{rts/user/build/i686-rose} on i686.
+\item \textbf{\code{arch.gpr} gives the architecture} (\issue{1790}): \code{Arch.Name} in the run-time system's directory and in the program's own build directories, \code{build/x86\_64/obj} and \code{build/x86\_64/bin} on x86\_64 (\issue{2205}), and \code{Arch.Target\_Switches}, which is \code{-m64} on x86\_64 and \code{-m32} on i686, when compiling and linking. The scenario variable \code{ARCH} chooses it, and \code{make ARCH=...} sets it; x86\_64 is the default.
+\item \textbf{\code{-nostdlib} and \code{-ffreestanding}:} the program has no C library, and starts at the run-time system's \code{start.o}, in \code{rts/user/build/x86\_64-rose} on x86\_64.
 \item \textbf{The linker script is shared:} \code{projects/linker/command.ld} for a command, and \code{program.ld} for another program, in \code{Arch.Linker\_Dir}.
 \item \textbf{The warnings are errors} (\code{-gnatwae}), and the style checks are Rose's.
 \end{itemize}

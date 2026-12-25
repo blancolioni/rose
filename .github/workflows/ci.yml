@@ -3,10 +3,11 @@ name: CI
 # Builds Rose from scratch and boot-tests the ISO under QEMU (make test), on
 # every pull request and every push to main, with GCC 16 on Fedora 44.  Rose
 # also builds with GCC 15 (#1412), so build-gcc-15 builds it on Fedora 43,
-# without the tests.  build-x86_64 builds and links the x86_64 kernel
-# (#1771, ADR 0069), so that a change can't break the port while the rest
-# of it goes in.  prove runs gnatprove on the SPARK packages (make prove,
-# #1417), so that a change can't leave a proof broken.  QEMU has no KVM on
+# without the tests.  Those two jobs and prove build for i686 (ARCH in
+# their env), and build-x86_64 builds and boot-tests x86_64, the default
+# architecture (#1771, ADR 0069).  prove runs gnatprove on the SPARK
+# packages (make prove, #1417), so that a change can't leave a proof
+# broken.  QEMU has no KVM on
 # a hosted runner, so the boot test is slow, and the other jobs finish
 # while it runs.
 #
@@ -59,6 +60,8 @@ jobs:
     container: fedora:44
     timeout-minutes: 90
     env:
+      # make and the test scripts build and test this architecture.
+      ARCH: i686
       ALIRE_VERSION: 2.1.0
       # idle and Syn are built from these refs.  Set them to commits to pin
       # them.
@@ -251,6 +254,7 @@ jobs:
     container: fedora:43
     timeout-minutes: 60
     env:
+      ARCH: i686
       ALIRE_VERSION: 2.1.0
       SYN_REF: main
       IDLE_REF: main
@@ -299,8 +303,9 @@ jobs:
   # its own so that a failure is easy to place, then make ARCH=x86_64,
   # which builds every program, the install tree and the boot disk, so the
   # job installs the image tools that check-env asks for. Then the boot
-  # test, as build-and-boot runs it for i686. It runs beside
-  # build-and-boot, so it adds little to the time CI takes.
+  # test, as build-and-boot runs it for i686.  ARCH=x86_64 is the default,
+  # but the steps give it, so the job doesn't depend on that.  It runs
+  # beside build-and-boot, so it adds little to the time CI takes.
   # The server run-time system is for check-invocation-offsets, which
   # checks mp.s's copy of the invocation record before it is assembled.
   # grub2-file checks that GRUB would load the image with Multiboot 2.
@@ -365,7 +370,7 @@ jobs:
       - name: Build Rose for x86_64
         run: make ARCH=x86_64
 
-      # The test scripts take ARCH from the environment, i686 by default.
+      # The test scripts take ARCH from the environment, x86_64 by default.
       - name: Boot test
         run: ARCH=x86_64 sh ./scripts/test-boot
 
@@ -391,6 +396,7 @@ jobs:
     container: fedora:44
     timeout-minutes: 60
     env:
+      ARCH: i686
       ALIRE_VERSION: 2.1.0
       GNATPROVE_VERSION: 16.1.0
       SYN_REF: main
