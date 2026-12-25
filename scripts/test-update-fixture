@@ -45,7 +45,7 @@
 # and QEMU's files if anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ISO=${2:-$HERE/../images/${ARCH:-i686}/rose.iso}
+ISO=${2:-$HERE/../images/${ARCH:-x86_64}/rose.iso}
 
 if [ $# -ge 1 ]; then
     FIXTURE=$1

@@ -1,6 +1,6 @@
 --  The architecture that Rose is built for (#1790, ADR 0069), and the
 --  switches that follow from it.  It is chosen by ARCH, in the environment
---  or as -XARCH, which mk/common.mk exports: i686, the default, or x86_64
+--  or as -XARCH, which mk/common.mk exports: x86_64, the default, or i686
 --  (#190).
 --
 --  A project that compiles or links for Rose withs this, and uses
@@ -11,7 +11,7 @@ abstract project Arch is
 
    type Arch_Name is ("i686", "x86_64");
 
-   Name : Arch_Name := external ("ARCH", "i686");
+   Name : Arch_Name := external ("ARCH", "x86_64");
 
    --  Compiling and linking for the architecture.
    Target_Switches := ();

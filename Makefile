@@ -892,7 +892,7 @@ ISO_VERSION = $(shell sed -n \
 ISO_PUBLISH_NAME = $(if $(findstring -rc,$(ISO_VERSION)),rose-rc,rose)
 
 publish-iso:
-	test $(ARCH) = i686 || { echo "publish-iso: only the i686 ISO is published" >&2; exit 1; }
+	test $(ARCH) = i686 || { echo "publish-iso: only the i686 ISO is published: make ARCH=i686 publish-iso" >&2; exit 1; }
 	test -f $(IMAGES)/rose.iso
 	test -d $(ISO_PUBLISH_DIR)
 	test -n "$(ISO_VERSION)"

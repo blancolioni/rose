@@ -56,7 +56,7 @@ def main():
         sys.exit(__doc__)
     path = sys.argv[1]
     boot_dir = sys.argv[2] if len(sys.argv) == 3 else \
-        "build/%s/install/boot" % os.environ.get("ARCH", "i686")
+        "build/%s/install/boot" % os.environ.get("ARCH", "x86_64")
 
     def read(name):
         with open(os.path.join(boot_dir, name), "rb") as f:

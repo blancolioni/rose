@@ -1,8 +1,8 @@
 # The architecture that Rose is built for (#1790, ADR 0069), for the
-# scripts: ARCH from the environment, i686 by default, and what follows
+# scripts: ARCH from the environment, x86_64 by default, and what follows
 # from it.  Source it; it sets ARCH, QEMU_SYSTEM and MIN_MEMORY.
 
-ARCH=${ARCH:-i686}
+ARCH=${ARCH:-x86_64}
 
 # MIN_MEMORY is the least memory, in MB, that Rose runs in on ARCH, as
 # Rose.Limits.Min_Memory_MB has it: the boot tests give QEMU that much

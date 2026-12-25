@@ -16,7 +16,7 @@ endif
 
 # The architecture (#1790, ADR 0069): make ARCH=... chooses it, and it is
 # exported so that the scripts and gprbuild (projects/arch.gpr) see it.
-ARCH ?= i686
+ARCH ?= x86_64
 export ARCH
 
 # Compiling and linking C and assembler for the architecture.

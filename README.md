@@ -111,12 +111,13 @@ The drivers and the utilities are built with run-time checks: range, index and
 overflow checks, and assertions.  `ROSE_CHECKS=unchecked make` builds them
 without any, as they were built before, which makes them 1% to 6% smaller.
 
-`make ARCH=x86_64` builds Rose for x86_64 instead of i686, and
-`ARCH=x86_64 make test` tests it.  A tree holds both architectures' builds at
-once (#2205): everything a build makes is below the architecture, in
-`build/ARCH`, `images/ARCH` (the ISO is `images/ARCH/rose.iso`), and each
-program's `build/ARCH`, so building one leaves the other's alone, and the two
-architectures' tests can run at the same time.
+Rose is built for x86_64 by default.  `make ARCH=i686` builds it for
+i686 instead, and `ARCH=i686 make test` tests that build.  A tree holds
+both architectures' builds at once (#2205): everything a build makes
+is below the architecture, in `build/ARCH`, `images/ARCH` (the ISO is
+`images/ARCH/rose.iso`), and each program's `build/ARCH`, so building one
+leaves the other's alone, and the two architectures' tests can run at the
+same time.
 
 ### Building in a container
 
