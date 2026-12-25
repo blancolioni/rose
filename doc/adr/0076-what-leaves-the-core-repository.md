@@ -1,6 +1,6 @@
 # 76. What leaves the core repository
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Related:** #1067 (the user library), #1080 (the RTS's own units), #1636 (CI speed), #1969 (stage and render removed), [ADR 0031](0031-updating-an-installation.md) (interfaces freeze at a release), [ADR 0034](0034-interface-packages.md) (interface packages), [ADR 0063](0063-interpreters.md) (interpreters), [ADR 0073](0073-posix-style-programs.md) (POSIX-style programs), [ADR 0075](0075-binding-operations-by-endpoint-id.md) (binding by endpoint id)
 
@@ -118,8 +118,8 @@ Measured on 2026-12-23 (`origin/main` at `05b2ca02`).
 
 ## Steps
 
-1. Add `projects/sdk.gpr` and move every userland program's project file to it. This is a build change only; no unit changes.
-2. Add `projects/sdk-units.txt`, `projects/applications.txt` and `make check-sdk-boundary`. List the first candidates, and run the check in CI.
-3. Installing a program without editing the core: a program carries what it needs to be installed and given its roles, and the install list reads it. This needs its own issue, and probably its own ADR, since it changes how restore and init learn about programs.
-4. A released SDK: `publish-iso` also builds a `rose-sdk` archive from the release tag, holding the RTS, the user library's objects and specs, the public unit list and `sdk.gpr`. A program outside the tree builds against it.
-5. The first move, aragain or delve, once it meets section 4's criteria. Review this ADR's candidate list then.
+1. Add `projects/sdk.gpr` and move every userland program's project file to it. This is a build change only; no unit changes. (#2240)
+2. Add `projects/sdk-units.txt`, `projects/applications.txt` and `make check-sdk-boundary`. List the first candidates, and run the check in CI. (#2240)
+3. Installing a program without editing the core: a program carries what it needs to be installed and given its roles, and the install list reads it. This needs its own issue, and probably its own ADR, since it changes how restore and init learn about programs. ADR 0077 is that ADR; its packages (#2070) are this step, and aragain is the first program installed from its archive (#2079).
+4. A released SDK: `publish-iso` also builds a `rose-sdk` archive from the release tag, holding the RTS, the user library's objects and specs, the public unit list and `sdk.gpr`. A program outside the tree builds against it. (#2241)
+5. The first move, aragain or delve, once it meets section 4's criteria. Review this ADR's candidate list then. aragain goes first (#2243); a package built outside the core needs a release signing key (#2242). The steps are tracked in #2244.
