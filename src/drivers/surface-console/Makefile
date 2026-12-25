@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: surface_console
-	cp ./build/bin/surface-console ../../../build/$(ARCH)/drivers/surface-console
+	cp ./build/$(ARCH)/bin/surface-console ../../../build/$(ARCH)/drivers/surface-console
 
 # The persistent console on the screen's surface (#653). It is built with
 # the userland run-time system, and serves its interfaces through the
@@ -19,8 +19,8 @@ all: surface_console
 # generated here too.
 
 surface_console:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) --command-client ../trellis/rose-core-trellis.idl
 	$(USER_IDLE) --command-client ../window-terminal/rose-core-window_terminal.idl

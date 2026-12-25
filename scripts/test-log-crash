@@ -4,7 +4,7 @@
 #
 #   scripts/test-log-crash [ISO]
 #
-# ISO is the install image, images/rose.iso by default. A commit writes
+# ISO is the install image, images/ARCH/rose.iso by default. A commit writes
 # the new entry's summary and header, then one of the root's two copies,
 # which lists the free segments, and may free segments that the memory
 # server has cleaned. A crash before the root's write, or during it,
@@ -32,7 +32,7 @@
 # python3. It exits with 0 if everything passed, and keeps the disk images
 # and QEMU's files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 MARGIN=${MARGIN:-4}
 ROUNDS=${ROUNDS:-6}

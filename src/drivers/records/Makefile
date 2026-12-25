@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: records
-	cp ./build/bin/records ../../../build/$(ARCH)/drivers/records
+	cp ./build/$(ARCH)/bin/records ../../../build/$(ARCH)/drivers/records
 
 # records is built with the userland run-time system, and serves a record
 # file through the user-mode IDL target (ADR 0047, section 5). It is a
@@ -14,8 +14,8 @@ all: records
 # (projects/user_library.gpr, #1067).
 
 records:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-records.idl
 	gprbuild $(GPRBUILD_CARGS)

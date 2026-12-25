@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: since
-	cp ./build/bin/since-driver ../../../build/$(ARCH)/drivers/since
+	cp ./build/$(ARCH)/bin/since-driver ../../../build/$(ARCH)/drivers/since
 
 # The spec of Rose.Core.Since, its main, its metadata and the view of its
 # bound are generated from IDL (ADR 0002, idle#142) for the user target:
@@ -13,8 +13,8 @@ all: since
 # passes it its view.
 
 since:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-since.idl
 	gprbuild $(GPRBUILD_CARGS)

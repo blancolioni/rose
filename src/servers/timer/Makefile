@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/timer.reloc.o
 
 OBJECTS= \
@@ -24,11 +24,11 @@ OBJECTS= \
 	$(BUILDDIR)/rose-words.o
 
 all: timer $(RELOC)
-	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/timer $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
+	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/timer $(BUILDDIR)/b__timer-driver.o $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 timer:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 
 $(RELOC): $(OBJECTS)

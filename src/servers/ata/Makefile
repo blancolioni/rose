@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/ata.reloc.o
 OBJECTS= \
 	$(BUILDDIR)/ada_rts.o \
@@ -20,11 +20,16 @@ OBJECTS= \
 	$(BUILDDIR)/rose-devices-port_io.o \
 	$(BUILDDIR)/rose-interfaces.o \
 	$(BUILDDIR)/rose-interfaces-devices.o \
+	$(BUILDDIR)/rose-interfaces-devices-interrupt_handler.o \
+	$(BUILDDIR)/rose-interfaces-devices-interrupt_handler-server.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_bus-client.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_device-client.o \
+	$(BUILDDIR)/rose-interfaces-storage-block_array.o \
+	$(BUILDDIR)/rose-interfaces-storage-block_array-server.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer-client.o \
 	$(BUILDDIR)/rose-invocation.o \
+	$(BUILDDIR)/rose-server.o \
 	$(BUILDDIR)/rose-system_calls.o \
 	$(BUILDDIR)/rose-system_calls-client.o \
 	$(BUILDDIR)/rose-system_calls-server.o \
@@ -35,8 +40,8 @@ all: ata $(RELOC)
 	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/ata $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 ata:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 
 $(RELOC): $(OBJECTS)

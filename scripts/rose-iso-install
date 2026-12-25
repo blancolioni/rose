@@ -1,20 +1,22 @@
 #!/bin/sh
-# Build images/rose.iso in a fresh staging tree, so that nothing left over
-# from an earlier build ends up on it: the ISO source files in boot/iso,
-# the kernel and modules, and what the build installed in build/install.
+# Build images/ARCH/rose.iso in a fresh staging tree, so that nothing left
+# over from an earlier build ends up on it: the ISO source files in
+# boot/iso, the kernel and modules, and what the build installed in
+# build/ARCH/install.  Each architecture has its own (#2205).
 . ./scripts/build-env.sh
-rm -f ./images/rose.iso
-rm -rf ./build/iso
-mkdir -p ./build/iso/boot ./build/iso/rose ./images
-cp -r boot/iso/grub ./build/iso/boot/grub
-sed -i "s/@VERSION@/$ROSE_VERSION/g" ./build/iso/boot/grub/grub.cfg
-cp -r boot/iso/images ./build/iso/images
-cp images/tmp/* ./build/iso/boot
-mkdir -p ./build/install/drivers
-cp images/drivers/* ./build/install/drivers
-cp -r ./build/install ./build/iso/rose/install
+. ./scripts/arch.sh
+rm -f ./images/$ARCH/rose.iso
+rm -rf ./build/$ARCH/iso
+mkdir -p ./build/$ARCH/iso/boot ./build/$ARCH/iso/rose ./images/$ARCH
+cp -r boot/iso/grub ./build/$ARCH/iso/boot/grub
+sed -i "s/@VERSION@/$ROSE_VERSION/g" ./build/$ARCH/iso/boot/grub/grub.cfg
+cp -r boot/iso/images ./build/$ARCH/iso/images
+cp images/$ARCH/tmp/* ./build/$ARCH/iso/boot
+mkdir -p ./build/$ARCH/install/drivers
+cp images/$ARCH/drivers/* ./build/$ARCH/install/drivers
+cp -r ./build/$ARCH/install ./build/$ARCH/iso/rose/install
 # Only the BIOS platform, GRUB_DIR. Without -d, grub2-mkrescue adds every
 # platform installed on the build machine, so a machine with the EFI
 # modules made a different, bigger ISO than CI does, and its install failed.
-"$GRUB_MKRESCUE" -d "$GRUB_DIR" -o ./images/rose.iso ./build/iso \
+"$GRUB_MKRESCUE" -d "$GRUB_DIR" -o ./images/$ARCH/rose.iso ./build/$ARCH/iso \
     > ./logs/rose-iso.log 2>&1

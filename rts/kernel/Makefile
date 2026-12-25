@@ -15,9 +15,12 @@ OBJ=$(BUILD)/obj
 
 all: clean config copy rts
 
+# Only this architecture's run-time system is rebuilt: the other's stays
+# (#2205). GNAT's own sources are copied below BUILD too, so that
+# building one architecture's doesn't touch the other's.
+
 clean:
-	rm -rf build
-	rm -rf gnat-src
+	rm -rf $(BUILD)
 
 config:
 	mkdir -p $(ADAINCLUDE)

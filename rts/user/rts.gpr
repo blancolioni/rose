@@ -12,8 +12,8 @@ library project rts is
       "../../src/library/kernelapi/system-calls",
       "../../src/library/kernelapi/system-calls-user",
       "../../src/library/kernelapi/arch/" & Arch.Name,
-      "build/gnat-src",
-      "build/interfaces");
+      "build/" & Arch.Name & "-rose/gnat-src",
+      "build/" & Arch.Name & "-rose/interfaces");
    
    for Object_Dir use "build/" & Arch.Name & "-rose/obj";
 

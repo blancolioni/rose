@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: net
-	cp ./build/bin/net ../../../build/$(ARCH)/drivers/net
+	cp ./build/$(ARCH)/bin/net ../../../build/$(ARCH)/drivers/net
 
 # net, the network stack (ADR 0007, #296), is built with the userland
 # run-time system, and serves Network.Stack through the user-mode IDL
@@ -14,8 +14,8 @@ all: net
 # build/generated.
 
 net:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-net.idl
 	gprbuild $(GPRBUILD_CARGS)

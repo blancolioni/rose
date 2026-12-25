@@ -7,9 +7,13 @@ BUILD=../build/$(TARGET)
 ADAINCLUDE=$(BUILD)/adainclude
 ADALIB=$(BUILD)/adalib
 OBJ=$(BUILD)/obj
+# The objects are built for one architecture, below its run-time
+# system's build directory (#2205).
+SUPPORT=$(BUILD)/support
 SOURCES=memchr.c memcmp.c memcpy.c memmove.c memset.c strlen.c rose-time.c rose-unwind.c rose-thread-switch.c \
     rose-libm.c rose-tasking.c
-OBJECTS=$(SOURCES:%.c=%.o) raise-gcc.o $(UNWIND_OBJECTS) $(DIVISION_OBJECTS)
+OBJECTS=$(addprefix $(SUPPORT)/,$(SOURCES:%.c=%.o) raise-gcc.o \
+    $(UNWIND_OBJECTS) $(DIVISION_OBJECTS))
 
 # Exception propagation (#170): GNAT's personality routine, from GCC's
 # sources (gcc/README), and the unwinder from the installed GCC.
@@ -29,37 +33,42 @@ DIVISION_OBJECTS=_divdi3.o _moddi3.o _divmoddi4.o _udivdi3.o _umoddi3.o \
     _udivmoddi4.o
 RAISE_OPTS=-isystem $(GCC_INCLUDE) -Igcc -DIN_RTS -DSTANDALONE -DGXX_EH_INTEROP=0
 
-all: librose-util
+all: $(SUPPORT)/librose-util.a
 
 clean:
-	rm -f librose-util.a $(OBJECTS)
+	rm -rf $(SUPPORT)
 
-librose-util: $(OBJECTS)
-	ar cr librose-util.a $(OBJECTS)
-	ranlib librose-util.a
+$(SUPPORT)/librose-util.a: $(OBJECTS)
+	ar cr $@ $(OBJECTS)
+	ranlib $@
 
+$(OBJECTS): | $(SUPPORT)
 
-%.o: %.c
-	$(GCC) -c $(GCC_OPTS) $(@:%.o=%.c)
+$(SUPPORT):
+	mkdir -p $@
+
+$(SUPPORT)/%.o: %.c
+	$(GCC) -c $(GCC_OPTS) $< -o $@
 
 # Every array assignment in userland comes through these, so they are
 # optimised (#787). Without -fno-tree-loop-distribute-patterns, GCC can
 # turn their loops into calls to memcpy and memset, which would then call
 # themselves.
 
-memchr.o memcmp.o memcpy.o memmove.o memset.o strlen.o: \
-    GCC_OPTS += -O2 -fno-tree-loop-distribute-patterns
+$(addprefix $(SUPPORT)/,memchr.o memcmp.o memcpy.o memmove.o memset.o \
+    strlen.o): GCC_OPTS += -O2 -fno-tree-loop-distribute-patterns
 
 # The rest of the RTS's C is optimised too (#789): the clock, the
 # unwinder's glue, the maths library and the personality routine.
 
-rose-time.o rose-unwind.o rose-libm.o raise-gcc.o: GCC_OPTS += -O2
+$(addprefix $(SUPPORT)/,rose-time.o rose-unwind.o rose-libm.o \
+    raise-gcc.o): GCC_OPTS += -O2
 
-raise-gcc.o: gcc/raise-gcc.c
-	$(GCC) -c $(GCC_OPTS) $(RAISE_OPTS) gcc/raise-gcc.c -o raise-gcc.o
+$(SUPPORT)/raise-gcc.o: gcc/raise-gcc.c
+	$(GCC) -c $(GCC_OPTS) $(RAISE_OPTS) gcc/raise-gcc.c -o $@
 
-$(UNWIND_OBJECTS):
-	ar x $(LIBGCC_EH) $@
+$(addprefix $(SUPPORT)/,$(UNWIND_OBJECTS)):
+	cd $(SUPPORT) && ar x $(LIBGCC_EH) $(@F)
 
-$(DIVISION_OBJECTS):
-	ar x $(LIBGCC) $@
+$(addprefix $(SUPPORT)/,$(DIVISION_OBJECTS)):
+	cd $(SUPPORT) && ar x $(LIBGCC) $(@F)

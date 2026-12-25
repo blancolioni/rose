@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: random
-	cp ./build/bin/random ../../../build/$(ARCH)/drivers/random
+	cp ./build/$(ARCH)/bin/random ../../../build/$(ARCH)/drivers/random
 
 # random (ADR 0016) is built with the userland run-time system, and serves
 # its interfaces through the user-mode IDL target (#367), whose packages
@@ -14,8 +14,8 @@ all: random
 # metadata are generated in build/generated.
 
 random:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-random.idl
 	gprbuild $(GPRBUILD_CARGS)

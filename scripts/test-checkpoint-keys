@@ -4,7 +4,7 @@
 #
 #   scripts/test-checkpoint-keys [ISO] [ROUNDS]
 #
-# ISO is the install image, images/rose.iso by default, and ROUNDS the
+# ISO is the install image, images/ARCH/rose.iso by default, and ROUNDS the
 # number of lines to type, 14 by default. The test:
 #
 #   1. installs Rose on a new disk from the install menu's framebuffer
@@ -23,7 +23,7 @@
 # nothing. It takes about ten minutes, and exits with 0 if every line came
 # back whole.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 ROUNDS=${2:-14}
 HERE=$(cd "$(dirname "$0")" && pwd)
 

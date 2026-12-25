@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__log-driver.o)
 ENTRY (main)
 
 SECTIONS

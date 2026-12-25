@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: kinds
-	cp ./build/bin/kinds ../../../build/$(ARCH)/drivers/kinds
+	cp ./build/$(ARCH)/bin/kinds ../../../build/$(ARCH)/drivers/kinds
 
 # kinds is built with the userland run-time system, and serves a table of
 # the kinds of file through the user-mode IDL target (ADR 0047, section
@@ -12,8 +12,8 @@ all: kinds
 # userland library (projects/user_library.gpr, #1067).
 
 kinds:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-kinds.idl
 	gprbuild $(GPRBUILD_CARGS)

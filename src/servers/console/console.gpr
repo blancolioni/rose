@@ -4,8 +4,8 @@ with "../../../projects/boot_server.gpr";
 project Console is
 
    for Source_Dirs use ("src", "../../base", "../../library/capabilities", "../../library/kernelapi/system-calls", "../../library/kernelapi/system-calls-boot", "../../library/kernelapi/arch/" & Arch.Name, "../../library/kernelapi/generated", "../../../build/version");
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("console-driver.adb");
 
    package Builder is
