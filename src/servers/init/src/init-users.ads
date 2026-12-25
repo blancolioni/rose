@@ -276,6 +276,16 @@ package Init.Users is
    --  Call Start on the supervisor whose Supervisor interface is
    --  Control, for an install that doesn't restart.
 
+   function Root_Observer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  An observer of the root bank, which sees every process, from
+   --  Observing, observe's Observing, and the root bank's token, from
+   --  Storage, the store's Store, or the null cap if observe or the store
+   --  doesn't give one. Storage and Observing stay init's; the observer is
+   --  the caller's.
+
    procedure Start_Rights
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

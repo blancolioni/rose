@@ -71,9 +71,10 @@ package body Packages_Server is
    --    and major, the name of its archive, and the number of exec names
    --    that it has used, and each one
    --
-   --  Each package's caps are named: its archive, "<n>.archive", its
-   --  library tree, "<n>.library", if it has one, and its commands'
-   --  launch caps, "<n>.command.<m>". Format 1 had the first identifier
+   --  Each package's caps are named: its library tree, "<n>.library", if
+   --  it has one, and its commands' launch caps, "<n>.command.<m>". The
+   --  archive is found by its name in system/packages, so no cap to it is
+   --  kept. Format 1 had the first identifier
    --  and a count of 0, and reads as an empty table. Cap_Set_Service,
    --  Exec, Commands, Archives and Library are the command's arguments,
    --  which Rose.Replacement hands over (#901).
@@ -153,17 +154,16 @@ package body Packages_Server is
          Major    : Unbounded_String;
          Version  : Unbounded_String;
          Key_Id   : Rose.Crypto.SHA_256.Digest := (others => 0);
-         Archive  : Rose.Capabilities.Capability :=
-                      Rose.Capabilities.Null_Capability;
          Library  : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
          Commands : Command_Vectors.Vector;
          Needs    : Need_Vectors.Vector;
       end record;
-   --  A package that the table has: Archive is the Writable_File of its
-   --  archive, a file of the zip kind in system/packages, Library the
-   --  Directory of its archive's library tree, or null if it has none,
-   --  and each command's Launch is exec's for its program.
+   --  A package that the table has: Library is the Directory of its
+   --  archive's library tree, or null if it has none, and each command's
+   --  Launch is exec's for its program. These are the only caps that the
+   --  server keeps for a package: its archive, a file of the zip kind in
+   --  system/packages, is found by its name.
 
    package Package_Vectors is
      new Ada.Containers.Vectors (Positive, Package_Record);
@@ -309,6 +309,11 @@ package body Packages_Server is
    function Find_Package (Name, Major : String) return Natural;
    --  The index in Table of the package Name in Major, or 0.
 
+   procedure Forget_Operations (File : in out File_Clients.File_Client);
+   --  Delete the caps for File's operations, which its client made, but
+   --  not File's own cap: for a client of a cap that the server's handler
+   --  deletes itself, as it does an argument's when the call fails.
+
    function Hash_Of
      (File : in out File_Clients.File_Client)
       return Rose.Crypto.SHA_256.Digest;
@@ -427,7 +432,13 @@ package body Packages_Server is
                      Child : Directory_Clients.Directory_Client;
                   begin
                      Child.Open (Found.Directory_Cap);
-                     Check_Tree (Child, Full, Manifest, Seen);
+                     begin
+                        Check_Tree (Child, Full, Manifest, Seen);
+                     exception
+                        when others =>
+                           Child.Close;
+                           raise;
+                     end;
                      Child.Close;
                   end;
 
@@ -436,10 +447,8 @@ package body Packages_Server is
                      declare
                         Entry_Index : constant Natural :=
                           Manifests.Find_Entry (Manifest, Full);
-                        Found       : Rose.Interfaces.Files.File
-                          .File_Object'Class :=
-                            Directory.Get_Ordinary_File (Index);
                         File        : File_Clients.File_Client;
+                        Hash        : Rose.Crypto.SHA_256.Digest;
                      begin
                         if Entry_Index = 0 then
                            raise Constraint_Error
@@ -450,16 +459,28 @@ package body Packages_Server is
                              with "packages: " & Full & " is there twice";
                         end if;
 
-                        File.Open (Found.File_Cap);
-                        if Hash_Of (File)
-                          /= Manifests.Entry_Hash (Manifest, Entry_Index)
+                        declare
+                           Found : Rose.Interfaces.Files.File
+                             .File_Object'Class :=
+                               Directory.Get_Ordinary_File (Index);
+                        begin
+                           File.Open (Found.File_Cap);
+                        end;
+                        begin
+                           Hash := Hash_Of (File);
+                        exception
+                           when others =>
+                              File.Close;
+                              raise;
+                        end;
+                        File.Close;
+
+                        if Hash /= Manifests.Entry_Hash (Manifest, Entry_Index)
                         then
-                           File.Close;
                            raise Constraint_Error
                              with "packages: " & Full
                              & " isn't what the manifest says";
                         end if;
-                        File.Close;
                         Seen (Entry_Index) := True;
                      end;
                   end if;
@@ -481,20 +502,42 @@ package body Packages_Server is
       Target  : in out Rose.Interfaces.Files.Writable_File.Client
         .Writable_File_Client)
    is
-      Opened  : Readers.Releasable_Reader_Object'Class :=
-        Archive.Open_Reader;
-      Started : Writers.Releasable_Writer_Object'Class := Target.Rewrite;
-      Source  : Reader_Clients.Releasable_Reader_Client;
-      Writer  : Writer_Clients.Releasable_Writer_Client;
-      Last    : Ada.Streams.Stream_Element_Offset;
+      Source : Reader_Clients.Releasable_Reader_Client;
+      Writer : Writer_Clients.Releasable_Writer_Client;
+      Last   : Ada.Streams.Stream_Element_Offset;
    begin
-      Source.Open (Opened.Releasable_Reader_Cap);
-      Writer.Open (Started.Releasable_Writer_Cap);
-      loop
-         Source.Read (Buffer, Last);
-         exit when Last < Buffer'First;
-         Writer.Write (Buffer (Buffer'First .. Last));
-      end loop;
+      declare
+         Opened : Readers.Releasable_Reader_Object'Class :=
+           Archive.Open_Reader;
+      begin
+         Source.Open (Opened.Releasable_Reader_Cap);
+      end;
+
+      begin
+         declare
+            Started : Writers.Releasable_Writer_Object'Class :=
+              Target.Rewrite;
+         begin
+            Writer.Open (Started.Releasable_Writer_Cap);
+         end;
+      exception
+         when others =>
+            Source.Close;
+            raise;
+      end;
+
+      begin
+         loop
+            Source.Read (Buffer, Last);
+            exit when Last < Buffer'First;
+            Writer.Write (Buffer (Buffer'First .. Last));
+         end loop;
+      exception
+         when others =>
+            Writer.Close;
+            Source.Close;
+            raise;
+      end;
       Writer.Close;
       Source.Close;
    end Copy_Bytes;
@@ -690,6 +733,26 @@ package body Packages_Server is
       return Commands.First_Position (From) + Before;
    end First_Position;
 
+   -----------------------
+   -- Forget_Operations --
+   -----------------------
+
+   procedure Forget_Operations (File : in out File_Clients.File_Client) is
+   begin
+      for Cap of Rose.Capabilities.Capability_Array'
+        (File.Get_Open_Reader_Cap, File.Get_Created_Cap,
+         File.Get_Modified_Cap, File.Get_Size_Cap,
+         File.Get_Open_Seekable_Reader_Cap)
+      loop
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end loop;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         null;
+   end Forget_Operations;
+
    -------------
    -- Hash_Of --
    -------------
@@ -698,28 +761,38 @@ package body Packages_Server is
      (File : in out File_Clients.File_Client)
       return Rose.Crypto.SHA_256.Digest
    is
-      Opened  : Readers.Releasable_Reader_Object'Class := File.Open_Reader;
       Reader  : Reader_Clients.Releasable_Reader_Client;
       State   : Rose.Crypto.SHA_256.Context;
       Last    : Ada.Streams.Stream_Element_Offset;
       Result  : Rose.Crypto.SHA_256.Digest;
    begin
-      Reader.Open (Opened.Releasable_Reader_Cap);
+      declare
+         Opened : Readers.Releasable_Reader_Object'Class := File.Open_Reader;
+      begin
+         Reader.Open (Opened.Releasable_Reader_Cap);
+      end;
+
       Rose.Crypto.SHA_256.Initialize (State);
-      loop
-         Reader.Read (Buffer, Last);
-         exit when Last < Buffer'First;
-         declare
-            Bytes : System.Storage_Elements.Storage_Array
-              (1 .. System.Storage_Elements.Storage_Offset (Last));
-         begin
-            for I in Bytes'Range loop
-               Bytes (I) := System.Storage_Elements.Storage_Element
-                 (Buffer (Ada.Streams.Stream_Element_Offset (I)));
-            end loop;
-            Rose.Crypto.SHA_256.Update (State, Bytes);
-         end;
-      end loop;
+      begin
+         loop
+            Reader.Read (Buffer, Last);
+            exit when Last < Buffer'First;
+            declare
+               Bytes : System.Storage_Elements.Storage_Array
+                 (1 .. System.Storage_Elements.Storage_Offset (Last));
+            begin
+               for I in Bytes'Range loop
+                  Bytes (I) := System.Storage_Elements.Storage_Element
+                    (Buffer (Ada.Streams.Stream_Element_Offset (I)));
+               end loop;
+               Rose.Crypto.SHA_256.Update (State, Bytes);
+            end;
+         end loop;
+      exception
+         when others =>
+            Reader.Close;
+            raise;
+      end;
       Reader.Close;
       Rose.Crypto.SHA_256.Finish (State, Result);
       return Result;
@@ -749,12 +822,48 @@ package body Packages_Server is
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
    is
       pragma Unreferenced (Item);
-      Source    : File_Clients.File_Client;
-      Copy      : Rose.Interfaces.Files.Writable_File.Client
+      Source      : File_Clients.File_Client;
+      Copy        : Rose.Interfaces.Files.Writable_File.Client
         .Writable_File_Client;
-      Root      : Directory_Clients.Directory_Client;
-      Installed : Package_Record;
-      Committed : Boolean := False;
+      Root        : Directory_Clients.Directory_Client;
+      Installed   : Package_Record;
+      Committed   : Boolean := False;
+      Source_Open : Boolean := False;
+      Copy_Open   : Boolean := False;
+      Root_Open   : Boolean := False;
+
+      procedure Close_All (Succeeded : Boolean);
+      --  Close the clients that the install opened. Source's cap is the
+      --  caller's argument, which the handler deletes itself if the call
+      --  fails, so then only the caps for its operations go.
+
+      ---------------
+      -- Close_All --
+      ---------------
+
+      procedure Close_All (Succeeded : Boolean) is
+      begin
+         if Root_Open then
+            Root.Close;
+            Root_Open := False;
+         end if;
+         if Copy_Open then
+            Copy.Close;
+            Copy_Open := False;
+         end if;
+         if Source_Open then
+            if Succeeded then
+               Source.Close;
+            else
+               Forget_Operations (Source);
+            end if;
+            Source_Open := False;
+         end if;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end Close_All;
+
    begin
       if Pending.Active then
          raise Constraint_Error with "packages: an install is pending";
@@ -773,6 +882,7 @@ package body Packages_Server is
                 Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface);
       begin
          Copy.Open (Created.Writable_File_Cap);
+         Copy_Open := True;
       end;
 
       Pending :=
@@ -781,12 +891,14 @@ package body Packages_Server is
          others  => <>);
 
       Source.Open (Archive.File_Cap);
+      Source_Open := True;
       Copy_Bytes (Source, Copy);
 
       --  The copy's tree. The client of the copy as an archive asks for
       --  its Kinded_Directory, the root of the tree, which Root then
-      --  holds, and is never closed, so that the cap isn't deleted twice:
-      --  its File cap, which Copy asked for, stays with Copy.
+      --  holds. That client is never closed, so that no cap is deleted
+      --  twice: its own cap is Copy's File cap, which Copy.Close deletes,
+      --  and Root.Close deletes the root's.
 
       declare
          Zip : Rose.Interfaces.Archives.Zip_Archive.Client
@@ -795,6 +907,7 @@ package body Packages_Server is
                (Copy.File_Cap);
       begin
          Root.Open (Zip.Kinded_Directory_Cap);
+         Root_Open := True;
       end;
 
       declare
@@ -830,7 +943,13 @@ package body Packages_Server is
             begin
                Found.Open (File.File_Cap);
             end;
-            Read_Bytes (Found, Signature, Last);
+            begin
+               Read_Bytes (Found, Signature, Last);
+            exception
+               when others =>
+                  Found.Close;
+                  raise;
+            end;
             Found.Close;
          end;
 
@@ -1018,7 +1137,6 @@ package body Packages_Server is
 
       --  6. Visible in one step: the table has it from here.
 
-      Installed.Archive := Copy.Writable_File_Cap;
       Table.Append (Installed);
       Committed := True;
 
@@ -1027,15 +1145,10 @@ package body Packages_Server is
 
       --  The package is installed, so nothing after this fails the call.
 
-      begin
-         Root.Close;
-         Source.Close;
-      exception
-         when Rose.Interfaces.Objects.Invocation_Error =>
-            null;
-      end;
+      Close_All (Succeeded => True);
    exception
       when others =>
+         Close_All (Succeeded => False);
          if not Committed then
             for Command of Installed.Commands loop
                Rose.System_Calls.Delete_Cap (Command.Launch);
@@ -1059,6 +1172,7 @@ package body Packages_Server is
    is
       Bin_Index : constant Natural := Root.Find_Entry ("bin");
       Bin       : Directory_Clients.Directory_Client;
+      Bin_Open  : Boolean := False;
    begin
       if Manifests.Command_Count (Manifest) = 0 then
          return;
@@ -1072,6 +1186,8 @@ package body Packages_Server is
       begin
          Bin.Open (Found.Directory_Cap);
       end;
+
+      Bin_Open := True;
 
       for C in 1 .. Manifests.Command_Count (Manifest) loop
          declare
@@ -1095,25 +1211,38 @@ package body Packages_Server is
                File.Open (Found.File_Cap);
             end;
 
-            declare
-               Opened : Readers.Releasable_Reader_Object'Class :=
-                 File.Open_Reader;
             begin
-               Reader.Open (Opened.Releasable_Reader_Cap);
+               declare
+                  Opened : Readers.Releasable_Reader_Object'Class :=
+                    File.Open_Reader;
+               begin
+                  Reader.Open (Opened.Releasable_Reader_Cap);
+               end;
+            exception
+               when others =>
+                  File.Close;
+                  raise;
             end;
 
-            Pending.Names.Append (To_Unbounded_String (Name));
-
-            declare
-               Launch : Launches.Launch_Object'Class :=
-                 Exec.Install
-                   (Executable   => Reader,
-                    Name         => Name,
-                    Install_Caps => Rose.Capabilities.Null_Capability);
             begin
-               Installed.Commands.Append
-                 (Command_Record'(Name   => To_Unbounded_String (Command),
-                   Launch => Launch.Launch_Cap));
+               Pending.Names.Append (To_Unbounded_String (Name));
+
+               declare
+                  Launch : Launches.Launch_Object'Class :=
+                    Exec.Install
+                      (Executable   => Reader,
+                       Name         => Name,
+                       Install_Caps => Rose.Capabilities.Null_Capability);
+               begin
+                  Installed.Commands.Append
+                    (Command_Record'(Name   => To_Unbounded_String (Command),
+                      Launch => Launch.Launch_Cap));
+               end;
+            exception
+               when others =>
+                  Reader.Close;
+                  File.Close;
+                  raise;
             end;
 
             Reader.Close;
@@ -1122,6 +1251,12 @@ package body Packages_Server is
       end loop;
 
       Bin.Close;
+   exception
+      when others =>
+         if Bin_Open then
+            Bin.Close;
+         end if;
+         raise;
    end Install_Commands;
 
    ------------------
@@ -1305,27 +1440,36 @@ package body Packages_Server is
       Result : out System.Storage_Elements.Storage_Array;
       Last   : out System.Storage_Elements.Storage_Offset)
    is
-      Opened : Readers.Releasable_Reader_Object'Class := File.Open_Reader;
       Reader : Reader_Clients.Releasable_Reader_Client;
       Got    : Ada.Streams.Stream_Element_Offset;
    begin
-      Reader.Open (Opened.Releasable_Reader_Cap);
+      declare
+         Opened : Readers.Releasable_Reader_Object'Class := File.Open_Reader;
+      begin
+         Reader.Open (Opened.Releasable_Reader_Cap);
+      end;
+
       Last := Result'First - 1;
-      loop
-         Reader.Read (Buffer, Got);
-         exit when Got < Buffer'First;
-         if Last + System.Storage_Elements.Storage_Offset (Got)
-           > Result'Last
-         then
-            Reader.Close;
-            raise Constraint_Error with "packages: a file is too long";
-         end if;
-         for I in Buffer'First .. Got loop
-            Last := Last + 1;
-            Result (Last) := System.Storage_Elements.Storage_Element
-              (Buffer (I));
+      begin
+         loop
+            Reader.Read (Buffer, Got);
+            exit when Got < Buffer'First;
+            if Last + System.Storage_Elements.Storage_Offset (Got)
+              > Result'Last
+            then
+               raise Constraint_Error with "packages: a file is too long";
+            end if;
+            for I in Buffer'First .. Got loop
+               Last := Last + 1;
+               Result (Last) := System.Storage_Elements.Storage_Element
+                 (Buffer (I));
+            end loop;
          end loop;
-      end loop;
+      exception
+         when others =>
+            Reader.Close;
+            raise;
+      end;
       Reader.Close;
    end Read_Bytes;
 
@@ -1376,7 +1520,6 @@ package body Packages_Server is
             Item.Major := Next_Text;
             Item.Version := Next_Text;
             Rose.Crypto.SHA_256.Digest'Read (Stream, Item.Key_Id);
-            Item.Archive := Named.Cap (Prefix & ".archive");
             Boolean'Read (Stream, Has_Library);
             if Has_Library then
                Item.Library := Named.Cap (Prefix & ".library");
@@ -1398,10 +1541,8 @@ package body Packages_Server is
                     (Need_Record'(Name => Need_Name, Major => Next_Text));
                end;
             end loop;
-            if Item.Archive = Rose.Capabilities.Null_Capability
-              or else (Has_Library
-                       and then Item.Library
-                         = Rose.Capabilities.Null_Capability)
+            if (Has_Library
+                and then Item.Library = Rose.Capabilities.Null_Capability)
               or else (for some Command of Item.Commands =>
                          Command.Launch = Rose.Capabilities.Null_Capability)
             then
@@ -1455,7 +1596,6 @@ package body Packages_Server is
          Size : constant System.Storage_Elements.Storage_Count := File.Size;
       begin
          if Size > Most_Text_Bytes then
-            File.Close;
             raise Constraint_Error with "packages: " & Name & " is too long";
          end if;
 
@@ -1472,6 +1612,10 @@ package body Packages_Server is
                end loop;
             end return;
          end;
+      exception
+         when others =>
+            File.Close;
+            raise;
       end;
    end Read_Text;
 
@@ -1539,7 +1683,6 @@ package body Packages_Server is
             Rose.System_Calls.Delete_Cap (Removed.Library);
          end if;
 
-         Rose.System_Calls.Delete_Cap (Removed.Archive);
          Delete_Archive (Archive_Name (Name, Major, Version));
       end;
    end Remove;
@@ -1672,7 +1815,6 @@ package body Packages_Server is
             String'Output (Stream, To_String (Item.Major));
             String'Output (Stream, To_String (Item.Version));
             Rose.Crypto.SHA_256.Digest'Write (Stream, Item.Key_Id);
-            Named.Add (Prefix & ".archive", Item.Archive);
             Boolean'Write
               (Stream, Item.Library /= Rose.Capabilities.Null_Capability);
             if Item.Library /= Rose.Capabilities.Null_Capability then

@@ -178,7 +178,9 @@ package body Init.Run is
       Commands        : Rose.Capabilities.Capability)
      with No_Inline;
    --  Test the packages server, with Packages_Cap, and installs from the
-   --  library's rose-core-tests, and launch hold_packages, which checks
+   --  library's rose-core-tests, counting its caps through an observer of
+   --  the root bank, from Observing_Cap, and launch hold_packages, which
+   --  checks
    --  the installed package after a restore and removes it (#2193). Out
    --  of Run_Init, whose stack is bounded.
 
@@ -1873,7 +1875,9 @@ package body Init.Run is
         (Standard_Output => Console,
          Packages        => Packages_Cap,
          Commands        => Commands,
-         Tests           => Tests)
+         Tests           => Tests,
+         Observer        =>
+           Init.Users.Root_Observer (Init.Boot.Storage_Cap, Observing_Cap))
       then
          Init.Calls.Send_String (Console, "init: packages test failed" & NL);
       end if;
