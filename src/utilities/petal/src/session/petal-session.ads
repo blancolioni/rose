@@ -1,3 +1,4 @@
+with Ada.Exceptions;
 with Interfaces;
 
 with Rose.Capabilities;
@@ -356,5 +357,13 @@ package Petal.Session is
    --  The text of //system/views, the views that the interfaces declare
    --  (ADR 0048, section 5; #1343), which is read the first time it is
    --  asked for, and kept. "" if there is no such file.
+
+   function With_Reason
+     (Message : String;
+      Failure : Ada.Exceptions.Exception_Occurrence)
+      return String;
+   --  Message, and then ": " and the reason that the server gave for the
+   --  failed call Failure, if it gave one: the part of the generated
+   --  client's message after the call's name (#2184).
 
 end Petal.Session;

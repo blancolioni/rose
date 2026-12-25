@@ -1068,10 +1068,11 @@ package body Petal.Session is
       end if;
       Found := Grant /= Rose.Capabilities.Null_Capability;
    exception
-      when Invocation_Error =>
+      when E : Invocation_Error =>
          Grant := Rose.Capabilities.Null_Capability;
          Found := False;
-         Set_Error ("cannot open '" & Current_Directory_Name & "'");
+         Set_Error
+           (With_Reason ("cannot open '" & Current_Directory_Name & "'", E));
    end Current_Grant;
 
    ---------------------
@@ -1104,10 +1105,11 @@ package body Petal.Session is
          begin
             Output_File.Commit;
          exception
-            when Invocation_Error =>
+            when E : Invocation_Error =>
                Ada_Text_IO.Put_Line
-                 ("petal: cannot write '"
-                  & Output_Name (1 .. Output_Last) & "'");
+                 (With_Reason
+                    ("petal: cannot write '"
+                     & Output_Name (1 .. Output_Last) & "'", E));
          end;
       end if;
 
@@ -1474,9 +1476,9 @@ package body Petal.Session is
             end if;
          end if;
       exception
-         when Invocation_Error =>
+         when E : Invocation_Error =>
             Grant := Rose.Capabilities.Null_Capability;
-            Set_Error ("cannot open '" & Path & "'");
+            Set_Error (With_Reason ("cannot open '" & Path & "'", E));
       end Look;
 
       Valid : Boolean;
@@ -4032,8 +4034,9 @@ package body Petal.Session is
                   end if;
                end if;
             exception
-               when Invocation_Error =>
-                  Set_Error ("cannot open '" & Name (Level) & "'");
+               when E : Invocation_Error =>
+                  Set_Error
+                    (With_Reason ("cannot open '" & Name (Level) & "'", E));
                   Child := null;
             end;
 
@@ -4100,5 +4103,24 @@ package body Petal.Session is
          Close_Level (Item);
       end loop;
    end With_Directory;
+
+   -----------------
+   -- With_Reason --
+   -----------------
+
+   function With_Reason
+     (Message : String;
+      Failure : Ada.Exceptions.Exception_Occurrence)
+      return String
+   is
+      Text : constant String := Ada.Exceptions.Exception_Message (Failure);
+   begin
+      for I in Text'First .. Text'Last - 2 loop
+         if Text (I .. I + 1) = ": " then
+            return Message & Text (I .. Text'Last);
+         end if;
+      end loop;
+      return Message;
+   end With_Reason;
 
 end Petal.Session;

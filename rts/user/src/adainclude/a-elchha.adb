@@ -31,13 +31,16 @@
 
 --  The Rose version (#170): report an exception that nothing handles
 --  through Rose.Last_Chance, and exit with status 1. Rose.Last_Chance
---  .Failed is reported as its message alone (#802). It is the only
+--  .Failed is reported as its message alone (#802), and so is the
+--  Invocation_Error of a generated client, whose message names the call
+--  and gives the server's reason, if it sent one (#2184). It is the only
 --  __gnat_last_chance_handler in the userland RTS: no program built with
 --  it is compiled with No_Exception_Propagation, whose handler took a
 --  file name and line, and once shadowed this one (#490).
 
 with System.Standard_Library;
 
+with Rose.Interfaces.Objects;
 with Rose.Last_Chance;
 
 procedure Ada.Exceptions.Last_Chance_Handler
@@ -58,6 +61,9 @@ begin
          Message : constant String := Exception_Message (Except);
       begin
          if Exception_Identity (Except) = Rose.Last_Chance.Failed'Identity
+           or else (Message /= ""
+                    and then Exception_Identity (Except)
+                      = Rose.Interfaces.Objects.Invocation_Error'Identity)
          then
             Handler (Message);
          elsif Message = "" then

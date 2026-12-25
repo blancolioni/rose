@@ -5515,8 +5515,10 @@ package body Petal.Command_Launch is
 
          Rose.Interfaces.Processes.Launch.Client.Close (Client);
       exception
-         when Invocation_Error =>
-            Error (Name & ": the command's launcher failed");
+         when E : Invocation_Error =>
+            Error
+              (Petal.Session.With_Reason
+                 (Name & ": the command's launcher failed", E));
             Rose.Interfaces.Processes.Launch.Client.Close (Client);
       end;
    end Run_Command;
