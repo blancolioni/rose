@@ -1,5 +1,7 @@
 with Rose.Crypto.Big_Numbers;
 with Rose.Crypto.SHA_256;
+with Rose.Crypto.SHA_384;
+with Rose.Crypto.SHA_512;
 
 package body Rose.Crypto.RSA is
 
@@ -7,7 +9,35 @@ package body Rose.Crypto.RSA is
 
    package Big renames Rose.Crypto.Big_Numbers;
    package SHA256 renames Rose.Crypto.SHA_256;
-   --  The enumeration literal SHA_256 hides the package's own name.
+   package SHA384 renames Rose.Crypto.SHA_384;
+   package SHA512 renames Rose.Crypto.SHA_512;
+   --  The enumeration literals SHA_256, SHA_384 and SHA_512 hide the
+   --  packages' own names.
+
+   type Hash_Context (Hash : Hash_Algorithm) is
+      record
+         case Hash is
+            when SHA_256 =>
+               Context_256 : SHA256.Context;
+            when SHA_384 =>
+               Context_384 : SHA384.Context;
+            when SHA_512 =>
+               Context_512 : SHA512.Context;
+         end case;
+      end record;
+   --  A hash being computed with Item.Hash: Start, Add the data, and
+   --  then Finish. PSS hashes with the hash it verifies for.
+
+   procedure Start (Item : in out Hash_Context);
+
+   procedure Add
+     (Item : in out Hash_Context;
+      Data : Storage_Array);
+
+   procedure Finish
+     (Item   : in out Hash_Context;
+      Result : out Storage_Array)
+     with Pre => Result'Length = Digest_Length (Item.Hash);
 
    function Digest_Info_Prefix
      (Hash : Hash_Algorithm)
@@ -18,11 +48,12 @@ package body Rose.Crypto.RSA is
    function Modulus_Length (Modulus : Storage_Array) return Storage_Count;
    --  The number of bytes in Modulus after its leading zeros.
 
-   procedure MGF1_SHA_256
-     (Seed : Storage_Array;
+   procedure MGF1
+     (Hash : Hash_Algorithm;
+      Seed : Storage_Array;
       Mask : out Storage_Array);
-   --  Mask is MGF1 (RFC 8017, B.2.1) with SHA-256 of Seed, as long as
-   --  Mask is.
+   --  Mask is MGF1 (RFC 8017, B.2.1) with Hash of Seed, as long as Mask
+   --  is.
 
    procedure Recover
      (Modulus   : Storage_Array;
@@ -38,6 +69,25 @@ package body Rose.Crypto.RSA is
    --  number of bits in the modulus. Valid is False, and Message and Bits
    --  are undefined, if the key is not one this package verifies with or
    --  the signature is the wrong length or not below the modulus.
+
+   ---------
+   -- Add --
+   ---------
+
+   procedure Add
+     (Item : in out Hash_Context;
+      Data : Storage_Array)
+   is
+   begin
+      case Item.Hash is
+         when SHA_256 =>
+            SHA256.Update (Item.Context_256, Data);
+         when SHA_384 =>
+            SHA384.Update (Item.Context_384, Data);
+         when SHA_512 =>
+            SHA512.Update (Item.Context_512, Data);
+      end case;
+   end Add;
 
    ------------------------
    -- Digest_Info_Prefix --
@@ -62,12 +112,47 @@ package body Rose.Crypto.RSA is
               16#04#, Storage_Element (Digest_Length (Hash)));
    end Digest_Info_Prefix;
 
-   ------------------
-   -- MGF1_SHA_256 --
-   ------------------
+   ------------
+   -- Finish --
+   ------------
 
-   procedure MGF1_SHA_256
-     (Seed : Storage_Array;
+   procedure Finish
+     (Item   : in out Hash_Context;
+      Result : out Storage_Array)
+   is
+   begin
+      case Item.Hash is
+         when SHA_256 =>
+            declare
+               Digest : SHA256.Digest;
+            begin
+               SHA256.Finish (Item.Context_256, Digest);
+               Result := Digest;
+            end;
+         when SHA_384 =>
+            declare
+               Digest : SHA384.Digest;
+            begin
+               SHA384.Finish (Item.Context_384, Digest);
+               Result := Digest;
+            end;
+         when SHA_512 =>
+            declare
+               Digest : SHA512.Digest;
+            begin
+               SHA512.Finish (Item.Context_512, Digest);
+               Result := Digest;
+            end;
+      end case;
+   end Finish;
+
+   ----------
+   -- MGF1 --
+   ----------
+
+   procedure MGF1
+     (Hash : Hash_Algorithm;
+      Seed : Storage_Array;
       Mask : out Storage_Array)
    is
       Next    : Storage_Offset := Mask'First;
@@ -75,8 +160,8 @@ package body Rose.Crypto.RSA is
    begin
       while Next <= Mask'Last loop
          declare
-            Item   : SHA256.Context;
-            Block  : SHA256.Digest;
+            Item   : Hash_Context (Hash);
+            Block  : Storage_Array (1 .. Digest_Length (Hash));
             Count  : constant Storage_Array (1 .. 4) :=
                        (Storage_Element (Counter / 2 ** 24 mod 256),
                         Storage_Element (Counter / 2 ** 16 mod 256),
@@ -86,16 +171,16 @@ package body Rose.Crypto.RSA is
                        Storage_Count'Min
                          (Block'Length, Mask'Last - Next + 1);
          begin
-            SHA256.Initialize (Item);
-            SHA256.Update (Item, Seed);
-            SHA256.Update (Item, Count);
-            SHA256.Finish (Item, Block);
+            Start (Item);
+            Add (Item, Seed);
+            Add (Item, Count);
+            Finish (Item, Block);
             Mask (Next .. Next + Length - 1) := Block (1 .. Length);
             Next := Next + Length;
             Counter := Counter + 1;
          end;
       end loop;
-   end MGF1_SHA_256;
+   end MGF1;
 
    --------------------
    -- Modulus_Length --
@@ -169,6 +254,22 @@ package body Rose.Crypto.RSA is
          Valid := True;
       end;
    end Recover;
+
+   -----------
+   -- Start --
+   -----------
+
+   procedure Start (Item : in out Hash_Context) is
+   begin
+      case Item.Hash is
+         when SHA_256 =>
+            SHA256.Initialize (Item.Context_256);
+         when SHA_384 =>
+            SHA384.Initialize (Item.Context_384);
+         when SHA_512 =>
+            SHA512.Initialize (Item.Context_512);
+      end case;
+   end Start;
 
    ------------------
    -- Verify_PKCS1 --
@@ -268,7 +369,7 @@ package body Rose.Crypto.RSA is
             return False;
          end if;
 
-         MGF1_SHA_256 (H, DB);
+         MGF1 (Hash, H, DB);
          for I in DB'Range loop
             DB (I) := DB (I) xor Masked_DB (Masked_DB'First + I - 1);
          end loop;
@@ -281,14 +382,14 @@ package body Rose.Crypto.RSA is
          end if;
 
          declare
-            Item     : SHA256.Context;
-            Expected : SHA256.Digest;
+            Item     : Hash_Context (Hash);
+            Expected : Storage_Array (1 .. Hash_Length);
          begin
-            SHA256.Initialize (Item);
-            SHA256.Update (Item, (1 .. 8 => 0));
-            SHA256.Update (Item, Digest);
-            SHA256.Update (Item, DB (Zeros + 2 .. DB_Length));
-            SHA256.Finish (Item, Expected);
+            Start (Item);
+            Add (Item, (1 .. 8 => 0));
+            Add (Item, Digest);
+            Add (Item, DB (Zeros + 2 .. DB_Length));
+            Finish (Item, Expected);
             return Equal (H, Expected);
          end;
       end;
