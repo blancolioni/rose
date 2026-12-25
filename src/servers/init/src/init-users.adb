@@ -56,6 +56,16 @@ package body Init.Users is
    --  kinds's Viewing_Kind_Table (ADR 0074, section 9), which Start_Kinds
    --  keeps for Start_Supervisor, or null.
 
+   Packages_Lookup    : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+   Packages_Installed : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+   --  The packages server's Commands.Lookup and Packages.Installed views
+   --  of the system's layer (ADR 0077, section 2; #2078), which
+   --  Start_Packages keeps: Find_Commands gives the first, and
+   --  Start_Supervisor gives the second to petal as its
+   --  Packages.Installed_Service role. Null if packages didn't start.
+
    procedure Read_Line
      (Console : Rose.Interfaces.Screens.Terminal.Client.Terminal_Client;
       Line    : out String;
@@ -665,6 +675,21 @@ package body Init.Users is
       System := Rose.System_Calls.Ancestor_Cap (Served, Fixed_Ancestor);
    end Create_System_Directory;
 
+   -------------------
+   -- Find_Commands --
+   -------------------
+
+   function Find_Commands
+     (Registry : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Packages_Lookup = Rose.Capabilities.Null_Capability then
+         return Registry;
+      end if;
+      return Packages_Lookup;
+   end Find_Commands;
+
    ------------
    -- Forget --
    ------------
@@ -716,6 +741,59 @@ package body Init.Users is
          end loop;
       end loop;
    end Read_Line;
+
+   -------------------
+   -- Root_Observer --
+   -------------------
+
+   function Root_Observer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      package Banks renames Rose.Interfaces.Storage.Bank.Client;
+      package Stores renames Rose.Interfaces.Storage.Store.Client;
+      package Ways renames Rose.Interfaces.Processes.Observing.Client;
+      Store     : Stores.Store_Client;
+      Way       : Ways.Observing_Client;
+      Root_Bank : Banks.Bank_Client;
+      Token     : Rose.Words.Word_64;
+      Call      : aliased Rose.Invocation.Invocation_Record;
+      Result    : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+   begin
+      if Storage = Rose.Capabilities.Null_Capability
+        or else Observing = Rose.Capabilities.Null_Capability
+      then
+         return Result;
+      end if;
+
+      --  Init keeps Storage and Observing, so it deletes only the caps
+      --  that opening their clients made.
+
+      Stores.Open (Store, Storage);
+      Root_Bank := Stores.Get_Root_Bank (Store);
+      Token := Banks.Observer_Token (Root_Bank);
+      Banks.Close (Root_Bank);
+      Rose.System_Calls.Delete_Cap
+        (Stores.Get_Add_Backing_Store_Cap (Store));
+      Rose.System_Calls.Delete_Cap (Stores.Get_Get_Root_Bank_Cap (Store));
+
+      --  The observer's client would make a cap for each of its
+      --  endpoints, which the broker makes for itself, so init asks
+      --  for the interface alone.
+
+      Ways.Open (Way, Observing);
+      Rose.System_Calls.Initialize_Send (Call, Ways.Get_Observe_Cap (Way));
+      Rose.System_Calls.Send_Word (Call, Token);
+      Rose.System_Calls.Receive_Caps (Call, 1);
+      Rose.System_Calls.Invoke_Capability (Call);
+      if not Call.Control.Flags (Rose.Invocation.Error) then
+         Result := Rose.Invocation.Sent_Cap (Call, 0);
+      end if;
+      Rose.System_Calls.Delete_Cap (Ways.Get_Observe_Cap (Way));
+      return Result;
+   end Root_Observer;
 
    ----------------
    -- Start_Auth --
@@ -1067,7 +1145,7 @@ package body Init.Users is
          (Create_Endpoint,
           Rose.Init_Capabilities.Create_Signal_Cap,
           Rose.Init_Capabilities.Handle_Signal_Cap,
-          Commands,
+          Find_Commands (Commands),
           Timer,
           System,
           Console_Lock,
@@ -1271,6 +1349,38 @@ package body Init.Users is
       Launcher        : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Endpoint        : Rose.Capabilities.Capability;
       Params          : aliased Rose.Invocation.Invocation_Record;
+
+      Lookup_Ancestor    : constant := 1;
+      Installed_Ancestor : constant := 2;
+
+      function Ancestor
+        (Interface_Cap : Rose.Capabilities.Capability;
+         Ordinal       : Rose.Words.Word)
+         return Rose.Capabilities.Capability;
+      --  The view of Interface_Cap's object as its ancestor Ordinal, or
+      --  the null cap if it doesn't give one.
+
+      --------------
+      -- Ancestor --
+      --------------
+
+      function Ancestor
+        (Interface_Cap : Rose.Capabilities.Capability;
+         Ordinal       : Rose.Words.Word)
+         return Rose.Capabilities.Capability
+      is
+         Call : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send (Call, Interface_Cap);
+         Rose.System_Calls.Send_Word (Call, Ordinal);
+         Rose.System_Calls.Receive_Caps (Call, 1);
+         Rose.System_Calls.Invoke_Capability (Call);
+
+         if Call.Control.Flags (Rose.Invocation.Error) then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         return Call.Caps (0);
+      end Ancestor;
    begin
       Archives := Rose.Capabilities.Null_Capability;
       Packages := Rose.Capabilities.Null_Capability;
@@ -1358,6 +1468,15 @@ package body Init.Users is
       if Params.Caps (1) /= Rose.Capabilities.Null_Capability then
          Rose.System_Calls.Delete_Cap (Params.Caps (1));
       end if;
+
+      --  Its Commands.Lookup and Packages.Installed views (#2078), which
+      --  init keeps after it gives Packages to the rights broker. Asked
+      --  for an ancestor, the Maintenance interface cap gives Lookup for
+      --  the first and Installed for the second, as the generated
+      --  clients ask for them.
+
+      Packages_Lookup := Ancestor (Packages, Lookup_Ancestor);
+      Packages_Installed := Ancestor (Packages, Installed_Ancestor);
    end Start_Packages;
 
    ------------------
@@ -1386,58 +1505,6 @@ package body Init.Users is
       Observer   : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
 
-      function Root_Observer return Rose.Capabilities.Capability;
-      --  An observer of the root bank, which sees every process, or the
-      --  null cap if observe or the store doesn't give one.
-
-      -------------------
-      -- Root_Observer --
-      -------------------
-
-      function Root_Observer return Rose.Capabilities.Capability is
-         package Banks renames Rose.Interfaces.Storage.Bank.Client;
-         package Stores renames Rose.Interfaces.Storage.Store.Client;
-         package Ways renames Rose.Interfaces.Processes.Observing.Client;
-         Store     : Stores.Store_Client;
-         Way       : Ways.Observing_Client;
-         Root_Bank : Banks.Bank_Client;
-         Token     : Rose.Words.Word_64;
-         Call      : aliased Rose.Invocation.Invocation_Record;
-         Result    : Rose.Capabilities.Capability :=
-                       Rose.Capabilities.Null_Capability;
-      begin
-         if Storage = Rose.Capabilities.Null_Capability
-           or else Observing = Rose.Capabilities.Null_Capability
-         then
-            return Result;
-         end if;
-
-         --  Init keeps Storage and Observing, so it deletes only the caps
-         --  that opening their clients made.
-
-         Stores.Open (Store, Storage);
-         Root_Bank := Stores.Get_Root_Bank (Store);
-         Token := Banks.Observer_Token (Root_Bank);
-         Banks.Close (Root_Bank);
-         Rose.System_Calls.Delete_Cap
-           (Stores.Get_Add_Backing_Store_Cap (Store));
-         Rose.System_Calls.Delete_Cap (Stores.Get_Get_Root_Bank_Cap (Store));
-
-         --  The observer's client would make a cap for each of its
-         --  endpoints, which the broker makes for itself, so init asks
-         --  for the interface alone.
-
-         Ways.Open (Way, Observing);
-         Rose.System_Calls.Initialize_Send (Call, Ways.Get_Observe_Cap (Way));
-         Rose.System_Calls.Send_Word (Call, Token);
-         Rose.System_Calls.Receive_Caps (Call, 1);
-         Rose.System_Calls.Invoke_Capability (Call);
-         if not Call.Control.Flags (Rose.Invocation.Error) then
-            Result := Rose.Invocation.Sent_Cap (Call, 0);
-         end if;
-         Rose.System_Calls.Delete_Cap (Ways.Get_Observe_Cap (Way));
-         return Result;
-      end Root_Observer;
 
    begin
       Rights := Rose.Capabilities.Null_Capability;
@@ -1462,7 +1529,7 @@ package body Init.Users is
       --  an invocation carries, so they are named first and sent with
       --  Send_Caps (#234).
 
-      Observer := Root_Observer;
+      Observer := Root_Observer (Storage, Observing);
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Add_Name
@@ -1529,6 +1596,8 @@ package body Init.Users is
       Statistics      : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
       Zones           : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
+      Sink            : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -1581,6 +1650,10 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Observing_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Files.Viewing_Kinds");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Zones_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Random_Service");
+      Rose.Launch_Calls.Add_Name
+        (Cap_Entry, "Packages.Installed_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Sink_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
@@ -1591,7 +1664,7 @@ package body Init.Users is
           Rescind_Cap,
           Rose.Init_Capabilities.Create_Signal_Cap,
           Rose.Init_Capabilities.Handle_Signal_Cap,
-          Commands,
+          Find_Commands (Commands),
           Timer,
           Clock,
           Rights,
@@ -1604,6 +1677,9 @@ package body Init.Users is
           Observing,
           Viewing_Table,
           Zones,
+          Random,
+          Packages_Installed,
+          Sink,
           Auth,
           Sessions,
           Lock));

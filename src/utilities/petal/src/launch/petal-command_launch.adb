@@ -127,6 +127,16 @@ package body Petal.Command_Launch is
    --  http's Network.HTTP, for the HTTP_Service role, which petal makes
    --  its http scheme with (ADR 0057, section 3; #1382).
 
+   Random_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Random, for the
+   --  Entropy.Random_Service role (ADR 0016; #1874), or null.
+
+   Sink_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Sink, for the Entropy.Sink_Service
+   --  role (#1875), or null.
+
    Stats_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
@@ -4025,9 +4035,17 @@ package body Petal.Command_Launch is
                when Storage_Service_Cap =>
                   Caps (Role.Cap_Index + 1) := New_Command_Bank;
                when Package_State_Cap =>
+
+                  --  A package's command gets its major's state (ADR
+                  --  0077, section 9; #2078), a base command its
+                  --  package's.
+
                   Caps (Role.Cap_Index + 1) :=
                     Petal.Session.Package_State
-                      (Value (Item, Item.Package_Name));
+                      (Value (Item, Item.Package_Name),
+                       Petal.Session.Package_Major
+                         (Value (Item, Item.Package_Name),
+                          Value (Item, Item.Version)));
                   if Caps (Role.Cap_Index + 1)
                     = Rose.Capabilities.Null_Capability
                   then
@@ -4036,7 +4054,10 @@ package body Petal.Command_Launch is
                when Package_Library_Cap =>
                   Caps (Role.Cap_Index + 1) :=
                     Petal.Session.Package_Library
-                      (Value (Item, Item.Package_Name));
+                      (Value (Item, Item.Package_Name),
+                       Petal.Session.Package_Major
+                         (Value (Item, Item.Package_Name),
+                          Value (Item, Item.Version)));
                   if Caps (Role.Cap_Index + 1)
                     = Rose.Capabilities.Null_Capability
                   then
@@ -4048,11 +4069,14 @@ package body Petal.Command_Launch is
                   --  A library role gives another package's directory in
                   --  the library, as Package_Library gives the command's
                   --  own: read-only, or the null directory if the package
-                  --  has nothing there (ADR 0062, section 3).
+                  --  has nothing there (ADR 0062, section 3). A role
+                  --  that names a major gets that major's directory, if
+                  --  the system's layer has it (#2078).
 
                   Caps (Role.Cap_Index + 1) :=
                     Petal.Session.Package_Library
-                      (Value (Item, Role.Library));
+                      (Value (Item, Role.Library),
+                       Value (Item, Role.Major));
                   if Caps (Role.Cap_Index + 1)
                     = Rose.Capabilities.Null_Capability
                   then
@@ -4132,6 +4156,25 @@ package body Petal.Command_Launch is
                   Caps (Role.Cap_Index + 1) := Petal.Zones.Session_Zone;
                when Zones_Service_Cap =>
                   Caps (Role.Cap_Index + 1) := Petal.Zones.Zones;
+               when Installed_Service_Cap =>
+
+                  --  Without packages, the command is given the null
+                  --  cap, as for Random_Service (#2078).
+
+                  Caps (Role.Cap_Index + 1) :=
+                    Petal.Session.Packages_Installed;
+               when Random_Service_Cap =>
+
+                  --  Without the random driver, the command is given
+                  --  the null cap, and not refused: it says what it
+                  --  can't do without random bytes (#1874).
+
+                  Caps (Role.Cap_Index + 1) := Random_Cap;
+               when Sink_Service_Cap =>
+
+                  --  As for Random_Service: null without random.
+
+                  Caps (Role.Cap_Index + 1) := Sink_Cap;
                when System_Statistics_Service_Cap =>
                   if Stats_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no statistics to give the command");
@@ -5859,6 +5902,15 @@ package body Petal.Command_Launch is
          Error ("cannot set the console's interrupt");
    end Set_Interrupt;
 
+   ----------------
+   -- Set_Random --
+   ----------------
+
+   procedure Set_Random (Random : Rose.Capabilities.Capability) is
+   begin
+      Random_Cap := Random;
+   end Set_Random;
+
    ------------------
    -- Set_Registry --
    ------------------
@@ -5945,6 +5997,15 @@ package body Petal.Command_Launch is
            (Command_Launch.Rights, Rights_Cap);
       end if;
    end Set_Registry;
+
+   --------------
+   -- Set_Sink --
+   --------------
+
+   procedure Set_Sink (Sink : Rose.Capabilities.Capability) is
+   begin
+      Sink_Cap := Sink;
+   end Set_Sink;
 
    -----------------------
    -- Start_Interpreter --
@@ -6165,14 +6226,21 @@ package body Petal.Command_Launch is
                when Package_State_Cap =>
                   Given :=
                     Petal.Session.Package_State
-                      (Value (Item, Item.Package_Name));
+                      (Value (Item, Item.Package_Name),
+                       Petal.Session.Package_Major
+                         (Value (Item, Item.Package_Name),
+                          Value (Item, Item.Version)));
                when Package_Library_Cap =>
                   Given :=
                     Petal.Session.Package_Library
-                      (Value (Item, Item.Package_Name));
+                      (Value (Item, Item.Package_Name),
+                       Petal.Session.Package_Major
+                         (Value (Item, Item.Package_Name),
+                          Value (Item, Item.Version)));
                when Library_Role_Cap =>
                   Given :=
-                    Petal.Session.Package_Library (Value (Item, Role.Library));
+                    Petal.Session.Package_Library
+                      (Value (Item, Role.Library), Value (Item, Role.Major));
                when Console_Cap =>
                   Result := Needs_Console;
                when others =>

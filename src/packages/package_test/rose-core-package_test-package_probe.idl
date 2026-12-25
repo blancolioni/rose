@@ -1,0 +1,15 @@
+command Rose.Core.Package_Test.Package_Probe
+  : Streams.Standard_Output, Files.Package_State, Files.Package_Library
+  with Summary     => "Show what petal gives a package's command.",
+       Description => """
+          Package_Probe is the command of the test package,
+          Rose.Core.Package_Test, which is installed from its archive
+          and never with the base system (#2078). It reads hello.txt
+          through //state, which its Package_Library role gives from
+          the package's library, library/rose-core-package-test-1,
+          writes probe.txt in its package state,
+          home/package-state/rose-core-package-test-1, and reads it
+          back. It writes what it read, and fails if either step does.
+          """
+is
+end Rose.Core.Package_Test.Package_Probe;

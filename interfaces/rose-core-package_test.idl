@@ -1,0 +1,12 @@
+--  The package that the packages server's tests install (#2193, #2078):
+--  scripts/make-test-packages builds it, and its commands are installed
+--  only from its archive, never with the base system. Its version is the
+--  test package's, so that petal, which reads the package and version of
+--  a command from its metadata, finds the command's major, 1, in the
+--  system's layer. The other aspects come from Rose.Core.
+
+package Rose.Core.Package_Test
+  with Title   => "Rose packages test",
+       Version => "1.0.0"
+is
+end Rose.Core.Package_Test;

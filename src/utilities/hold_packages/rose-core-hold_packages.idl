@@ -11,8 +11,10 @@ command Rose.Core.Hold_Packages
           library and its archive in system/packages. Then it removes the
           package, and checks that it is gone: not listed, its command
           and its library not found, and its link and its archive gone,
-          with no other archive left. It writes the result to standard
-          output. It never completes.
+          with no other archive left. Last, it installs the package again,
+          for test-boot's checks of petal's binding of a package's
+          command (#2078). It writes the result to standard output. It
+          never completes.
           """,
        Server      => Package_Holder.Start_Server
 is

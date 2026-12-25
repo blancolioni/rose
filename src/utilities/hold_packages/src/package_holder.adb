@@ -3,6 +3,7 @@ with Ada.Text_IO;
 with Rose.Server;
 
 with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Packages.Maintenance.Client;
@@ -22,8 +23,11 @@ package body Package_Holder is
    Qualified    : constant String := "rose.core.package_test.package-echo";
    Link_Name    : constant String := "rose-core-package-test-1";
    Archive_Name : constant String := "rose-core-package-test-1-1.0.0.zip";
-   --  The test package, as scripts/make-test-packages makes it, and the
-   --  names that the packages server gives it.
+   Tests_Name   : constant String := "rose-core-tests";
+   Made_Name    : constant String := "rose-core-package-test-1.0.0.zip";
+   --  The test package, as scripts/make-test-packages makes it, the
+   --  names that the packages server gives it, and where the library
+   --  has it.
 
    type Holder_Object is
      limited new Rose.Interfaces.Processes.Restorable.Server
@@ -59,6 +63,11 @@ package body Package_Holder is
 
    function Installed_First return String;
    --  The first package that the layer lists.
+
+   function Reinstalled return Boolean;
+   --  Install the test package again, from the library's
+   --  rose-core-tests, so that test-boot finds it installed, and petal
+   --  binding its command's roles to the package's directories (#2078).
 
    procedure Report (Failure : String);
    --  Write the result: Failure, if it isn't "".
@@ -125,6 +134,37 @@ package body Package_Holder is
       return Packages.Installed_At (1);
    end Installed_First;
 
+   -----------------
+   -- Reinstalled --
+   -----------------
+
+   function Reinstalled return Boolean is
+      Tests_Index : constant Natural := Library.Find_Entry (Tests_Name);
+   begin
+      if Tests_Index = 0 then
+         return False;
+      end if;
+
+      declare
+         Tests : Rose.Interfaces.Files.Directory.Directory_Object'Class :=
+           Library.Get_Directory (Tests_Index);
+         Index : constant Natural := Tests.Find_Entry (Made_Name);
+      begin
+         if Index = 0 then
+            return False;
+         end if;
+
+         declare
+            Archive : Rose.Interfaces.Files.File.File_Object'Class :=
+              Tests.Get_Ordinary_File (Index);
+         begin
+            Packages.Install (Archive);
+         end;
+      end;
+
+      return Installed_First = Listed;
+   end Reinstalled;
+
    ------------
    -- Report --
    ------------
@@ -134,7 +174,7 @@ package body Package_Holder is
       if Failure = "" then
          Ada.Text_IO.Put_Line
            ("hold_packages: restored: the package was still installed, "
-            & "and is removed");
+            & "and is removed and installed again");
       else
          Ada.Text_IO.Put_Line ("hold_packages: FAIL: restored: " & Failure);
       end if;
@@ -174,6 +214,8 @@ package body Package_Holder is
             Report ("removed, but its library was still linked");
          elsif Archives.Entry_Count /= 0 then
             Report ("removed, but an archive was left");
+         elsif not Reinstalled then
+            Report ("removed, but not installed again");
          else
             Report ("");
          end if;

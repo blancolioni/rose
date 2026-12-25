@@ -113,10 +113,11 @@ def main():
                         f"cache (ADR 0060, section 2)")
             if action != "copy":
                 problem(number, "a library file's action is copy")
-            if not set(line_flags) <= {"test_only", "display_only"}:
+            if not set(line_flags) <= {"test_only", "display_only",
+                                       "zip_archive"}:
                 problem(number,
-                        "a library file's only flags are test_only and "
-                        "display_only")
+                        "a library file's only flags are test_only, "
+                        "display_only and zip_archive")
         else:
             if len(name) > MAX_NAME:
                 problem(number, "the name is too long")
@@ -127,6 +128,8 @@ def main():
                 problem(number, f"unknown category {category}")
             if action not in ("launch", "save"):
                 problem(number, f"unknown action {action}")
+            if "zip_archive" in line_flags:
+                problem(number, "only a library file is a zip_archive")
         for flag in line_flags:
             if flag not in flags:
                 problem(number, f"unknown flag {flag}")

@@ -1,6 +1,7 @@
 with Interfaces;
 with System.Storage_Elements;
 
+with Rose.Entropy_Feeds;
 with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
@@ -298,6 +299,7 @@ package body Input.Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Source_Service  : Rose.Capabilities.Capability;
       Controller      : out Rose.Capabilities.Capability;
       Sources         : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -306,7 +308,14 @@ package body Input.Server is
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
-      --  The command's only role is Cap_Set_Service: its own caps are
+      --  Its role Source_Service is random's Entropy.Source, which the
+      --  install makes for it (ADR 0016, section 4; #1875), and which it
+      --  sends the timings of keys, mouse movement and buttons. It is null
+      --  if random isn't installed.
+
+      Rose.Entropy_Feeds.Open (Source_Service);
+
+      --  Its other role is Cap_Set_Service: its own caps are
       --  install caps, in the slots that input.driver and the install
       --  put them in, which an update keeps (#1094).
 
@@ -447,6 +456,7 @@ package body Input.Server is
       if Have_Listener then
          Listener.On_Event (Code);
       end if;
+      Rose.Entropy_Feeds.Note;
    end On_Event;
 
    --------------
@@ -460,6 +470,9 @@ package body Input.Server is
    begin
       if Item.Used and then Have_Listener then
          Listener.On_Event (Code);
+      end if;
+      if Item.Used then
+         Rose.Entropy_Feeds.Note;
       end if;
    end On_Event;
 
@@ -478,6 +491,7 @@ package body Input.Server is
    begin
       PS2_Buttons := Buttons;
       Send_Pointer (DX, DY, DZ, Buttons_Down);
+      Rose.Entropy_Feeds.Note;
    end On_Pointer;
 
    ----------------
@@ -495,6 +509,7 @@ package body Input.Server is
       if Item.Used then
          Item.Buttons := Buttons;
          Send_Pointer (DX, DY, DZ, Buttons_Down);
+         Rose.Entropy_Feeds.Note;
       end if;
    end On_Pointer;
 

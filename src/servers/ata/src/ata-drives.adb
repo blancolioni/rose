@@ -5,6 +5,7 @@ with Rose.Invocation;
 with Rose.Objects;
 with Rose.System_Calls.Server;
 
+with ATA.Timings;
 with ATA.Commands;
 
 package body ATA.Drives is
@@ -333,6 +334,11 @@ package body ATA.Drives is
       Params.Cap := Drive.Interrupt_Cap;
 
       Rose.System_Calls.Invoke_Capability (Params);
+
+      --  The completion's timing is for the random driver, which
+      --  takes it (ADR 0016, section 4; #1875).
+
+      ATA.Timings.Note;
 
       if Params.Identifier = Primary_Interrupt then
          declare

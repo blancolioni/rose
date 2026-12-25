@@ -322,6 +322,15 @@ package body Rose.Command_Signatures is
                              and then Name = "Zones_Service"
                            then Zones_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "Random_Service"
+                           then Random_Service_Cap
+                           elsif Key = "cap"
+                             and then Name = "Installed_Service"
+                           then Installed_Service_Cap
+                           elsif Key = "cap"
+                             and then Name = "Sink_Service"
+                           then Sink_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Package_State"
                            then Package_State_Cap
                            elsif Key = "cap"
@@ -400,7 +409,9 @@ package body Rose.Command_Signatures is
                --  "library <role> <package>", after the member's cap line:
                --  a library role (ADR 0062), which petal binds to the
                --  package's directory in the library. The role is named as
-               --  in a category line.
+               --  in a category line. A role that names a major has it
+               --  after the package, "library <role> <package> <major>"
+               --  (ADR 0077, section 9; idle#185, #2078).
 
                for I in Field.First .. Field.Last loop
                   if Result.Text (I) = ' ' then
@@ -421,6 +432,14 @@ package body Rose.Command_Signatures is
                            then
                               Role.Kind := Library_Role_Cap;
                               Role.Library := (I + 1, Field.Last);
+                              Role.Major := (1, 0);
+                              for K in I + 1 .. Field.Last loop
+                                 if Result.Text (K) = ' ' then
+                                    Role.Library := (I + 1, K - 1);
+                                    Role.Major := (K + 1, Field.Last);
+                                    exit;
+                                 end if;
+                              end loop;
                            end if;
                         end loop;
                      end;

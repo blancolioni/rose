@@ -10,6 +10,13 @@ package Init.Library is
    --  into the one above it. The library itself is linked into the
    --  system directory, as library, by Init.Users.Create_System_Directory.
 
+   procedure Set_Kinds (Kinds : Rose.Capabilities.Capability);
+   --  Kinds, the kind table (ADR 0047, section 1), is given to every
+   --  directory launched from now on, so that the library can hold a
+   --  file of a kind, a zip archive (ADR 0074; #2162). Init starts kinds
+   --  before the install copies the first library file, so that every
+   --  library directory has it. It stays init's.
+
    procedure Set_Clock (Clock : Rose.Capabilities.Capability);
    --  Clock, the clock's Clock interface (ADR 0020), is given to every
    --  directory launched from now on, for its times and its entries'
@@ -40,16 +47,20 @@ package Init.Library is
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
       Console         : Rose.Capabilities.Capability;
-      Message         : Rose.Invocation.Invocation_Record)
+      Message         : Rose.Invocation.Invocation_Record;
+      Zip_Archive     : Boolean)
       return Boolean;
    --  Message is restore's install message for a file of the library:
    --  cap 0 is a Reader interface that reads it, word 0 is its size, and
    --  the buffer has its path, the bytes of names separated by '/'. Copy
-   --  what the reader reads to the file at the path in the library, and
+   --  what the reader reads to the file at the path in the library, a
+   --  file of the zip kind if Zip_Archive, which the message's flags say
+   --  (#2162), and an ordinary file otherwise, and
    --  make the file read-only, launching the library and the directories
    --  on the path if they aren't there yet. False, and Console, a stream,
    --  says so, if the path is empty or too long, a directory can't be
-   --  launched, the file can't be created, or what was read isn't the
+   --  launched, the file can't be created, as a zip archive if it is
+   --  one, or what was read isn't the
    --  size. Init's cap to the reader is deleted. This is a function, and
    --  init's Run keeps nothing for it, because Run's stack is bounded.
 

@@ -2,6 +2,7 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Invocation;
+with Rose.Entropy_Feeds;
 with Rose.Objects;
 with Rose.Server;
 with Rose.Standard_Streams;
@@ -203,6 +204,7 @@ package body E1000.Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Source_Service  : Rose.Capabilities.Capability;
       Device          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
@@ -211,7 +213,14 @@ package body E1000.Server is
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
-      --  The command's only role is Cap_Set_Service: its own caps are
+      --  Its role Source_Service is random's Entropy.Source, which the
+      --  install makes for it (ADR 0016, section 4; #1875), and which it
+      --  sends the timings of the card's interrupts. It is null
+      --  if random isn't installed.
+
+      Rose.Entropy_Feeds.Open (Source_Service);
+
+      --  Its other role is Cap_Set_Service: its own caps are
       --  install caps, in the slots that e1000.driver and the install
       --  put them in, which an update keeps (#1094).
 
@@ -336,6 +345,12 @@ package body E1000.Server is
       end if;
 
       Acknowledge;
+
+      --  When the card interrupted is a timing for random (#1875).
+
+      if Ours then
+         Rose.Entropy_Feeds.Note;
+      end if;
 
       if Send_Second then
          Send_Second := False;

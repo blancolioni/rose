@@ -1,3 +1,5 @@
+with Rose.Packages.Names;
+
 package body Rose.Command_Signatures.Help is
 
    --------------
@@ -59,6 +61,18 @@ package body Rose.Command_Signatures.Help is
             when Package_Library_Cap =>
                return "//library/" & Own_Package;
             when Library_Role_Cap =>
+
+               --  A role with a major names that major's directory (ADR
+               --  0077, section 9; #2078). Petal falls back to the base
+               --  system's directory for the package, without the major,
+               --  when the major isn't installed.
+
+               if Role.Major.Last >= Role.Major.First then
+                  return "//library/"
+                    & Rose.Packages.Names.Directory_Name
+                        (Value (Item, Role.Library),
+                         Value (Item, Role.Major));
+               end if;
                return "//library/"
                  & Directory_Name (Value (Item, Role.Library));
             when Current_Directory_Cap =>

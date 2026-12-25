@@ -1,0 +1,4 @@
+--  The random driver's Entropy.Sink, which anyone may hold, to mix data
+--  into its pool without credit (ADR 0016, section 8; #1875).
+
+role Entropy.Sink_Service : Entropy.Sink;

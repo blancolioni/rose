@@ -15,7 +15,10 @@ with Rose.Interfaces.Caps.Constructor.Server;
 with Rose.Interfaces.Entropy.Random.Server;
 with Rose.Interfaces.Entropy.Sink.Server;
 with Rose.Interfaces.Entropy.Source.Server;
+with Rose.Interfaces.Entropy.Timings.Client;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Streams.Writer.Client;
 with Rose.Interfaces.Time.Timer.Client;
 
 with Random.Engines;
@@ -155,6 +158,24 @@ package body Random.Server is
    Armed            : Boolean := False;
    --  A reseed timer is set. A restore loses it.
 
+   Disk_Feed : constant Feed_Number := Max_Sources;
+   --  ata's timings, which the driver takes (ADR 0016, section 4, as
+   --  amended by #1875). The sources that Create makes are the others.
+
+   Disk     : Rose.Interfaces.Entropy.Timings.Client.Timings_Client;
+   Has_Disk : Boolean := False;
+   --  ata's Entropy.Timings, opened. A restored cap to it reaches each
+   --  boot's ata (ADR 0080).
+
+   Console     : Rose.Interfaces.Streams.Writer.Client.Writer_Client;
+   Has_Console : Boolean := False;
+   --  The boot console's Writer.
+
+   Start_Ticks : Unsigned_64 := 0;
+   Reported    : Boolean := True;
+   --  The tick count when the driver started, or was restored, and
+   --  whether it has said how long the first seed took since then.
+
    Distrust : Boolean := False;
    --  The kernel's command line has distrust-cpu-random: the processor's
    --  generator is mixed in, and not credited.
@@ -187,11 +208,27 @@ package body Random.Server is
    --  and credit them unless Distrust.
 
    procedure Arm_Timer;
-   --  Set the reseed timer for the engine's interval.
+   --  Set the timer: for the engine's interval while it is seeded, and
+   --  for a second while it isn't, so that the disk's timings are taken
+   --  each second until the first seed (#1875).
 
    procedure Check_Seeded (Seeded : Boolean);
    --  If Seeded, the engine has just been seeded: signal the waiting
    --  caps, and start the reseed schedule.
+
+   procedure Open_Caps;
+   --  Open ata's Entropy.Timings and the boot console, if init gave
+   --  them.
+
+   procedure Put_Line (Text : String);
+   --  Write Text to the boot console, if there is one.
+
+   procedure Start_Timing;
+   --  The driver has started, or been restored: count the time to the
+   --  first seed from now.
+
+   procedure Take_Disk_Timings;
+   --  Take ata's timings, and credit them as the disk's feed.
 
    function Fresh_Input return Storage_Array;
    --  Input that no checkpoint holds: the timestamp counter, the tick
@@ -201,7 +238,8 @@ package body Random.Server is
    --  X, with no leading space.
 
    procedure On_Timer_Signal;
-   --  The reseed timer has expired.
+   --  The timer has expired: take the disk's timings, and reseed if the
+   --  engine was seeded.
 
    procedure Signal (Cap : Rose.Capabilities.Capability);
    --  Invoke Cap, which doesn't wait, and delete it.
@@ -319,9 +357,13 @@ package body Random.Server is
    ---------------
 
    procedure Arm_Timer is
-      Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                 Timer.Set_Timer
-                   (Rose.Words.Word (Interval (The_Engine)), Timer_Signal);
+      Delay_Time : constant Natural :=
+                     (if Is_Seeded (The_Engine)
+                      then Interval (The_Engine)
+                      else First_Interval);
+      Handle     : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
+                     Timer.Set_Timer
+                       (Rose.Words.Word (Delay_Time), Timer_Signal);
    begin
 
       --  The handle would only cancel the timer, and the driver lets its
@@ -338,6 +380,15 @@ package body Random.Server is
    procedure Check_Seeded (Seeded : Boolean) is
    begin
       if Seeded then
+         if not Reported then
+            Reported := True;
+            Put_Line
+              ("random: seeded after "
+               & Image (Natural (Ticks - Start_Ticks)
+                        * (1000 / Ticks_Per_Second))
+               & " ms");
+         end if;
+
          for I in 1 .. Waiting_Count loop
             Signal (Waiting (I));
             Waiting (I) := Rose.Capabilities.Null_Capability;
@@ -369,7 +420,7 @@ package body Random.Server is
    is
       pragma Unreferenced (Item);
    begin
-      if Feed_Count = Max_Sources then
+      if Feed_Count = Disk_Feed - 1 then
          raise Constraint_Error with "random: no room for another source";
       end if;
 
@@ -409,6 +460,7 @@ package body Random.Server is
       end if;
 
       Rose.Interfaces.Time.Timer.Client.Open (Timer, Timer_Cap);
+      Open_Caps;
       Timer_Signal := Rose.System_Calls.Create_Signal_Cap (Timer_Signal_Bit);
       Rose.Server.Set_Signal_Handler
         (Context, Timer_Signal_Bit, On_Timer_Signal'Access);
@@ -512,15 +564,68 @@ package body Random.Server is
    ---------------------
 
    procedure On_Timer_Signal is
+      Was_Seeded : constant Boolean := Is_Seeded (The_Engine);
    begin
       Armed := False;
-      if Is_Seeded (The_Engine) then
+      Take_Disk_Timings;
+      if Was_Seeded then
          Add (The_Engine, 0, Fresh_Input, Rose.Random.Timestamp);
          Add_Processor_Input;
          Reseed (The_Engine);
+      end if;
+      if not Armed then
          Arm_Timer;
       end if;
    end On_Timer_Signal;
+
+   ---------------
+   -- Open_Caps --
+   ---------------
+
+   procedure Open_Caps is
+   begin
+
+      --  A cap that init refused is an empty slot, which can't be
+      --  opened.
+
+      begin
+         Rose.Interfaces.Entropy.Timings.Client.Open (Disk, Timings_Cap);
+         Has_Disk := True;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Has_Disk := False;
+      end;
+
+      begin
+         Rose.Interfaces.Streams.Writer.Client.Open (Console, Console_Cap);
+         Has_Console := True;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Has_Console := False;
+      end;
+   end Open_Caps;
+
+   --------------
+   -- Put_Line --
+   --------------
+
+   procedure Put_Line (Text : String) is
+      Line : Stream_Element_Array (1 .. Text'Length + 1);
+   begin
+      if not Has_Console then
+         return;
+      end if;
+
+      for I in Text'Range loop
+         Line (Stream_Element_Offset (I - Text'First + 1)) :=
+           Stream_Element (Character'Pos (Text (I)));
+      end loop;
+      Line (Line'Last) := 10;
+      Rose.Interfaces.Streams.Writer.Client.Write (Console, Line);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         null;
+   end Put_Line;
 
    -----------------
    -- Random_Cap --
@@ -625,14 +730,20 @@ package body Random.Server is
       --  Unseeded, with the next generation, and a key from the old one
       --  and input that the checkpoint doesn't hold (ADR 0016, section
       --  5). The clock's own restore has run before it answers, so its
-      --  readings are the restored clock's. A restore loses the timer.
+      --  readings are the restored clock's. A restore loses the timer,
+      --  which is set again, to take the disk's timings until the
+      --  engine is seeded.
 
       Restored (The_Engine, Fresh_Input);
       Armed := False;
+      Start_Timing;
       Distrust :=
         Rose.Kernel_Command_Line.Has_Argument
           (Command_Line_Cap, Distrust_Word);
       Add_Processor_Input;
+      if not Armed then
+         Arm_Timer;
+      end if;
    end Restored;
 
    ------------
@@ -687,10 +798,8 @@ package body Random.Server is
          --  it didn't carry before serving anything.
 
          Mix (The_Engine, Fresh_Input);
-         if Is_Seeded (The_Engine) then
-            Arm_Timer;
-         end if;
       else
+         Start_Timing;
          Distrust :=
            Rose.Kernel_Command_Line.Has_Argument
              (Command_Line_Cap, Distrust_Word);
@@ -698,8 +807,60 @@ package body Random.Server is
          Add_Processor_Input;
       end if;
 
+      if not Armed then
+         Arm_Timer;
+      end if;
+
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ------------------
+   -- Start_Timing --
+   ------------------
+
+   procedure Start_Timing is
+   begin
+      Start_Ticks := Ticks;
+      Reported := False;
+   end Start_Timing;
+
+   -----------------------
+   -- Take_Disk_Timings --
+   -----------------------
+
+   procedure Take_Disk_Timings is
+      Timings : Stream_Element_Array (1 .. 4 * 64);
+      Last    : Stream_Element_Offset;
+      Seeded  : Boolean;
+   begin
+      if not Has_Disk then
+         return;
+      end if;
+
+      Rose.Interfaces.Entropy.Timings.Client.Take (Disk, Timings, Last);
+      if Last >= Timings'First then
+
+         --  One bit for each completion, which ata gives as four
+         --  bytes, and at most 64 a second (ADR 0016, section 4).
+
+         Add_Credited
+           (Item   => The_Engine,
+            Feed   => Disk_Feed,
+            Data   => To_Storage (Timings (Timings'First .. Last)),
+            Bits   => Natural (Last - Timings'First + 1) / 4,
+            Stamp  => Rose.Random.Timestamp,
+            Ticks  => Ticks,
+            Seeded => Seeded);
+         Check_Seeded (Seeded);
+      end if;
+   exception
+
+      --  ata didn't answer: these timings are lost to the pool, and
+      --  the next ones are taken at the next timer.
+
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         null;
+   end Take_Disk_Timings;
 
    -----------
    -- Ticks --

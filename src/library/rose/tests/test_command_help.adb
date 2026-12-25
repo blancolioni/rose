@@ -240,6 +240,24 @@ begin
              & Character'Val (10));
    end;
 
+   --  A library role with a major (#2078) is the package's library
+   --  that the packages server installed, as it names it.
+
+   declare
+      Text : constant String :=
+               Help_Text
+                 (Header
+                  & "role Core.Test_Library/"
+                  & "cap Test_Library Files.Directory 0/"
+                  & "member Core.Test_Library 0/"
+                  & "library Core.Test_Library Rose.Core.Package_Test 1/");
+   begin
+      Check ("a library role with a major",
+             Has_Line (Text,
+                       "  Core.Test_Library  "
+                       & "//library/rose-core-package-test-1"));
+   end;
+
    --  The other two current-directory roles.
 
    declare

@@ -627,7 +627,7 @@ The time zones of the tz database, by name (\adr{0079}, section 4, \issue{2156})
 \end{description}
 
 \begin{itemize}
-\item \textbf{The zones are read from \code{//library/time-zones.zip}} (\issue{2155}), which \code{zones} reads into memory, about 250K, the first time a zone is asked for, and reads with the zip library. A zone's name is its path in the archive, such as \code{Europe/Amsterdam}, matched exactly.
+\item \textbf{The zones are read from \code{//library/time-zones}} (\issue{2155}), a zip archive of the zip kind (\issue{2162}), whose entry still gives the archive's \code{Files.File}, which \code{zones} reads into memory, about 250K, the first time a zone is asked for, and reads with the zip library. A zone's name is its path in the archive, such as \code{Europe/Amsterdam}, matched exactly.
 \item \textbf{A zone's file is read once.} \code{Rose.Time\_Zones} reads its changes of offset and its rule for the years after them, and \code{zones} keeps the zone for as long as it runs. The same name gives the same zone.
 \item \textbf{\code{Offset\_Until} lets a client cache} an offset until the next change, which is a change of offset, not of abbreviation alone. It is the last \code{Time} for a zone with no change to come, such as \code{UTC}.
 \item \textbf{\code{System\_Zone} reads \code{//library/rose-core/settings/time-zone}} each time it is asked, and gives \code{UTC} if the setting is missing or isn't a zone.

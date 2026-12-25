@@ -8,9 +8,11 @@ with Rose.Console_IO;
 
 with Rose.Invocation;
 with Rose.Launch_Calls;
+with Rose.Launch_Manifests;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Devices.Network_Device.Client;
+with Rose.Interfaces.Caps.Constructor.Client;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Files.File.Client;
@@ -69,15 +71,21 @@ package body Restore.Installer is
       Name       : String;
       Flags      : Install_Flag_Array;
       First      : out Rose.Capabilities.Capability;
-      Second     : out Rose.Capabilities.Capability);
+      Second     : out Rose.Capabilities.Capability;
+      Third      : out Rose.Capabilities.Capability);
    --  Launch the command whose Launch interface is Launch_Cap, which the
    --  install list names with Is_Command, against exec's bank, with the
    --  cap set server's Constructor as its Caps.Cap_Set_Service, and with
    --  input's Input_Sources as Devices.Input_Sources_Service if Flags has
-   --  Requires_Input_Sources (#1779). First and Second are its first two
-   --  results, or null for each it doesn't have, as for a command with no
-   --  results, and both are null if its launch call failed, which the
-   --  console reports with Name (#1094).
+   --  Requires_Input_Sources (#1779), and with random's Entropy.Random as
+   --  Entropy.Random_Service and its Entropy.Sink as
+   --  Entropy.Sink_Service once random is installed (#1874, #1875), and
+   --  with a new Entropy.Source of random's as Entropy.Source_Service if
+   --  Flags has Requires_Entropy (#1875). First,
+   --  Second and Third are its first three results, or null for each it
+   --  doesn't have, as for a command with no results, and all are null
+   --  if its launch call failed, which the console reports with Name
+   --  (#1094).
 
    function Get_Ancestor_Interface
      (Interface_Cap : Rose.Capabilities.Capability;
@@ -189,6 +197,20 @@ package body Restore.Installer is
                               Rose.Capabilities.Null_Capability;
    --  The clock's Clock, which each command that the install launches
    --  is given as its role Time.Clock_Service (ADR 0078, #2035).
+   Random_Service_Cap     : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  random's Entropy.Random, which each command that the install
+   --  launches after it is given as its role Entropy.Random_Service
+   --  (ADR 0016, #1874).
+   Entropy_Sink_Cap       : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  random's Entropy.Sink, which each command that the install
+   --  launches after it is given as its role Entropy.Sink_Service
+   --  (#1875).
+   Entropy_Sources_Cap    : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  random's Constructor of Entropy.Source objects, one for each
+   --  command with Requires_Entropy (#1875).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -217,9 +239,12 @@ package body Restore.Installer is
 
    procedure Copy_Library_File
      (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Path    : String);
+      Path    : String;
+      Flags   : Install_Flag_Array);
    --  Give init the file at Path in Library, /rose/install/library, to
-   --  copy to the same path in the library directory (ADR 0050).
+   --  copy to the same path in the library directory (ADR 0050), with
+   --  Flags in the message, as for a program, of which init reads
+   --  Zip_Archive (#2162).
 
    List_Text : System.Storage_Elements.Storage_Array (1 .. Max_List_Size);
    --  The install list (#1100), read whole before anything is installed,
@@ -350,6 +375,11 @@ package body Restore.Installer is
 
    procedure Send_Clock (Admin_Cap : Rose.Capabilities.Capability);
 
+   procedure Send_Random (Random : Rose.Capabilities.Capability);
+   --  Give init random's Entropy.Random (ADR 0016; #1874) and its
+   --  Entropy.Sink (#1875), and keep Random for the commands launched
+   --  after it.
+
    procedure Send_Network (Stack_Cap : Rose.Capabilities.Capability);
    --  Give init the Remote_Hosts, Status and Local_Ports ancestors of
    --  net's Network.Stack (#297), and keep the first two for
@@ -466,10 +496,12 @@ package body Restore.Installer is
 
    procedure Copy_Library_File
      (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Path    : String)
+      Path    : String;
+      Flags   : Install_Flag_Array)
    is
       use Rose.Interfaces.Files.Directory.Client;
       use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      use type Rose.Words.Word;
       Directory : Directory_Client := Library;
       Start     : Positive := Path'First;
       Found     : Boolean;
@@ -534,8 +566,9 @@ package body Restore.Installer is
             Invoke_Buffer (Last) := Character'Pos (Ch);
          end loop;
 
-         --  As for a program, but with only the file's reader, and no
-         --  flags. Init replies with no caps.
+         --  As for a program, but with only the file's reader. Of the
+         --  flags, only Zip_Archive is set, if it is. Init replies with no
+         --  caps.
 
          Rose.System_Calls.Initialize_Send (Params, Init_Cap);
          Rose.System_Calls.Send_Cap
@@ -546,7 +579,12 @@ package body Restore.Installer is
            (Params, Natural (Entry_Size (Directory, Index)));
          Rose.System_Calls.Send_Word
            (Params, Rose.Words.Word'(Install_Action'Pos (Copy)));
-         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Word
+           (Params,
+            Rose.Words.Word'
+              (if Flags (Zip_Archive)
+               then 2 ** Install_Flag'Pos (Zip_Archive)
+               else 0));
          Rose.System_Calls.Send_Buffer
            (Params, Last, Invoke_Buffer'Address, False);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -660,6 +698,12 @@ package body Restore.Installer is
                Matches := Word = "provides_block_devices";
             when Requires_Block_Devices =>
                Matches := Word = "requires_block_devices";
+            when Provides_Random =>
+               Matches := Word = "provides_random";
+            when Zip_Archive =>
+               Matches := Word = "zip_archive";
+            when Requires_Entropy =>
+               Matches := Word = "requires_entropy";
          end case;
 
          if Matches then
@@ -879,11 +923,14 @@ package body Restore.Installer is
                      Flag : String renames
                               Line (Fields (I).First .. Fields (I).Last);
                   begin
-                     if Flag /= "test_only" and then Flag /= "display_only"
+                     if Flag /= "test_only"
+                       and then Flag /= "display_only"
+                       and then Flag /= "zip_archive"
                      then
                         Refuse (Line_Number,
                                 "a library file's only flags are "
-                                & "test_only and display_only");
+                                & "test_only, display_only and "
+                                & "zip_archive");
                         return;
                      end if;
                   end;
@@ -905,6 +952,11 @@ package body Restore.Installer is
                   Flags (Flag) := True;
                end;
             end loop;
+
+            if Flags (Zip_Archive) and then Action /= Copy then
+               Refuse (Line_Number, "only a library file is a zip_archive");
+               return;
+            end if;
 
             Process_Executable (Name, Category, Action, Flags);
          end;
@@ -1239,15 +1291,15 @@ package body Restore.Installer is
       Cap_Path_Last  : Natural := 0;
       Exec_Index     : Natural;
       Caps_Index     : Natural;
-      Flag_Word      : Natural := 0;
-      Flag_Bit       : Positive := 1;
+      use type Rose.Words.Word;
+      Flag_Word      : Rose.Words.Word := 0;
    begin
       --  A library file for the tests is copied only by a test install,
       --  as a program for the tests is installed (#1217).
 
       if Action = Copy then
          if not Skip_Test_Program (Name, Flags) then
-            Copy_Library_File (Directory, Name);
+            Copy_Library_File (Directory, Name, Flags);
          end if;
          return;
       end if;
@@ -1256,11 +1308,13 @@ package body Restore.Installer is
          return;
       end if;
 
-      for Flag of Flags loop
-         if Flag then
-            Flag_Word := Flag_Word + Flag_Bit;
+      --  The bit of each flag is 2 ** its position, in a word of 32 bits,
+      --  which holds 32 flags; a Natural held only 31 (#2162, #1875).
+
+      for Flag in Install_Flag loop
+         if Flags (Flag) then
+            Flag_Word := Flag_Word + 2 ** Install_Flag'Pos (Flag);
          end if;
-         Flag_Bit := Flag_Bit * 2;
       end loop;
 
       Append (Exec_Path, Exec_Path_Last, Root_Path);
@@ -1335,7 +1389,7 @@ package body Restore.Installer is
          Rose.System_Calls.Send_Word
            (Params, Rose.Words.Word'(Install_Action'Pos (Action)));
          Rose.System_Calls.Send_Word
-           (Params, Rose.Words.Word (Flag_Word));
+           (Params, Flag_Word);
 
          Rose.System_Calls.Send_Buffer
            (Params, Last, Invoke_Buffer'Address, False);
@@ -1404,6 +1458,8 @@ package body Restore.Installer is
                                      Rose.Capabilities.Null_Capability;
                   Second_Result  : Rose.Capabilities.Capability :=
                                      Rose.Capabilities.Null_Capability;
+                  Third_Result   : Rose.Capabilities.Capability :=
+                                     Rose.Capabilities.Null_Capability;
                   --  A command's second result: input's Input_Sources
 
                   function Public return Rose.Capabilities.Capability
@@ -1430,7 +1486,8 @@ package body Restore.Installer is
                               Name       => Name,
                               Flags      => Flags,
                               First      => Command_Result,
-                              Second     => Second_Result);
+                              Second     => Second_Result,
+                              Third      => Third_Result);
                         else
                            Rose.System_Calls.Initialize_Send
                              (Reply, Params.Caps (0));
@@ -1485,6 +1542,17 @@ package body Restore.Installer is
 
                         if Flags (Provides_Clock) then
                            Send_Clock (Public);
+                        end if;
+
+                        --  random's first result is its
+                        --  Entropy.Random; its second and third, its
+                        --  Entropy.Sink and Constructor of sources, are
+                        --  for the feeds (#1875).
+
+                        if Flags (Provides_Random) then
+                           Entropy_Sink_Cap := Second_Result;
+                           Entropy_Sources_Cap := Third_Result;
+                           Send_Random (Public);
                         end if;
 
                         if Flags (Provides_Cap_Sets) then
@@ -1605,7 +1673,8 @@ package body Restore.Installer is
       Name       : String;
       Flags      : Install_Flag_Array;
       First      : out Rose.Capabilities.Capability;
-      Second     : out Rose.Capabilities.Capability)
+      Second     : out Rose.Capabilities.Capability;
+      Third      : out Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
       use type Rose.Words.Word;
@@ -1613,9 +1682,56 @@ package body Restore.Installer is
       Launcher  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Endpoint  : Rose.Capabilities.Capability;
       Params    : aliased Rose.Invocation.Invocation_Record;
+      Roles     : Rose.Capabilities.Capability_Array (1 .. 6) :=
+                    (others => Rose.Capabilities.Null_Capability);
+      Count     : Natural := 0;
+
+      procedure Add_Role
+        (Role : String;
+         Cap  : Rose.Capabilities.Capability);
+      --  Send Cap as the command's role Role, if it isn't null.
+
+      function New_Source return Rose.Capabilities.Capability;
+      --  A new Entropy.Source from random, or null if there is no
+      --  random, or it makes no more.
+
+      --------------
+      -- Add_Role --
+      --------------
+
+      procedure Add_Role
+        (Role : String;
+         Cap  : Rose.Capabilities.Capability)
+      is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Count := Count + 1;
+            Roles (Count) := Cap;
+            Rose.Launch_Calls.Add_Name
+              (Rose.Launch_Manifests.Cap_Entry, Role);
+         end if;
+      end Add_Role;
+
+      ----------------
+      -- New_Source --
+      ----------------
+
+      function New_Source return Rose.Capabilities.Capability is
+         Sources : Rose.Interfaces.Caps.Constructor.Client
+           .Constructor_Client;
+      begin
+         if Entropy_Sources_Cap = Rose.Capabilities.Null_Capability then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         Rose.Interfaces.Caps.Constructor.Client.Open
+           (Sources, Entropy_Sources_Cap);
+         return Rose.Interfaces.Caps.Constructor.Client.Create (Sources);
+      end New_Source;
+
    begin
       First := Rose.Capabilities.Null_Capability;
       Second := Rose.Capabilities.Null_Capability;
+      Third := Rose.Capabilities.Null_Capability;
 
       Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
       Endpoint :=
@@ -1634,18 +1750,23 @@ package body Restore.Installer is
       --  install caps has no room for, after its console and usb's
       --  registry (#1779).
 
+      --  A command takes the roles it declares, and the rest are
+      --  dropped. There can be more than four, so each is named and
+      --  they are sent together (#234).
+
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Cap_Set_Service", Cap_Set_Service_Cap);
-      if Clock_Service_Cap /= Rose.Capabilities.Null_Capability then
-         Rose.Launch_Calls.Send_Cap
-           (Params, "Time.Clock_Service", Clock_Service_Cap);
+      Add_Role ("Caps.Cap_Set_Service", Cap_Set_Service_Cap);
+      Add_Role ("Time.Clock_Service", Clock_Service_Cap);
+      Add_Role ("Entropy.Random_Service", Random_Service_Cap);
+      Add_Role ("Entropy.Sink_Service", Entropy_Sink_Cap);
+      if Flags (Requires_Entropy) then
+         Add_Role ("Entropy.Source_Service", New_Source);
       end if;
       if Flags (Requires_Input_Sources) then
-         Rose.Launch_Calls.Send_Cap
-           (Params, "Devices.Input_Sources_Service", Input_Sources_Cap);
+         Add_Role ("Devices.Input_Sources_Service", Input_Sources_Cap);
       end if;
+      Rose.System_Calls.Send_Caps (Params, Roles (1 .. Count));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 4);
@@ -1663,6 +1784,7 @@ package body Restore.Installer is
 
       First := Rose.Invocation.Sent_Cap (Params, 0);
       Second := Rose.Invocation.Sent_Cap (Params, 1);
+      Third := Rose.Invocation.Sent_Cap (Params, 2);
    end Launch_Command_Program;
 
    --------------------
@@ -2043,6 +2165,29 @@ package body Restore.Installer is
          Rose.System_Calls.Delete_Cap (Ports_Cap);
       end if;
    end Send_Network;
+
+   -----------------
+   -- Send_Random --
+   -----------------
+
+   procedure Send_Random (Random : Rose.Capabilities.Capability) is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Random = Rose.Capabilities.Null_Capability then
+         Rose.Console_IO.Put_Line ("restore: no random interface");
+         return;
+      end if;
+
+      Random_Service_Cap := Random;
+
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap (Params, Random);
+      Rose.System_Calls.Send_Cap (Params, Entropy_Sink_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(101));
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Send_Random;
 
    -------------------
    -- Send_Resolver --

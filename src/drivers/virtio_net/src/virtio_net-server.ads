@@ -23,6 +23,7 @@ package Virtio_Net.Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Source_Service  : Rose.Capabilities.Capability;
       Device          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  A fresh driver finds the card, starts it, and publishes

@@ -16,3 +16,9 @@ list //library/stories
 echo changed > //library/stories/zork1.z3
 echo added > //library/added
 list //library
+echo == packages
+package-echo hello
+rose.core.package_test.package-echo hello
+package-probe
+list //home/package-state
+list //home/package-state/rose-core-package-test-1

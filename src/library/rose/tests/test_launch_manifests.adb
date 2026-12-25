@@ -408,6 +408,34 @@ begin
              Signature.Role_Caps (3).Kind = Other_Role_Cap);
       Check ("library: other role has no package",
              Value (Signature, Signature.Role_Caps (3).Library) = "");
+      Check ("library: no major",
+             Value (Signature, Signature.Role_Caps (1).Major) = "");
+   end;
+
+   --  A library role with a major (idle's Major aspect; #2078): the
+   --  library line's last field is the major, apart from the package.
+
+   declare
+      use Rose.Command_Signatures;
+      LF : constant Character := Character'Val (10);
+   begin
+      Parse
+        ("cap Test_Library Files.Directory 0" & LF
+         & "member Core.Test_Library 0" & LF
+         & "library Core.Test_Library Rose.Core.Package_Test 1" & LF
+         & "cap Installed_Service Packages.Installed 1" & LF
+         & "member Packages.Installed_Service 1" & LF,
+         Signature);
+      Check ("major: role count", Signature.Role_Cap_Count = 2);
+      Check ("major: kind",
+             Signature.Role_Caps (1).Kind = Library_Role_Cap);
+      Check ("major: package",
+             Value (Signature, Signature.Role_Caps (1).Library)
+             = "Rose.Core.Package_Test");
+      Check ("major: major",
+             Value (Signature, Signature.Role_Caps (1).Major) = "1");
+      Check ("major: installed service",
+             Signature.Role_Caps (2).Kind = Installed_Service_Cap);
    end;
 
    --  The Named_Directories role has a kind of its own, for which petal

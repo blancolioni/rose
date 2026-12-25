@@ -36,6 +36,11 @@ package body Init.Run is
    --  The action of an install message for a file of the library, the
    --  position of Restore.Installer.Copy (ADR 0050).
 
+   Zip_Archive_Flag : constant := 2 ** 30;
+   --  Set in the flags of an install message for a library file that is
+   --  a zip archive, which init creates with the zip kind
+   --  (Restore.Installer.Zip_Archive, #2162).
+
    Requires_Framebuffer_Flag : constant := 128;
    Requires_No_Framebuffer_Flag : constant := 512;
    --  Set for a program that is installed only if the boot loader gave a
@@ -83,6 +88,14 @@ package body Init.Run is
    --  zones's Time.Zones_Admin (ADR 0079, section 8; #2161), which init
    --  gives to the rights broker, keeps until the install has asked for
    --  the system's zone, and then deletes.
+   Random_Cap       : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Random, which init gives the
+   --  supervisor (ADR 0016; #1874), or null.
+   Sink_Cap         : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Sink, which init gives the
+   --  supervisor (#1875), or null.
    Exec_Interface_Cap : Rose.Capabilities.Capability :=
                           Rose.Capabilities.Null_Capability;
    --  exec's Processes.Exec, which init gives the packages server.
@@ -257,7 +270,9 @@ package body Init.Run is
       Commands        : Rose.Capabilities.Capability)
      with No_Inline;
    --  Test the packages server, with Packages_Cap, and installs from the
-   --  library's rose-core-tests, and launch hold_packages, which checks
+   --  library's rose-core-tests, counting its caps through an observer of
+   --  the root bank, from Observing_Cap, and launch hold_packages, which
+   --  checks
    --  the installed package after a restore and removes it (#2193). Out
    --  of Run_Init, whose stack is bounded.
 
@@ -404,7 +419,12 @@ package body Init.Run is
         Null_Capability;
       --  The system directory, as a Fixed_Directory (ADR 0035, 0036).
       Auth_Control   : Rose.Capabilities.Capability;
-      Kinds_Cap      : Rose.Capabilities.Capability;
+      Kinds_Cap      : Rose.Capabilities.Capability := Null_Capability;
+      Kinds_Tried    : Boolean := False;
+      --  The kind table, and whether init has tried to start kinds, which
+      --  it does before the install copies the first library file, so
+      --  that the library's directories can hold a file of a kind
+      --  (#2162), or else after the install.
       --  Auth's Replaceable interface, which init replaces it through
       --  once the first user is made (#831), and then deletes.
       Supervisor_Control : Rose.Capabilities.Capability :=
@@ -1161,14 +1181,28 @@ package body Init.Run is
             elsif Params.Data (1) = Copy_Action then
 
                --  A file for the library (ADR 0050). Restore gets no caps
-               --  back.
+               --  back. The kinds, which the install list saves before
+               --  any library file, are started first, so that every
+               --  library directory has the kind table (#2162).
+
+               if not Kinds_Tried then
+                  Kinds_Tried := True;
+                  Init.Users.Start_Kinds
+                    (Find_Cap        => Find_Cap,
+                     Create_Endpoint => Create_Endpoint_Cap,
+                     Cap_Sets        => Cap_Sets_Cap,
+                     Table           => Kinds_Cap);
+                  Init.Library.Set_Kinds (Kinds_Cap);
+               end if;
 
                if not Init.Library.Copy_File
                  (Find_Cap        => Find_Cap,
                   Create_Endpoint => Create_Endpoint_Cap,
                   Cap_Sets        => Cap_Sets_Cap,
                   Console         => Console_Stream_Cap,
-                  Message         => Params)
+                  Message         => Params,
+                  Zip_Archive     =>
+                    (Params.Data (2) / Zip_Archive_Flag) mod 2 = 1)
                then
                   Rose.System_Calls.Send_Error
                     (Reply, Rose.Invocation.Request_Error);
@@ -1207,6 +1241,14 @@ package body Init.Run is
                --  0053, section 4).
 
                Init.Library.Set_Clock (Clock_Cap);
+            elsif Params.Data (1) = 101 then
+
+               --  random is running, and cap 0 is its Entropy.Random
+               --  (ADR 0016; #1874), and cap 1 its Entropy.Sink
+               --  (#1875).
+
+               Random_Cap := Params.Caps (0);
+               Sink_Cap := Params.Caps (1);
             elsif Params.Data (1) = 95 then
 
                --  The userland cap set server is running, and cap 0 is
@@ -1524,13 +1566,18 @@ package body Init.Run is
       --  The table of the kinds of file, which the packages server's
       --  archives, the system directory and every home directory are
       --  given, so that they can create record files (ADR 0047, #1157)
-      --  and archives (#2193).
+      --  and archives (#2193). An install that copied a library file
+      --  started it already, before the first (#2162).
 
-      Init.Users.Start_Kinds
-        (Find_Cap        => Find_Cap,
-         Create_Endpoint => Create_Endpoint_Cap,
-         Cap_Sets        => Cap_Sets_Cap,
-         Table           => Kinds_Cap);
+      if not Kinds_Tried then
+         Kinds_Tried := True;
+         Init.Users.Start_Kinds
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Cap_Sets        => Cap_Sets_Cap,
+            Table           => Kinds_Cap);
+         Init.Library.Set_Kinds (Kinds_Cap);
+      end if;
       if Kinds_Cap = Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start kinds" & NL);
@@ -1660,13 +1707,15 @@ package body Init.Run is
             "init: unable to create the system directory" & NL);
       end if;
 
-      --  The registry's Commands go to the console on a surface, which
-      --  finds the display server there by name at each Ctrl+Alt+D
-      --  (#2080). A text-only install has none.
+      --  The commands go to the console on a surface, which finds the
+      --  display server there by name at each Ctrl+Alt+D (#2080): the
+      --  packages server's Commands.Lookup, which finds installed
+      --  packages' commands as well as the registry's (#2078), or the
+      --  registry if packages didn't start. A text-only install has none.
 
       Init.Library.Give_Commands
         (Surface_Console => Session_Console_Cap,
-         Commands        => Commands_Cap,
+         Commands        => Init.Users.Find_Commands (Commands_Cap),
          Console         => Console_Stream_Cap);
 
       --  The display's default settings, which the library now has, go to
@@ -1845,6 +1894,8 @@ package body Init.Run is
          Statistics      => Statistics_Cap,
          Observing       => Observing_Cap,
          Zones           => Zones_Cap,
+         Random          => Random_Cap,
+         Sink            => Sink_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,
@@ -1906,7 +1957,9 @@ package body Init.Run is
         (Standard_Output => Console,
          Packages        => Packages_Cap,
          Commands        => Commands,
-         Tests           => Tests)
+         Tests           => Tests,
+         Observer        =>
+           Init.Users.Root_Observer (Init.Boot.Storage_Cap, Observing_Cap))
       then
          Init.Calls.Send_String (Console, "init: packages test failed" & NL);
       end if;
