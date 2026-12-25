@@ -9,6 +9,7 @@
 - **Amended by:** #1904, where an update replaces `trellis` too (section 5)
 - **Amended by:** #1929, where a series is released first as release candidates, and freezes at the first (sections 2 and 9)
 - **Amended by:** 2026-12-24, where 0.6.0 takes no update from 0.5, the 0.5 series is experimental, and bridge releases start with 0.6 (section 7)
+- **Amended by:** [ADR 0075](0075-binding-operations-by-endpoint-id.md), where an operation whose behaviour changes under the same name and parameters is a new operation, and the old one is retired (section 2)
 
 ## Context
 
@@ -51,6 +52,8 @@ A boot set can restore a checkpoint if two things match.
 - **Interfaces.** Each log entry records an **interface level**: the release series, such as 0.4, and the number of lines in `interfaces/endpoint-ids.txt` when the boot set was built. A boot set restores an entry of the same series whose level is no higher than its own.
 
 For the level to mean anything, `endpoint-ids.txt` is **append-only within a series**. Once a series freezes, at its first release candidate, X.Y.0-rc1 (section 9), or at 0.4.1 for 0.4 (section 8), `make check-endpoint-ids` also compares the file with the one at the frozen release's tag, and fails if any line of it has changed or gone. A later 0.4.x can add interfaces and operations, and can't change or remove one. Changing one waits for 0.5.0, which starts a new series (section 7).
+
+**An operation's behaviour goes with its endpoint id.** Amended by [ADR 0075](0075-binding-operations-by-endpoint-id.md). A client reaches an operation by its endpoint id, a hash of its name and parameters (#736), and since ADR 0075 it binds by that id alone, so a call must do in each later release what it did in the release the client was built with. A new parameter, or a changed one, already gives a new id. A change of behaviour under the same name and parameters doesn't, so it is made as a new operation, with a new name, and the old one is retired, as below. This was already the practice.
 
 **An interface or operation that is no longer wanted is retired, not removed.** A restored process may still call it, so it can't go away within the series:
 
