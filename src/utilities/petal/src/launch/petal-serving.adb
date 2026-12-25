@@ -31,13 +31,19 @@ package body Petal.Serving is
 
    After_Wake : Wake_Hook := null;
 
-   Adapter_Hook : Wake_Hook := null;
+   Max_Stream_Hooks : constant := 2;
+   Stream_Hooks     : array (1 .. Max_Stream_Hooks) of Wake_Hook :=
+     (others => null);
+   --  Petal.Adapters' hook and Petal.Pipes'.
+
+   procedure Call_Stream_Hooks;
+   --  In the server task: call each stream hook.
 
    Release_Pending : Boolean := False
      with Atomic;
-   Adapters_Pending : Boolean := False
+   Streams_Pending : Boolean := False
      with Atomic;
-   --  Why the server task is woken: Release ran, or Wake_Adapters did.
+   --  Why the server task is woken: Release ran, or Wake_Streams did.
    --  One signal can come for both.
 
    Max_Woken   : constant := 8;
@@ -66,6 +72,34 @@ package body Petal.Serving is
 
    procedure On_Wake;
    --  The server task's handler for Wake_Bit.
+
+   ---------------------
+   -- Add_Stream_Hook --
+   ---------------------
+
+   procedure Add_Stream_Hook (Hook : Wake_Hook) is
+   begin
+      for Item of Stream_Hooks loop
+         if Item = null then
+            Item := Hook;
+            return;
+         end if;
+      end loop;
+      raise Program_Error with "petal: too many stream hooks";
+   end Add_Stream_Hook;
+
+   -----------------------
+   -- Call_Stream_Hooks --
+   -----------------------
+
+   procedure Call_Stream_Hooks is
+   begin
+      for Hook of Stream_Hooks loop
+         if Hook /= null then
+            Hook.all;
+         end if;
+      end loop;
+   end Call_Stream_Hooks;
 
    -----------
    -- Defer --
@@ -144,11 +178,9 @@ package body Petal.Serving is
          Release_Pending := False;
          Run_Deferred;
       end if;
-      if Adapters_Pending then
-         Adapters_Pending := False;
-         if Adapter_Hook /= null then
-            Adapter_Hook.all;
-         end if;
+      if Streams_Pending then
+         Streams_Pending := False;
+         Call_Stream_Hooks;
       end if;
    end On_Wake;
 
@@ -181,15 +213,6 @@ package body Petal.Serving is
          After_Wake.all;
       end if;
    end Run_Deferred;
-
-   ----------------------
-   -- Set_Adapter_Hook --
-   ----------------------
-
-   procedure Set_Adapter_Hook (Hook : Wake_Hook) is
-   begin
-      Adapter_Hook := Hook;
-   end Set_Adapter_Hook;
 
    --------------------
    -- Set_After_Wake --
@@ -274,24 +297,6 @@ package body Petal.Serving is
       Rose.System_Calls.Invoke_Capability (Params);
    end Wake;
 
-   -------------------
-   -- Wake_Adapters --
-   -------------------
-
-   procedure Wake_Adapters is
-   begin
-      if Server_Thread /= Rose.Threads.Null_Thread
-        and then Rose.Threads.Current = Server_Thread
-      then
-         if Adapter_Hook /= null then
-            Adapter_Hook.all;
-         end if;
-      else
-         Adapters_Pending := True;
-         Wake;
-      end if;
-   end Wake_Adapters;
-
    -------------
    -- Wake_On --
    -------------
@@ -309,6 +314,22 @@ package body Petal.Serving is
          Woken (Woken_Count) := Endpoint;
       end if;
    end Wake_On;
+
+   ------------------
+   -- Wake_Streams --
+   ------------------
+
+   procedure Wake_Streams is
+   begin
+      if Server_Thread /= Rose.Threads.Null_Thread
+        and then Rose.Threads.Current = Server_Thread
+      then
+         Call_Stream_Hooks;
+      else
+         Streams_Pending := True;
+         Wake;
+      end if;
+   end Wake_Streams;
 
    -------------
    -- Working --

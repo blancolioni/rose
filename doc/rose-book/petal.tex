@@ -553,17 +553,17 @@ petal> list //library | cat
 \subsection{How a Pipeline Runs}
 \label{_how_a_pipeline_runs}
 
-A pipe is a process, \code{pipe}, with a bounded buffer: a write to a full pipe waits until there is room, and a read from an empty one waits until something is written.
+Petal serves each pipe itself, with a bounded buffer (\issue{2054}): a write to a full pipe waits until there is room, and a read from an empty one waits until something is written.
 
 Petal calls a command and waits for its reply, so it can't call every command of a pipeline itself and wait for them all.
 For each command but the last, one of petal's tasks, a runner, makes the command's call and waits in it, in petal's place, while petal goes on (\adr{0055}, section 2, as amended by \issue{1969}).
 Petal calls the last command itself, as it calls any command.
 
 \begin{itemize}
-\item \textbf{Starting:} petal starts the pipes, the adapters and the commands before the last, each under a runner, from left to right, in a bank of the pipeline's own, and then calls the last command.
+\item \textbf{Starting:} petal starts the pipes, the adapters and the commands before the last, each under a runner, from left to right, the commands in a bank of the pipeline's own, and then calls the last command.
 \item \textbf{Ending:} when the last command ends, petal closes the pipe before it, and waits for the runner of the command before it, then the one before that, from right to left.
 When a command ends, its runner releases its end of the pipe, and the command after it reads the end of the stream.
-\item \textbf{Cleaning up:} when the pipeline has ended, petal destroys its bank, which ends the pipes and the adapters, and anything else that was left in it.
+\item \textbf{Cleaning up:} when the pipeline has ended, petal ends its pipes and adapters, and destroys its bank, which ends anything that was left in it.
 \end{itemize}
 
 \subsection{Results}
@@ -585,8 +585,10 @@ Only the last command can redirect its output, and the file changes only if ever
 \label{_limits}
 
 \begin{itemize}
-\item A pipeline costs processes: each command, and a pipe for each \code{|}.
-A pipeline of \emph{n} commands uses 2\emph{n} $-$ 1 processes, and every process counts towards the system's limit.
+\item A pipeline costs a process for each command, and every process counts towards the system's limit.
+Its pipes are petal's own.
+\item Petal has 16 pipes, for the pipelines and the background jobs that are running at once.
+A line that needs more fails with \code{petal has too many pipes open}.
 \item Petal has 4 text adapters, for the \code{|}s from records to text and a table at the console.
 A line that needs more fails with \code{petal has too many text adapters running}.
 \item Petal has 16 runners, for the commands of pipelines and the jobs that are running at once.

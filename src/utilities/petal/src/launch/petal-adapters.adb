@@ -15,6 +15,8 @@ with Petal.Serving;
 
 package body Petal.Adapters is
 
+   use type Petal.Pipes.Pipe_Id;
+
    use Ada.Streams;
    use System.Storage_Elements;
    use type Ada.Containers.Count_Type;
@@ -132,6 +134,7 @@ package body Petal.Adapters is
          Release     : Rose.Capabilities.Capability :=
                          Rose.Capabilities.Null_Capability;
          Owns_Caps   : Boolean := False;
+         Pipe        : Petal.Pipes.Pipe_Id := Petal.Pipes.No_Pipe;
          Out_Failed  : Boolean := False;
          Error_Shown : Boolean := False;
          Closed      : Boolean := False;
@@ -223,6 +226,25 @@ package body Petal.Adapters is
          return;
       end if;
 
+      if A.Pipe /= Petal.Pipes.No_Pipe then
+         while Next <= Text'Last and then not A.Out_Failed loop
+            declare
+               Last  : constant Natural :=
+                 Natural'Min (Next + Text_Chunk - 1, Text'Last);
+               Bytes : Stream_Element_Array
+                 (1 .. Stream_Element_Offset (Last - Next + 1));
+            begin
+               for I in Bytes'Range loop
+                  Bytes (I) :=
+                    Character'Pos (Text (Next + Natural (I) - 1));
+               end loop;
+               Petal.Pipes.Write (A.Pipe, Bytes, A.Out_Failed);
+            end;
+            Next := Next + Text_Chunk;
+         end loop;
+         return;
+      end if;
+
       Writer.Open_Cap_Set (A.Output);
       while Next <= Text'Last loop
          declare
@@ -266,7 +288,7 @@ package body Petal.Adapters is
       loop
          Slots.Take (Adapter) (Bytes, Ended, Wake);
          if Wake then
-            Petal.Serving.Wake_Adapters;
+            Petal.Serving.Wake_Streams;
          end if;
          if Bytes.Length > 0 then
             declare
@@ -291,7 +313,14 @@ package body Petal.Adapters is
       --  section 4).
 
       A.Closed := A.Out_Failed;
-      if A.Release /= Rose.Capabilities.Null_Capability then
+      if A.Pipe /= Petal.Pipes.No_Pipe then
+         declare
+            Closed : Boolean;
+         begin
+            Petal.Pipes.End_Input (A.Pipe, Closed);
+            A.Closed := A.Closed or else Closed;
+         end;
+      elsif A.Release /= Rose.Capabilities.Null_Capability then
          declare
             Params : aliased Rose.Invocation.Invocation_Record;
          begin
@@ -464,7 +493,8 @@ package body Petal.Adapters is
       Now       : Interfaces.Integer_64;
       Output    : Rose.Capabilities.Capability;
       Release   : Rose.Capabilities.Capability;
-      Owns_Caps : Boolean)
+      Owns_Caps : Boolean;
+      Pipe      : Petal.Pipes.Pipe_Id := Petal.Pipes.No_Pipe)
       return Adapter_Id
    is
       Adapter : Adapter_Id;
@@ -481,6 +511,7 @@ package body Petal.Adapters is
          A.Output := Output;
          A.Release := Release;
          A.Owns_Caps := Owns_Caps;
+         A.Pipe := Pipe;
          A.Out_Failed := False;
          A.Error_Shown := False;
          A.Closed := False;
@@ -488,8 +519,22 @@ package body Petal.Adapters is
          Objects (Adapter).Index := Adapter;
          Writer_Server.Attach
            (Petal.Serving.Context, Objects (Adapter)'Access);
-         A.Client.Open
-           (Writer_Server.Cap_Of (Petal.Serving.Context, Objects (Adapter)));
+
+         --  Petal keeps the caps of Write and Release that opening the
+         --  interface cap gives, and not the interface cap, which is the
+         --  server's: Detach deletes it.
+
+         declare
+            Opened : Rose.Interfaces.Streams.Releasable_Writer.Client
+              .Releasable_Writer_Client;
+         begin
+            Opened.Open
+              (Writer_Server.Cap_Of
+                 (Petal.Serving.Context, Objects (Adapter)));
+            A.Client.Open_Cap_Set
+              (Write   => Opened.Get_Write_Cap,
+               Release => Opened.Get_Release_Cap);
+         end;
       end;
 
       Slots.Assign (Adapter);
@@ -539,5 +584,5 @@ package body Petal.Adapters is
    end Write_Cap;
 
 begin
-   Petal.Serving.Set_Adapter_Hook (Unblock_Writes'Access);
+   Petal.Serving.Add_Stream_Hook (Unblock_Writes'Access);
 end Petal.Adapters;

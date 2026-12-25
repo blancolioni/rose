@@ -1,6 +1,6 @@
-with Ada.Containers.Vectors;
 with Ada.Streams;
 
+with Rose.Pipe_Buffers;
 with Rose.Server;
 
 with Rose.Interfaces.Streams.Releasable_Reader;
@@ -18,32 +18,14 @@ package body Pipe_Server is
    package Writer_Server renames
      Rose.Interfaces.Streams.Releasable_Writer.Server;
 
-   package Byte_Vectors is
-     new Ada.Containers.Vectors (Positive, Stream_Element);
-
    Context : aliased Rose.Server.Server_Context;
 
-   Held : Byte_Vectors.Vector;
-   Head : Positive := 1;
-   --  The bytes written and not yet read are Held (Head .. Held.Last).
-   --  Reading moves Head on, and the bytes before it are dropped once
-   --  they are most of Held.
+   Held : Rose.Pipe_Buffers.Pipe_Buffer;
+   --  The bytes written and not yet read (#2054: petal's pipes use the
+   --  same buffer).
 
-   Writer_Gone : Boolean := False;
-   --  The writer was released: the stream ends once Held is read.
-
-   Reader_Gone : Boolean := False;
-   --  The reader was released: the pipe is closed.
-
-   function Used return Natural
-   is (Natural (Held.Length) - (Head - 1));
-   --  How many bytes are held and not yet read.
-
-   procedure Take
-     (Buffer : out Stream_Element_Array;
-      Last   : out Stream_Element_Offset)
-     with Pre => Used > 0;
-   --  Move as many held bytes as Buffer holds, or as are held, into it.
+   Writer_Attached : Boolean := True;
+   --  The writer is attached: neither end has been released.
 
    type Writer_Object is
      limited new Writer_Server.Releasable_Writer_Interface with null record;
@@ -141,8 +123,8 @@ package body Pipe_Server is
    is
       pragma Unreferenced (Item);
    begin
-      if Used > 0 then
-         Take (Buffer, Last);
+      if Held.Used > 0 then
+         Held.Take (Buffer, Last);
 
          --  A write that didn't fit may fit now.
 
@@ -151,7 +133,7 @@ package body Pipe_Server is
       else
          Buffer := (others => 0);
          Last := Buffer'First - 1;
-         if not Writer_Gone then
+         if not Held.Ended then
             Rose.Server.Block_Current_Request (Context);
          end if;
       end if;
@@ -164,7 +146,8 @@ package body Pipe_Server is
    overriding procedure Release (Item : in out Writer_Object) is
       pragma Unreferenced (Item);
    begin
-      Writer_Gone := True;
+      Held.End_Stream;
+      Writer_Attached := False;
 
       --  A read waiting on an empty pipe now returns nothing.
 
@@ -179,16 +162,14 @@ package body Pipe_Server is
    overriding procedure Release (Item : in out Reader_Object) is
       pragma Unreferenced (Item);
    begin
-      Reader_Gone := True;
-      Held.Clear;
-      Head := 1;
+      Held.Close;
 
       --  Detaching the writer fails the writes that are waiting with
       --  Closed (Rose.Server.Close_Deferred_Calls), and a later write
       --  finds no writer.
 
-      if not Writer_Gone then
-         Writer_Gone := True;
+      if Writer_Attached then
+         Writer_Attached := False;
          Writer_Server.Detach (Context, The_Writer'Access);
       end if;
    end Release;
@@ -202,34 +183,6 @@ package body Pipe_Server is
       Rose.Server.Start_Server (Context);
    end Start_Server;
 
-   ----------
-   -- Take --
-   ----------
-
-   procedure Take
-     (Buffer : out Stream_Element_Array;
-      Last   : out Stream_Element_Offset)
-   is
-      Count : constant Natural := Natural'Min (Buffer'Length, Used);
-   begin
-      Buffer := (others => 0);
-      for I in 1 .. Count loop
-         Buffer (Buffer'First + Stream_Element_Offset (I - 1)) :=
-           Held (Head + I - 1);
-      end loop;
-      Last := Buffer'First + Stream_Element_Offset (Count) - 1;
-      Head := Head + Count;
-
-      if Used = 0 then
-         Held.Clear;
-         Head := 1;
-      elsif Head > Capacity / 2 and then Head > Natural (Held.Length) / 2
-      then
-         Held.Delete_First (Ada.Containers.Count_Type (Head - 1));
-         Head := 1;
-      end if;
-   end Take;
-
    -----------
    -- Write --
    -----------
@@ -240,12 +193,10 @@ package body Pipe_Server is
    is
       pragma Unreferenced (Item);
    begin
-      if Reader_Gone then
+      if Held.Closed then
          raise Program_Error with "the pipe is closed";
-      elsif Used = 0 or else Used + Buffer'Length <= Capacity then
-         for Byte of Buffer loop
-            Held.Append (Byte);
-         end loop;
+      elsif Held.Fits (Buffer'Length) then
+         Held.Put (Buffer);
 
          --  A read waiting on an empty pipe can have it.
 

@@ -837,12 +837,18 @@ fi
 # 3; #198), from an observer of petal's own bank, which petal can get only
 # if the Observing role reached it. Through cat they come out in canonical
 # form, one JSON object each, and petal and ps itself must be among them.
+# The pipe between ps and cat is petal's own (#2054), so a pipeline of n
+# commands is n processes, and no pipe is listed.
 echo "Listing the session's processes"
 check_section ps 30
 in_section '"name": *"ps"' \
     || { show_section; fail "ps did not list itself"; }
 in_section '"name": *"petal"' \
     || { show_section; fail "ps did not list petal"; }
+if in_section '"name": *"pipe"'; then
+    show_section
+    fail "ps listed a pipe process, which petal's own pipes replace"
+fi
 if in_section '"name": *"idle"'; then
     show_section
     fail "ps listed idle, which isn't in the session"
