@@ -1,3 +1,7 @@
+--  Retired in 0.6 (#2126): nothing called Get_Device, init gave no
+--  cap to it, and it names no drive. ata serves each drive's
+--  Storage.Block_Array, whose cap init gives as hd0 and hd1.
+
 interface Devices.ATA is
 
    function Get_Device return interface Storage.Block_Array;

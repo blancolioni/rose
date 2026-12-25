@@ -234,10 +234,11 @@ stages:
            devices: [[0x8086, 0x7111], [0x8086, 0x7010]]}
         - {device_pages: [0x20, 17]}
       exports:
-        hd0: {endpoint: Get_Interface_Endpoint, identifier: 0}
+        hd0: {endpoint: Storage.Block_Array.Block_Array_Interface,
+              identifier: 0}
         # The install media is hd1, which only the install init uses.
-        hd1: {endpoint: Get_Interface_Endpoint, identifier: 1,
-              when: install}
+        hd1: {endpoint: Storage.Block_Array.Block_Array_Interface,
+              identifier: 1, when: install}
 
     - launch: store
       oid: 7
