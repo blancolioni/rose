@@ -52,11 +52,9 @@ package Rose.Crypto.RSA is
       Digest    : System.Storage_Elements.Storage_Array;
       Signature : System.Storage_Elements.Storage_Array)
       return Boolean
-     with Pre => Hash = SHA_256
-                 and then Digest'Length = Digest_Length (Hash);
+     with Pre => Digest'Length = Digest_Length (Hash);
    --  True if Signature is the RSASSA-PSS signature of a message whose
    --  Hash is Digest, with MGF1 on the same hash and a salt as long as
-   --  the digest, as TLS 1.3 requires. PSS hashes as it checks, so the
-   --  other hashes wait for SHA-384 and SHA-512 (#1855).
+   --  the digest, as TLS 1.3 requires.
 
 end Rose.Crypto.RSA;

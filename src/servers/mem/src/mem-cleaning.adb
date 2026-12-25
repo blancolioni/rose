@@ -6,7 +6,7 @@ with Rose.Limits;
 with Rose.Words;
 
 with Mem.Log_Index;
-with Mem.Page_Log;
+with Mem.Page_Table;
 with Mem.Segment_Usage;
 with Mem.Shared_Pages;
 with Mem.Virtual_Map;
@@ -70,9 +70,19 @@ package body Mem.Cleaning is
    --  hasn't been dealt with. A round that stops in a segment carries on
    --  from there in the next round.
 
-   Asked : Boolean := False;
-   --  mem's part of the checkpoint being committed asked the log to free
-   --  the segments that are marked as freeing.
+   Asked          : Boolean := False;
+   Asked_Sequence : Word_32 := 0;
+   --  mem has asked the log to free the segments marked freeing in its
+   --  part of the entry that commits as Asked_Sequence. They are free
+   --  once the log's last committed entry is that one or later. The log
+   --  tells mem of a commit with a send that doesn't wait, which is lost
+   --  if mem isn't receiving then, so mem goes by the log's sequence, not
+   --  by the message: asking again for a segment that the log had freed
+   --  and used again would free a segment of live pages (#2122).
+
+   procedure Note_Commits (Space : Mem.Page_Log.Log_Space);
+   --  If the log has committed the entry in which mem last asked for the
+   --  marked segments to be freed, count them as free.
 
    Max_Stamp_Steps : constant := 64;
    --  How many entry headers a round reads back from the last, to stamp
@@ -94,6 +104,8 @@ package body Mem.Cleaning is
    --  Done is True if they all have been.
 
    procedure Stamp_Entries (Space : Mem.Page_Log.Log_Space);
+   --  Stamp the segments of the entries committed since the last ones
+   --  stamped, from their headers.
 
    function Entry_Page (Number : Positive) return Word_32;
    --  The log page of page Number of the pages in the segments of the
@@ -110,8 +122,6 @@ package body Mem.Cleaning is
    function Used (Segment : Natural) return Natural;
    --  The live pages of Segment and the mapped table pages in it, up to
    --  a segment's pages.
-   --  Stamp the segments of the entries committed since the last ones
-   --  stamped, from their headers.
 
    ------------
    -- Better --
@@ -180,19 +190,15 @@ package body Mem.Cleaning is
       Cleaned : Natural := 0;
       Done    : Boolean;
    begin
-      --  The log has committed an entry. If mem's part of it asked for
-      --  segments to be freed, they are free now.
-
-      if Asked then
-         Mem.Segment_Usage.Commit_Freeing;
-         Asked := False;
-      end if;
-
       if not Mem.Page_Log.Is_Available then
          return;
       end if;
 
+      --  The log has committed an entry. If mem's part of it asked for
+      --  segments to be freed, they are free now.
+
       Space := Mem.Page_Log.Space;
+      Note_Commits (Space);
       Stamp_Entries (Space);
       Load_Mapped (Space);
 
@@ -259,6 +265,10 @@ package body Mem.Cleaning is
             Cleaned := Cleaned + 1;
          end if;
       end loop;
+
+      --  After the copies, which take free segments too.
+
+      Follow_Log_Space (Mem.Page_Log.Space);
    end Clean;
 
    -------------------
@@ -389,17 +399,53 @@ package body Mem.Cleaning is
       return 0;
    end Entry_Page;
 
+   ----------------------
+   -- Follow_Log_Space --
+   ----------------------
+
+   procedure Follow_Log_Space (Space : Mem.Page_Log.Log_Space) is
+      Free     : constant Natural := Natural (Space.Free_Segments);
+      Kept     : constant Natural :=
+                   Rose.Limits.Checkpoint_Written_Pages
+                   + Rose.Limits.Handover_Written_Pages
+                   + Rose.Limits.Log_Table_Margin;
+      Overhead : constant Natural :=
+                   Rose.Limits.Clean_Margin_Segments + 1
+                   + Rose.Limits.Log_Commit_Segments;
+      Room     : Natural := 0;
+   begin
+      if Space.Segment_Count = 0 then
+         return;
+      end if;
+
+      if Free >= Rose.Limits.Log_Reserve_Segments then
+         Mem.Page_Table.Set_Dirty_Limit (Rose.Limits.Max_Dirty_Pages);
+         return;
+      end if;
+
+      if Free > Overhead
+        and then (Free - Overhead) * (Rose.Limits.Segment_Pages - 1) > Kept
+      then
+         Room := (Free - Overhead) * (Rose.Limits.Segment_Pages - 1) - Kept;
+      end if;
+
+      Mem.Page_Table.Set_Dirty_Limit (Room);
+   end Follow_Log_Space;
+
    ------------------
    -- Free_Cleaned --
    ------------------
 
    procedure Free_Cleaned is
+      Space : constant Mem.Page_Log.Log_Space := Mem.Page_Log.Space;
    begin
+      Note_Commits (Space);
       for Index in 1 .. Mem.Segment_Usage.Freeing_Count loop
          Mem.Page_Log.Free_Segment
            (Word_32 (Mem.Segment_Usage.Freeing_Segment (Index)));
       end loop;
       Asked := Mem.Segment_Usage.Freeing_Count > 0;
+      Asked_Sequence := Space.Last_Sequence + 1;
    end Free_Cleaned;
 
    -----------------
@@ -670,6 +716,7 @@ package body Mem.Cleaning is
       end loop;
 
       Take_Mapped;
+      Follow_Log_Space (Space);
    end Load_Usage;
 
    ------------
@@ -698,13 +745,28 @@ package body Mem.Cleaning is
       return 0;
    end Mapped;
 
+   ------------------
+   -- Note_Commits --
+   ------------------
+
+   procedure Note_Commits (Space : Mem.Page_Log.Log_Space) is
+   begin
+      if Asked and then Space.Last_Sequence >= Asked_Sequence then
+         Mem.Segment_Usage.Commit_Freeing;
+         Asked := False;
+      end if;
+   end Note_Commits;
+
    ------------------------
    -- Prepare_Checkpoint --
    ------------------------
 
    procedure Prepare_Checkpoint is
    begin
-      Asked := False;
+      if Asked then
+         Note_Commits (Mem.Page_Log.Space);
+      end if;
+
       if Mem.Segment_Usage.Freeing_Count > 0 then
          Mem.Shared_Pages.Unsave_Modified;
       end if;

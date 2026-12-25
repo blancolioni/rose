@@ -7,7 +7,9 @@ with Rose.Words;
 
 with Rose.Interfaces.Processes.Exec;
 with Rose.Interfaces.Commands.Map;
+with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Process_Control;
+with Rose.Interfaces.Streams.Writer;
 
 with Rose.Invocation;
 with Rose.System_Calls;
@@ -116,6 +118,24 @@ package body Init.Run is
    --  Exec's Update_In_Bank, for the test of installing a program into
    --  a bank, and whether a step of that test failed (#2076). Here for
    --  the same reason.
+   Exec_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+                (Rose.Interfaces.Processes.Exec.Install_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Set_Standard_Output_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Update_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Retire_Endpoint,
+                 Rose.Interfaces.Processes.Exec.Update_In_Bank_Endpoint);
+   Map_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+               (Rose.Interfaces.Commands.Map.Find_Endpoint,
+                Rose.Interfaces.Commands.Map.Add_Endpoint,
+                Rose.Interfaces.Commands.Map.Get_Commands_Endpoint);
+   Writer_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+                  (1 => Rose.Interfaces.Streams.Writer.Write_Endpoint);
+   Launch_Ids : constant Init.Calls.Array_Of_Endpoint_Ids :=
+                  (1 => Rose.Interfaces.Processes.Launch.Launch_Endpoint);
+   --  The members that init binds of exec's Exec, the command registry's
+   --  Map, the console's Writer and a command's Launch (#2206). They are
+   --  here, not in Run_Init, whose frame is at the stack limit.
+
    Http_Cap         : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
@@ -149,6 +169,65 @@ package body Init.Run is
    --  took the console's lock, and set Lock_Control (ADR 0018, #507).
    --  System is the system directory, whose library the lock binds
    --  login's library roles from (ADR 0067).
+
+   procedure Bind_Command_Registry
+     (Registry : Rose.Capabilities.Capability;
+      Console  : Rose.Capabilities.Capability;
+      Find     : out Rose.Capabilities.Capability;
+      Add      : out Rose.Capabilities.Capability;
+      Commands : out Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Bind Find, Add and Get_Commands of the command registry's Map
+   --  interface, whose cap is Registry, trying again while it starts,
+   --  and call Get_Commands for its Commands interface (#460). A cap
+   --  that can't be had is null, and Console says so. It is here, not
+   --  in Run_Init, whose frame is at the stack limit (#2206).
+
+   ---------------------------
+   -- Bind_Command_Registry --
+   ---------------------------
+
+   procedure Bind_Command_Registry
+     (Registry : Rose.Capabilities.Capability;
+      Console  : Rose.Capabilities.Capability;
+      Find     : out Rose.Capabilities.Capability;
+      Add      : out Rose.Capabilities.Capability;
+      Commands : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+      Null_Cap : constant Rose.Capabilities.Capability :=
+                   Rose.Capabilities.Null_Capability;
+      Caps     : Init.Calls.Array_Of_Capabilities (1 .. 3);
+      No_Words : Init.Calls.Array_Of_Words (1 .. 0);
+   begin
+      for I in 1 .. 4 loop
+         Init.Calls.Open_Interface (Registry, Map_Ids, Caps);
+         exit when Caps (2) /= Null_Cap;
+         Init.Boot_Steps.Wait (500);
+      end loop;
+
+      Find := Caps (1);
+      Add := Caps (2);
+      Commands := Null_Cap;
+
+      if Add = Null_Cap then
+         Init.Calls.Send_String
+           (Console, "unable to find command interface" & NL);
+      end if;
+      if Find = Null_Cap then
+         Init.Calls.Send_String (Console, "find cap was null" & NL);
+      end if;
+
+      --  The registry's Commands interface, which finds commands but
+      --  cannot change the registry, for petal and the self tests (#460).
+
+      if Caps (3) /= Null_Cap then
+         Commands := Init.Calls.Call (Caps (3), No_Words);
+      end if;
+      if Commands = Null_Cap then
+         Init.Calls.Send_String (Console, "commands cap was null" & NL);
+      end if;
+   end Bind_Command_Registry;
 
    procedure Exec_Bank_Step
      (Binary_Stream   : Rose.Capabilities.Capability;
@@ -483,18 +562,18 @@ package body Init.Run is
         (Process_Cap : Rose.Capabilities.Capability)
          return Rose.Capabilities.Capability
       is
-         Caps          : Init.Calls.Array_Of_Capabilities
-           (1 .. Rose.Interfaces.Processes.Process_Control.Subprogram_Count);
+         Caps          : Init.Calls.Array_Of_Capabilities (1 .. 1);
          Public_Cap    : Rose.Capabilities.Capability;
          Interface_Cap : Rose.Capabilities.Capability := Null_Capability;
       begin
-         --  The caps of the Process_Control interface that elf's launch
-         --  returns (#99).
-         Init.Calls.Open_Interface (Process_Cap, Caps);
+         --  The Published_Interface cap of the Process_Control interface
+         --  that elf's launch returns (#99).
 
          Public_Cap :=
-           Caps (Rose.Interfaces.Processes.Process_Control
-             .Published_Interface_Index + 1);
+           Rose.System_Calls.Bound_Cap
+             (Process_Cap,
+              Rose.Interfaces.Processes.Process_Control
+                .Published_Interface_Endpoint);
 
          if Public_Cap /= Null_Capability then
             for I in 1 .. 4 loop
@@ -1025,8 +1104,7 @@ package body Init.Run is
                                   Standard_Output => Console_Interface_Cap,
                                   Binary_Stream   => Params.Caps (1),
                                   Binary_Length   => Params.Data (0));
-                  Caps     : Init.Calls.Array_Of_Capabilities
-                    (1 .. Rose.Interfaces.Processes.Exec.Subprogram_Count);
+                  Caps     : Init.Calls.Array_Of_Capabilities (1 .. 5);
                   Public_Cap : constant Rose.Capabilities.Capability :=
                                  Get_Public_Interface_From_Process (Exec_Cap);
                begin
@@ -1037,21 +1115,13 @@ package body Init.Run is
                        (Console_Stream_Cap,
                         "unable to find exec interface" & NL);
                   else
-                     Init.Calls.Open_Interface (Public_Cap, Caps);
+                     Init.Calls.Open_Interface (Public_Cap, Exec_Ids, Caps);
                      Exec_Interface_Cap := Public_Cap;
-                     Install_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec.Install_Index + 1);
-                     Set_Output_Cap :=
-                       Caps
-                         (Rose.Interfaces.Processes.Exec
-                           .Set_Standard_Output_Index + 1);
-                     Exec_Update_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec.Update_Index + 1);
-                     Exec_Retire_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec.Retire_Index + 1);
-                     Exec_Update_In_Bank_Cap :=
-                       Caps (Rose.Interfaces.Processes.Exec
-                             .Update_In_Bank_Index + 1);
+                     Install_Cap := Caps (1);
+                     Set_Output_Cap := Caps (2);
+                     Exec_Update_Cap := Caps (3);
+                     Exec_Retire_Cap := Caps (4);
+                     Exec_Update_In_Bank_Cap := Caps (5);
                   end if;
                end;
 
@@ -1068,54 +1138,13 @@ package body Init.Run is
                                      Standard_Output => Console_Interface_Cap,
                                      Binary_Stream   => Params.Caps (1),
                                      Binary_Length   => Params.Data (0));
-                  Caps     : Init.Calls.Array_Of_Capabilities
-                    (1 .. Rose.Interfaces.Commands.Map.Subprogram_Count);
                   Public_Cap : constant Rose.Capabilities.Capability :=
                                   Get_Public_Interface_From_Process
                                     (Command_Cap);
-                  No_Words   : Init.Calls.Array_Of_Words (1 .. 0);
                begin
-                  Add_Cap := Null_Capability;
-                  for I in 1 .. 4 loop
-                     Init.Calls.Open_Interface (Public_Cap, Caps);
-                     Find_Cap := Caps (Rose.Interfaces.Commands.Map
-                       .Find_Index + 1);
-                     Add_Cap := Caps (Rose.Interfaces.Commands.Map
-                       .Add_Index + 1);
-                     exit when Add_Cap /= Null_Capability;
-                     Wait (500);
-                  end loop;
-
-                  if Add_Cap = Null_Capability then
-                     Init.Calls.Send_String
-                       (Console_Stream_Cap,
-                        "unable to find command interface" & NL);
-                  end if;
-                  if Find_Cap = Null_Capability then
-                     Init.Calls.Send_String
-                       (Console_Stream_Cap,
-                        "find cap was null" & NL);
-                  end if;
-
-                  --  The registry's Commands interface, which finds
-                  --  commands but cannot change the registry, for
-                  --  petal and the self tests (#460).
-
-                  declare
-                     Get_Commands : constant Rose.Capabilities.Capability :=
-                       Caps (Rose.Interfaces.Commands.Map
-                         .Get_Commands_Index + 1);
-                  begin
-                     if Get_Commands /= Null_Capability then
-                        Commands_Cap :=
-                          Init.Calls.Call (Get_Commands, No_Words);
-                     end if;
-                  end;
-                  if Commands_Cap = Null_Capability then
-                     Init.Calls.Send_String
-                       (Console_Stream_Cap,
-                        "commands cap was null" & NL);
-                  end if;
+                  Bind_Command_Registry
+                    (Public_Cap, Console_Stream_Cap,
+                     Find_Cap, Add_Cap, Commands_Cap);
                end;
             elsif Params.Data (1) = 99 then
                Console_Lock_Cap := Params.Caps (0);
@@ -1357,7 +1386,10 @@ package body Init.Run is
                   end Send_Console;
 
                begin
-                  Init.Calls.Open_Interface (Console_Interface_Cap, Caps);
+                  --  The console's cap is its Writer interface.
+
+                  Init.Calls.Open_Interface
+                    (Console_Interface_Cap, Writer_Ids, Caps);
                   Console_Stream_Cap := Caps (1);
                   Init.Calls.Set_Console (Console_Stream_Cap);
                   Send_Console (Console_Redirect_Cap);
@@ -1448,9 +1480,10 @@ package body Init.Run is
 
                      declare
                         Launch_Caps : Init.Calls.Array_Of_Capabilities
-                          (1 .. 3);
+                          (1 .. 1);
                      begin
-                        Init.Calls.Open_Interface (Launch, Launch_Caps);
+                        Init.Calls.Open_Interface
+                          (Launch, Launch_Ids, Launch_Caps);
                         Rose.System_Calls.Send_Cap (Reply, Launch_Caps (1));
                         Rose.System_Calls.Send_Cap (Reply, Launch);
                      end;

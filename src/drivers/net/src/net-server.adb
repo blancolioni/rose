@@ -28,6 +28,7 @@ with Rose.Interfaces.Network.Service.Server;
 with Rose.Interfaces.Network.Stack.Server;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Streams.Writer;
 with Rose.Interfaces.Time.Timer.Client;
 
 with Net.Addresses;
@@ -664,7 +665,8 @@ package body Net.Server is
 
    function Random_32 return Interfaces.Unsigned_32;
    --  Four bytes from Rose.Random, for DHCP's transaction identifiers and
-   --  TCP's initial sequence numbers.
+   --  TCP's initial sequence numbers: the random driver's, once it is
+   --  seeded (#1876).
 
    function Restricted
      (Network       : IPv4_Address;
@@ -1084,9 +1086,10 @@ package body Net.Server is
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
-      --  The command's only role is Cap_Set_Service: its own caps are
-      --  install caps, in the slots that net.driver and the install put
-      --  them in, which an update keeps (#1262).
+      --  The command's roles are Cap_Set_Service and, for Rose.Random,
+      --  Entropy.Random_Service (#1876): its own caps are install caps,
+      --  in the slots that net.driver and the install put them in, which
+      --  an update keeps (#1262).
 
       Rose.System_Calls.Use_Capabilities
         (Create_Endpoint => Create_Endpoint_Cap,
@@ -1138,13 +1141,15 @@ package body Net.Server is
          Card.Notify (Card_Signal);
       end if;
 
-      --  Without RDRAND, Rose.Random's values can be guessed by someone
-      --  who can estimate the timestamp counter. Until ADR 0016's service
-      --  exists, say so once (ADR 0007, section 9; #1260).
+      --  Without the random driver, Rose.Random's values come from
+      --  RDRAND, or, without it, from the timestamp counter, which someone
+      --  can estimate. Say so once (ADR 0007, section 9; #1260, #1876).
 
-      if Has_Console and then not Rose.Random.Has_Hardware then
-         Put_Line ("net: no RDRAND; ports, DNS query ids and TCP sequence"
-                   & " numbers can be guessed");
+      if Has_Console and then not Rose.Random.Has_Service then
+         Put_Line ("net: no random driver; ports and TCP sequence numbers"
+                   & " come from "
+                   & (if Rose.Random.Has_Hardware then "RDRAND"
+                      else "the timestamp counter, and can be guessed"));
       end if;
 
       --  Echo requests carry an identifier that someone off the path
@@ -1785,15 +1790,15 @@ package body Net.Server is
    ------------------
 
    function Open_Console return Boolean is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      Write : constant Rose.Capabilities.Capability :=
+                Rose.System_Calls.Bound_Cap
+                  (Console_Writer_Cap,
+                   Rose.Interfaces.Streams.Writer.Write_Endpoint);
+      --  The console's Writer interface gives its Write cap
+      --  by binding (#2206).
    begin
-      Rose.System_Calls.Initialize_Send (Params, Console_Writer_Cap);
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if not Params.Control.Flags (Rose.Invocation.Error)
-        and then Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         Rose.Standard_Streams.Set (Standard_Output => Params.Caps (0));
+      if Write /= Rose.Capabilities.Null_Capability then
+         Rose.Standard_Streams.Set (Standard_Output => Write);
          return True;
       else
          return False;

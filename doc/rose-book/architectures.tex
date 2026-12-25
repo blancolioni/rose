@@ -48,3 +48,98 @@ Page object ids are 64 bits on every architecture: the top byte is \code{FF}, an
 
 \section{x64}
 \label{_x64}
+
+\code{make ARCH=x86\_64} builds Rose for x86\_64 (\adr{0069}).
+The kernel and every process run in 64-bit mode, and a \code{Rose.Words.Word} is 64 bits, so one data word can carry an address or a size in memory.
+Stored and hardware formats spell their widths (\code{Word\_32}, \code{Word\_64}), so files and the store have the same layout on both architectures.
+A process's address space and physical memory keep the i686 limits of 4~GB, so page numbers in IPC and in the checkpoint tables are the same on both.
+Rose needs at least 128~MB of memory on x86\_64, where it needs 64~MB on i686.
+
+\subsection{Boot}
+\label{_boot_x64}
+
+GRUB loads the kernel with Multiboot~2, as on i686, and enters \code{boot} in 32-bit protected mode with paging off (\code{src/asm/x86\_64/boot.s}).
+\code{boot} builds the boot page tables, enters long mode with SSE and \code{syscall} enabled, and moves to the kernel's addresses in the higher half.
+From there it does what the i686 boot does: the GDT, the TSS, the IDT, the PIC, the system call registers and the clock, and then \code{kernel\_main}.
+CI checks with \code{grub2-file} that GRUB would load the image with Multiboot~2.
+
+\subsection{Invocation Record}
+\label{_invocation_record_x64}
+
+As on i686, a process passes its invocation record to the kernel by address.
+\code{Rose.System\_Calls.Enter\_Kernel} calls the system call page at \code{FFFF\_0000} with the address of the record in \code{rdi}, and the page enters the kernel with \code{syscall} (\code{src/asm/x86\_64/mp.s}).
+\code{syscall} keeps the return address in a register, so nothing is pushed on the process's stack, and a call that is restarted starts again at the \code{syscall}.
+
+\begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{x86\_64 registers on a system call}\label{x64-invocation}\\
+\toprule
+\textbf{Register} & \textbf{Use} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Register} & \textbf{Use} \\
+\midrule
+\endhead
+\code{rdi} & The address of the invocation record, in the caller's memory \\
+\code{rcx} & The return address in the system call page, which \code{syscall} saves and \code{sysretq} returns to \\
+\code{r11} & The caller's flags, which \code{syscall} saves and \code{sysretq} restores \\
+\code{rsp} & The caller's stack pointer: \code{syscall} doesn't switch stacks, so the entry saves it and loads the kernel's stack itself \\
+the others & Saved in the process's frame, and restored when the process resumes \\
+\bottomrule
+\end{longtable}
+
+The model-specific registers \code{STAR}, \code{LSTAR} and \code{FMASK} replace i686's \code{SYSENTER\_*} registers, and \code{FMASK} clears the interrupt and direction flags on entry.
+A process resumes with \code{sysretq} if it made a system call, and with \code{iretq} if it was interrupted.
+
+The record is 120 bytes, against 80 on i686: the eight parameter words and the buffer's address and length are 64 bits, and the capabilities stay 32-bit slot numbers (see Section~\ref{_invocation_record} and \adr{0069}).
+A 64-bit value, such as an object id or an endpoint id, takes one data word on x86\_64 and two on i686; \code{Rose.Invocation.Word\_64\_Words} says how many.
+The kernel copies in and out what the i686 kernel does: the control word and the capability, then only what the control word says was sent, and on delivery the three 64-bit header words and what the reply sent.
+The build checks the offsets that \code{mp.s} uses against the representation clause of \code{Rose.Invocation} (\issue{189}).
+
+\subsection{Page Table}
+\label{_page_table_x64}
+
+Uses 4K pages, in four levels of table, each a page of 512 entries of 64 bits: the top table (PML4), which a process entry calls its page directory, then a page directory pointer table, a page directory and a page table.
+The low 32 bits of an entry are laid out as on i686, with Rose's own flags in the bits the processor leaves free: \code{Checkpoint\_Read\_Only}, \code{Managed} and \code{Write\_Tracked} (see Chapter~\ref{_persistence}).
+Physical memory is below 4~GB, so the rest of the frame number, bits 32 to 51, is always 0.
+No page is execute-disabled: \code{boot.s} doesn't set \code{EFER.NXE}, and until it does, bit 63 is reserved.
+
+A process's pages are in the low 4~GB, laid out as on i686: user pages below \code{F000\_0000}, and the system call page at \code{FFFF\_0000}.
+They are the four page directories under the first entry of the top table, and a process has all four from the start, so mapping a page takes at most a page table from the kernel's heap.
+The top half of the top table is the kernel's, and every process shares the kernel's entries there.
+
+\begin{longtable}{@{}L{0.36}L{0.60}@{}}
+\caption{The x86\_64 kernel's address space}\label{x64-layout}\\
+\toprule
+\textbf{Address} & \textbf{Use} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Address} & \textbf{Use} \\
+\midrule
+\endhead
+\code{FFFF\_8000\_0000\_0000} & All of physical memory, at most 4~GB \\
+\code{FFFF\_C000\_0000\_0000} & The kernel's heap \\
+\code{FFFF\_FFFF\_8000\_0000} & The kernel's image, linked in the top 2~GB for \code{-mcmodel=kernel} \\
+\bottomrule
+\end{longtable}
+
+The kernel reaches every table and frame through its map of physical memory, so it needs none of the windows that the i686 kernel moves to copy a frame or change a table.
+These addresses are in \code{Rose.Arch.Layout}, and \code{boot.s} sets the same values.
+On a switch, the kernel loads \code{cr3} only if the next process's top table is not the one there already.
+Page object ids are 64 bits on every architecture, as on i686.
+
+\subsection{FPU and SSE}
+\label{_fpu_x64}
+
+The FPU and SSE state are switched as on i686: lazily, in the 512-byte \code{fxsave} area.
+When the process about to run doesn't own the FPU, the kernel sets \code{CR0.TS}, and that process's first FPU or SSE instruction saves the owner's state and restores its own.
+Every x86\_64 processor has SSE2, and the compiler uses it for floating point, so the switch happens more often than on i686.
+
+\subsection{Persistence}
+\label{_persistence_x64}
+
+A checkpoint belongs to one architecture, since it holds the kernel's process tables, with saved registers, FPU state and invocation records in that architecture's layout.
+The kernel's header in the checkpoint records the architecture it was written for (\code{Rose.Checkpoints.This\_Architecture}), and restore refuses a checkpoint written for the other one.
+\code{Kernel\_Table\_Version} is one number for both, and changes when either layout does.
+Files and the store have the same layout on both architectures, but nothing copies a system from one to the other.

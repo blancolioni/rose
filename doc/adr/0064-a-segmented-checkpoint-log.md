@@ -4,7 +4,7 @@
 - **Date:** 2026-12-13
 - **Related:** #1608 (the tracking issue), #1599 (the log that never recovers, which led to this decision), #951 (the log wraps around), #952 (cleaning), #953 (which entries can be restored), #989 (a batch that wraps round the log), #1029 (the log's reserve), #356 (consolidation), #1558 (the change that showed the limit), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write during a checkpoint), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0019](0019-encrypted-checkpoints.md) (encrypted checkpoints)
 - **Amends:** [ADR 0028](0028-paging-to-the-log.md), sections 4 and 12 (the layout of an entry, and the log interface that `mem` holds)
-- **Amended by:** #1750, where a round below the reserve cleans until `Clean_Free_Segments` are free, not just the reserve (section 6); #1951, where an entry's tables are written only where they changed (section 10)
+- **Amended by:** #1750, where a round below the reserve cleans until `Clean_Free_Segments` are free, not just the reserve (section 6); #1951, where an entry's tables are written only where they changed (section 10); #2122, where the dirty limit follows the free log, so that a log below its reserve recovers (section 11)
 
 ## Context
 
@@ -135,11 +135,16 @@ The counts only choose which segment to clean. Whether a page is live is still d
 
 ```
 Log_Reserve_Segments = ceiling ((Max_Dirty_Pages + Checkpoint_Written_Pages
-                                 + Log_Table_Margin) / (Segment_Pages - 1))
-                       + Clean_Margin_Segments + 1
+                                 + Handover_Written_Pages + Log_Table_Margin)
+                                / (Segment_Pages - 1))
+                       + Clean_Margin_Segments + 1 + Log_Commit_Segments
+
+Log_Commit_Segments  = ceiling (Log_Table_Margin / (Segment_Pages - 1)) + 1
 ```
 
 That's one checkpoint, room to clean, and the open segment. With 256-page segments and a `Clean_Margin_Segments` of 2, it is 39 segments, or 9,984 pages, close to today's 9,472. What it covers is different, though. A segment cleaned while the log is low gives back its dead pages, whatever its entry and whatever the oldest entry holds. So the reserve no longer has to cover copying an unbounded entry. It only has to cover copying the live pages of a segment before that segment is freed: at most `Segment_Pages` - 1.
+
+Amended by #2122. `Handover_Written_Pages` is room for the pages that a replacement writes past the dirty limit (section 11), and `Log_Table_Margin` is 1,536, not 512, because a checkpoint's tables written in full take more than 512 pages: 536 after an update, and 1,070 in an install with 264 processes. `Log_Commit_Segments` is room for the commit after that checkpoint, of tables alone, which frees the segments that cleaning copied: cleaning copies no page that would leave less (`Copy_Forward`). Without it, a checkpoint could leave too little for cleaning to copy anything, and no commit would free a segment again. The reserve is 59 segments. It guarantees one checkpoint from the reserve, and the commit after it, and nothing below it: section 11 says what does.
 
 ### 9. Interfaces, formats and tools
 
@@ -191,6 +196,53 @@ An idle checkpoint is then about 20 pages: the few changed table pages, each tab
 **Open questions.**
 
 - **Whether `mem`'s segment usage table, which changes at every checkpoint, should be split** so that only its changed pages are written. It is 3 pages now, and grows with the partition.
+
+### 11. Below the reserve
+
+Amended by #2122. Section 8 guarantees one checkpoint once the log reaches its reserve. That checkpoint can leave the log below it, and nothing guaranteed the next. An update made that happen: the first update of the live disk left its log at 28 free segments, with a reserve of 39, and test-update-low-log, which updates a disk whose log is just above its reserve, found what goes wrong below it:
+
+- **A checkpoint no longer fits.** After the second update, a test program wrote 6,144 pages under the dirty limit of 8,192. The first checkpoint then needed about 32 segments, with 27 free, and the log filled.
+- **Checkpoints ran back to back** (#2142). `mem` asked for one whenever it had stopped paging out, and each wrote its tables and freed nothing: 1,959 in one update.
+- **A handover deadlocked.** The old process of a replacement took a write fault at the dirty limit, and `mem` held it for a checkpoint. The kernel refuses checkpoints during a handover (ADR 0032, section 5), so the handover never finished.
+- **The tables were larger than their margin.** The first checkpoint after a restore writes all its tables (section 10). The kernel's took 526 to 627 pages, with 512 allowed for everyone's.
+- **A checkpoint left too little to clean.** Cleaning copies pages forward only while the room for a commit of tables is free (`Copy_Forward`), 8 segments with these margins. A checkpoint that took the log below that left cleaning unable to copy, so no commit freed a segment again.
+- **A commit's notice was lost.** `log` tells `mem` of a commit with a send that doesn't wait (`Log_Committed`), and the send is lost if `mem` isn't receiving then. Below the reserve, with faults held, it rarely is. `mem` then never cleaned again, and asked at each checkpoint to free the segments it had cleaned before, after `log` had freed them and used them again. So `log` freed segments of live pages, and the index named pages in free segments: the disk could no longer be restored.
+- **Nothing waited before the first checkpoint.** A write fault past the dirty limit waits only if `mem` can ask for a checkpoint, and `mem` had the checkpoint server's cap for that only from the first checkpoint's call, about 30 seconds into a boot. On each boot of a new set, a `file` server writes about 6,160 pages before then. One such boot started with 39 free segments, under a limit of 3,272 pages; its first checkpoint wrote 6,636, left 9 free, and the log filled.
+- **Cleaning rewrote index pages of processes that had ended.** `End_Process` forgot a process's table of changes but not its index, and `check-log.py` found an index page for a process that wasn't in the tables.
+
+The decision:
+
+- **The dirty limit follows the free log.** It is not `Max_Dirty_Pages` but the pages a checkpoint can write into the free segments, after room to clean and the open segment:
+
+  ```
+  Dirty_Limit = min (Max_Dirty_Pages,
+                     (Free_Segments - Clean_Margin_Segments - 1 - Log_Commit_Segments)
+                       * (Segment_Pages - 1)
+                     - Checkpoint_Written_Pages - Handover_Written_Pages - Log_Table_Margin)
+  ```
+
+  or 0 if that is negative. At or above the reserve it is `Max_Dirty_Pages`, so section 8 is the case where the log is full enough. `mem` works it out again when it opens the log and after each round of cleaning, once the round's copies are written. A checkpoint at the limit leaves room for cleaning to copy, and for the commit that frees what it copied. A write fault that would pass it is held, and asks for a checkpoint, as at `Max_Dirty_Pages` before. So every checkpoint fits in what is free, not only the first one below the reserve. Its commit frees the segments the previous round cleaned, the next round cleans until `Clean_Free_Segments` will be free (section 6), and the limit rises again.
+- **`mem` knows the free log before restored processes run.** It opens the log when `init` connects it, before `restore` starts any process. It no longer waits for its first page out. Otherwise a process restored into a low log writes under the full limit before `mem` has read how much is free, which is how the 6,144 pages above got in.
+- **Below the reserve, only what needs a checkpoint asks for one** (#2142): a held fault, a full table of changes, or a replacement waiting for room. Changes that have stopped don't ask by themselves. The processes that write wait while the log climbs back, and the others go on.
+- **Handovers have a margin of their own** (#2122). During a replacement, the old process and the processes it launched may write past the dirty limit, up to `Handover_Written_Pages` (2,048). Most handovers write about 30 pages, and `file`'s wrote 1,054. `mem` refuses `Replace_Process` with `Request_Would_Block`, and asks for a checkpoint, unless that much is left under the limit. `restore` tries again every 100 ms, for up to two minutes, so a replacement starts after a commit has made room for it.
+- **`Log_Table_Margin` covers tables written in full,** the kernel's, the store's and `mem`'s, at 1,536 pages. They grow with the processes, about three pages each in the kernel's; the largest seen is 1,070, during an install. test-log-full and test-update-low-log fail if an entry's tables take more.
+- **`mem` goes by the log's sequence, not by its message.** The segments that `mem` asked to free in its part of an entry are free once the log's last committed entry is that one or later. And if no `Log_Committed` has come since its part of a checkpoint, `mem` looks at the log's last committed entry before it next waits, and does what follows a commit: it pages out again, and cleans.
+- **A process that ends is taken out of the index** (`Mem.Log_Index.Forget`), as well as the table of changes. Its pages are still counted in their segments until cleaning finds them dead (section 5), but cleaning no longer copies them forward.
+
+test-update-low-log updates twice, checks the log with `check-log.py` after each update, and fails an update that takes more than three checkpoints in each 30 seconds, plus 10. It also fails if a commit leaves the log with fewer free segments than the open segment and cleaning's margin, `Clean_Margin_Segments + 1`, as `log` reports each time a commit leaves it below the reserve. The floor is to be room to clean and commit again, `Clean_Margin_Segments + 1 + Log_Commit_Segments`, once a boot's first checkpoint keeps to the limit (#2233).
+
+**Alternatives considered.**
+
+- **A larger reserve.** It still guarantees only the first checkpoint below it, and a log that falls further is where it was.
+- **`restore` taking a checkpoint before each replacement.** It doesn't help a log too low for the checkpoint, and costs a checkpoint for each server on every update.
+- **Refusing to update a disk whose log is below its reserve.** The live disk runs there after one update, so it couldn't be updated again until it was idle for long enough to recover.
+- **Asking for a checkpoint whenever cleaning has segments to free.** This was tried, and ran more checkpoints back to back than before: 2,582 in the same update.
+
+**Open questions.**
+
+- **A limit of 0.** When the log is low enough, any write by a persistent process waits for a commit. That keeps the log safe. Whether interactive programs stay usable that way hasn't been measured.
+- **Whether `log` should report the size of the last tables written in full,** so that `mem` uses that size rather than a constant `Log_Table_Margin`.
+- **Until a boot's first checkpoint, nothing waits.** `mem` has the checkpoint server's cap only from the first checkpoint, so every write before then passes the limit. In test-update-low-log, that checkpoint leaves a new set's log with 6 to 10 free segments, below room to clean and commit again. The log still recovers, since segments with no live pages are freed without copying. Giving `mem` the cap when the checkpoint server starts (`Memory.Set_Checkpointer`) made the limit hold from the start. But about one run in four then hung, with `exec`'s heap corrupt after an early held fault was replayed, and the cause isn't known (#2233).
 
 ## Consequences
 

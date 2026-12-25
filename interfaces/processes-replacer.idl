@@ -10,6 +10,12 @@
 --  that mem launched, a replacement is in progress already, or a
 --  checkpoint is.
 --
+--  It fails with Request_Would_Block, and mem asks for a checkpoint, if
+--  mem's changed pages are within Rose.Limits.Handover_Written_Pages of
+--  its limit of them. A handover could need a checkpoint then, and the
+--  kernel takes none during one (#2122). The caller waits, which lets
+--  the checkpoint run, and asks again.
+--
 --  Mem doesn't call Old to test that the process is Replaceable: a call
 --  could wait for a page fault that mem has to serve. A process that
 --  isn't Replaceable can't be taken over, so the new version's launch

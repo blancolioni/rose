@@ -328,12 +328,14 @@ A client gets the capabilities of an interface's methods from the kernel, by end
 Once the generated server has registered an interface's endpoints, it calls \code{Rose.Server.Declare\_Members} for the interface and for each of its ancestors.
 Each set is the interface's methods, inherited ones included, with the endpoint ids of its own package.
 \code{Declare\_Members} names a few members in each call to the kernel, three on i686 and seven on x86\_64, and declares an interface only once in a process, although the package of each interface that has it as an ancestor declares it again.
-An ancestor with a method that the server registers under another id, as when two parents declare the same method, isn't declared, so its clients ask by position.
+An ancestor with a method that the server registers under another id, as when two parents declare the same method, isn't declared, so its clients can't open it; no interface in the tree is one.
 \item \textbf{The client binds.}
 The generated client invokes the interface capability with the \code{Bind} cap operation, through \code{Rose.System\_Calls.Bind}, naming its methods' endpoint ids, four to a call: \code{Storage.Region}, with six methods, takes two calls.
 The kernel replies with a capability for each method that the server declared, and the null capability for one it didn't.
-\item \textbf{The fallback.}
-If the first call fails with \code{Invalid\_Operation}, because the server declared nothing, as a server built before this did, or the interface capability isn't one the kernel can bind, the client asks the server for the capabilities by position, as described next.
+\item \textbf{A refused bind.}
+If a call fails with \code{Invalid\_Operation}, because the server declared nothing or the interface capability isn't one the kernel can bind, \code{Open} fails.
+There is no asking the server for the capabilities by position, which clients did until 0.6 (\issue{2206}).
+Code written by hand binds with \code{Rose.System\_Calls.Bind\_Caps}, and \code{Bound\_Cap} for one capability.
 \item \textbf{Missing methods.}
 A method whose capability is null fails with \code{Invalid\_Operation} when it's called, and nothing is invoked.
 \code{Has\_<Method>\_Operation} says whether the server has the method.
@@ -348,20 +350,14 @@ So a server that an update doesn't replace can be bound like a new one; only int
 \subsubsection{Invoking an interface capability}
 \label{interface-capability-pages}
 
-Invoking an interface capability returns a capability for each method, in the order of the index constants in the interface package (\code{X\_Index}, from 0, and \code{Subprogram\_Count}).
-Generated clients do this only when binding fails (Section~\ref{binding-methods}), and servers answer it for programs built before binding (\adr{0075}, section 6).
-The request has up to three words:
+Invoking an interface capability asks the server for the interface capability of one of the interface's ancestors, named by the ancestor's interface id (\code{A\_Interface}) in a 64-bit word.
+The reply is that one capability, which gives only the ancestor's methods.
+A client converted to an ancestor asks for it, so that it can pass the narrowed client on: a writable directory is passed as a read-only one this way.
+An id that isn't one of the interface's ancestors fails with \code{Invalid\_Operation}, and an interface with no ancestors answers nothing else.
+Code written by hand uses \code{Rose.System\_Calls.Ancestor\_Cap}.
 
-\begin{enumerate}
-\item 0 for the methods. A word \code{N} greater than 0 asks instead for the interface capability of the \code{N}th ancestor, which is a single capability.
-\item The index of the first capability wanted, 0 if the word is not sent.
-\item The number of capabilities wanted, \code{Max\_Capabilities} if the word is not sent.
-\end{enumerate}
-
-The reply has the capabilities from the first one asked for, up to that number and \code{Max\_Capabilities}, and no more, so a client can ask for exactly the capabilities it keeps.
-A first index past the last method fails with \code{Invalid\_Operation}.
-Generated clients ask a page at a time, and code written by hand uses \code{Rose.System\_Calls.Get\_Interface\_Cap} for one capability and \code{Get\_Interface\_Caps} for several (\issue[idle]{101}).
-A server that answers an interface capability by hand, as the kernel does for \code{Kernel\_Process}, follows the same rules.
+Until 0.6 the same request also gave the methods' capabilities by position, and named an ancestor by its place in the interface's list of ancestors (\issue[idle]{101}).
+Binding replaced the first, and the ancestor's id the second, so that no request depends on the order of declarations (\adr{0075}, \issue{2206}).
 
 \subsubsection{Client packages}
 \label{_client_packages}
@@ -370,7 +366,7 @@ A server that answers an interface capability by hand, as the kernel does for \c
 
 \begin{itemize}
 \item \code{Open (Client, Interface\_Cap)} binds the method capabilities, four to a call, and stores them (Section~\ref{binding-methods}).
-If the kernel can't bind them, it asks the server for them a page at a time (see Section~\ref{interface-capability-pages}).
+If the kernel can't bind them, the client stays closed, with the error in \code{Last\_Error}.
 \item \code{Open\_Cap\_Set} builds a client from method capabilities the caller already has.
 \item \code{Close} releases the client.
 \item Each method becomes a subprogram that takes the client as its first parameter.

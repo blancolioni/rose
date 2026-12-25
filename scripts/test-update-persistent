@@ -49,7 +49,7 @@
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 
-ISO_A=${1:-images/${ARCH:-i686}/rose.iso}
+ISO_A=${1:-images/${ARCH:-x86_64}/rose.iso}
 ISO_B=${2:-$ISO_A}
 
 # The persistent processes that the update has to replace (#1094).

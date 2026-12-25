@@ -43,7 +43,7 @@ The layouts are those of src/servers/log/src/log-header.ads,
 src/base/rose-checkpoints.ads and
 src/library/kernelapi/devices/rose-devices-gpt.adb.
 
-Usage: check-log.py [-v] IMAGE
+Usage: check-log.py [-v] [--table-margin PAGES] IMAGE
 
 With -v, it also lists the processes in each entry's kernel tables and
 its index pages, and counts each segment's tags.  At the end it lists
@@ -55,6 +55,13 @@ where SEQUENCE is from the segment's summary, and LIVE is from the table
 of segment usage in the last entry's memory tables (ADR 0064, section
 5), or "?" if that entry has no such table.  scripts/test-log-clean
 reads these lines.
+
+With --table-margin, an entry whose tables, the kernel's, the storage
+server's and the memory server's, take more than PAGES pages is
+inconsistent: the log's reserve has room for that many
+(Rose.Limits.Log_Table_Margin; ADR 0064, section 11).  Pages that an
+entry's table map names in earlier entries count, since the first
+checkpoint after a restore writes them all.
 
 Exits with status 1 if the image has no valid log, or if any entry is
 inconsistent.
@@ -1001,6 +1008,7 @@ def check_entry(log, first, last, verbose, info):
     ok, tables, table_pages, processes, has_shared = check_mem_tables(
         log, mem_first, last, regions, verbose, info)
     info["processes"] = processes
+    info["table_pages"] = kernel_pages + store_pages + table_pages
     if not ok:
         return False, kernel + "; " + tables
     missing = oids - set(processes.values())
@@ -1242,6 +1250,9 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="list each entry's processes, memory "
                         "checkpoint header pages and segments' tags")
+    parser.add_argument("--table-margin", type=int, metavar="PAGES",
+                        help="fail an entry whose tables take more than "
+                        "PAGES pages")
     args = parser.parse_args()
 
     with open(args.image, "rb") as image:
@@ -1333,6 +1344,13 @@ def main():
                 ok, description = check_entry(entry, 0,
                                               len(entry.pages) - 1,
                                               args.verbose, info)
+                if ok and args.table_margin is not None \
+                   and info["table_pages"] > args.table_margin:
+                    ok = False
+                    description += ("; its tables take %d pages, more "
+                                    "than the margin of %d"
+                                    % (info["table_pages"],
+                                       args.table_margin))
             outside = 0
             if ok and info["has_index"] and cleaned:
                 # An entry's index is all in the log: cleaning writes

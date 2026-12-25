@@ -4,6 +4,7 @@ with Rose.Init_Capabilities;
 with Rose.Invocation;
 with Rose.Launch_Calls;
 with Rose.Launch_Manifests;
+with Rose.Objects;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Users.Auth.Client;
@@ -29,6 +30,7 @@ with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
 with Rose.Interfaces.Archives.Zip_Archive;
+with Rose.Interfaces.Packages.Maintenance;
 with Rose.Interfaces.Records.Sequence;
 with Rose.Build;
 with Rose.Views;
@@ -445,10 +447,11 @@ package body Init.Users is
       Null_Launch      : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "null_stream");
 
-      Fixed_Ancestor : constant := 4;
-      --  Asked for its Nth ancestor, a Writable_Directory interface cap
-      --  gives Tree for 1, Timestamped for 2, Directory for 3 and
-      --  Fixed_Directory for 4, as the generated clients ask for them.
+      Fixed_Ancestor : Rose.Objects.Endpoint_Id
+        renames Rose.Interfaces.Files.Writable_Directory
+                  .Fixed_Directory_Interface;
+      --  A Writable_Directory interface cap gives its ancestor
+      --  Fixed_Directory, as the generated clients ask for it (#2206).
 
       function Launch_Command
         (Program : Rose.Capabilities.Capability)
@@ -670,14 +673,7 @@ package body Init.Users is
       Write_Read_Only ("version", Rose.Build.Full_Name & ASCII.LF);
       Write_Read_Only ("views", Rose.Views.Text);
 
-      Rose.System_Calls.Initialize_Send (Params, Served);
-      Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Fixed_Ancestor));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      if not Params.Control.Flags (Rose.Invocation.Error) then
-         System := Params.Caps (0);
-      end if;
+      System := Rose.System_Calls.Ancestor_Cap (Served, Fixed_Ancestor);
    end Create_System_Directory;
 
    -------------------
@@ -982,16 +978,20 @@ package body Init.Users is
       View_Launch    : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "zip_view");
 
-      Kind_Table_Ancestor         : constant := 1;
-      Viewing_Kind_Table_Ancestor : constant := 3;
-      --  Asked for its first ancestor, a Viewing_Kind_Registry interface
-      --  cap gives Kind_Table, as the generated clients ask for it, and
-      --  asked for its third, Viewing_Kind_Table.
+      Kind_Table_Ancestor         : Rose.Objects.Endpoint_Id
+        renames Rose.Interfaces.Files.Viewing_Kind_Registry
+                  .Kind_Table_Interface;
+      Viewing_Kind_Table_Ancestor : Rose.Objects.Endpoint_Id
+        renames Rose.Interfaces.Files.Viewing_Kind_Registry
+                  .Viewing_Kind_Table_Interface;
+      --  A Viewing_Kind_Registry interface cap gives its ancestors
+      --  Kind_Table and Viewing_Kind_Table, as the generated clients ask
+      --  for them (#2206).
 
       function Ancestor
-        (Ordinal : Rose.Words.Word)
+        (Id : Rose.Objects.Endpoint_Id)
          return Rose.Capabilities.Capability;
-      --  The registry's ancestor Ordinal, or the null cap if it fails.
+      --  The registry's ancestor Id, or the null cap if it fails.
 
       Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Records  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
@@ -1006,22 +1006,10 @@ package body Init.Users is
       --------------
 
       function Ancestor
-        (Ordinal : Rose.Words.Word)
+        (Id : Rose.Objects.Endpoint_Id)
          return Rose.Capabilities.Capability
-      is
-         Call : aliased Rose.Invocation.Invocation_Record;
-      begin
-         Rose.System_Calls.Initialize_Send
-           (Call, Registries.Get_Interface_Cap (Registry));
-         Rose.System_Calls.Send_Word (Call, Ordinal);
-         Rose.System_Calls.Receive_Caps (Call, 1);
-         Rose.System_Calls.Invoke_Capability (Call);
-
-         if Call.Control.Flags (Rose.Invocation.Error) then
-            return Rose.Capabilities.Null_Capability;
-         end if;
-         return Call.Caps (0);
-      end Ancestor;
+      is (Rose.System_Calls.Ancestor_Cap
+            (Registries.Get_Interface_Cap (Registry), Id));
 
    begin
       Table := Rose.Capabilities.Null_Capability;
@@ -1363,37 +1351,20 @@ package body Init.Users is
       Endpoint        : Rose.Capabilities.Capability;
       Params          : aliased Rose.Invocation.Invocation_Record;
 
-      Lookup_Ancestor    : constant := 1;
-      Installed_Ancestor : constant := 2;
+      Lookup_Ancestor    : Rose.Objects.Endpoint_Id
+        renames Rose.Interfaces.Packages.Maintenance.Lookup_Interface;
+      Installed_Ancestor : Rose.Objects.Endpoint_Id
+        renames Rose.Interfaces.Packages.Maintenance.Installed_Interface;
+      --  A Maintenance interface cap gives its ancestors Lookup and
+      --  Installed, as the generated clients ask for them (#2206).
 
       function Ancestor
         (Interface_Cap : Rose.Capabilities.Capability;
-         Ordinal       : Rose.Words.Word)
-         return Rose.Capabilities.Capability;
-      --  The view of Interface_Cap's object as its ancestor Ordinal, or
-      --  the null cap if it doesn't give one.
-
-      --------------
-      -- Ancestor --
-      --------------
-
-      function Ancestor
-        (Interface_Cap : Rose.Capabilities.Capability;
-         Ordinal       : Rose.Words.Word)
+         Id            : Rose.Objects.Endpoint_Id)
          return Rose.Capabilities.Capability
-      is
-         Call : aliased Rose.Invocation.Invocation_Record;
-      begin
-         Rose.System_Calls.Initialize_Send (Call, Interface_Cap);
-         Rose.System_Calls.Send_Word (Call, Ordinal);
-         Rose.System_Calls.Receive_Caps (Call, 1);
-         Rose.System_Calls.Invoke_Capability (Call);
-
-         if Call.Control.Flags (Rose.Invocation.Error) then
-            return Rose.Capabilities.Null_Capability;
-         end if;
-         return Call.Caps (0);
-      end Ancestor;
+      is (Rose.System_Calls.Ancestor_Cap (Interface_Cap, Id));
+      --  The view of Interface_Cap's object as its ancestor Id, or the
+      --  null cap if it doesn't give one.
    begin
       Archives := Rose.Capabilities.Null_Capability;
       Packages := Rose.Capabilities.Null_Capability;

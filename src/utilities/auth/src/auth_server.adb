@@ -432,6 +432,10 @@ package body Auth_Server is
       New_Item.Name_Last := Name'Length;
       New_Item.Algorithm := PBKDF2_HMAC_SHA_256;
       New_Item.Iterations := Iterations;
+
+      --  A salt only has to differ from the others, so Fill is enough
+      --  without the random driver, which auth has no role for (#1876).
+
       Rose.Random.Fill (New_Item.Salt);
       Hash_Password
         (Password, New_Item.Salt, New_Item.Iterations, New_Item.Hash);

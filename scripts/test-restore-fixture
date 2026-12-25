@@ -35,7 +35,7 @@
 # anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-BOOT_SET=$HERE/../build/${ARCH:-i686}/install/boot
+BOOT_SET=$HERE/../build/${ARCH:-x86_64}/install/boot
 
 if [ $# -ge 1 ]; then
     FIXTURE=$1

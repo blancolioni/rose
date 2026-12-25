@@ -2,7 +2,7 @@ with System.Storage_Elements;
 
 with Rose.Capabilities.Standard;
 with Rose.Interfaces.Caps.Cap_Set;
-with Rose.Invocation;
+with Rose.Interfaces.Streams.Reader;
 with Rose.System_Calls.Client;
 with Rose.Words;
 
@@ -53,23 +53,21 @@ package body Rose.Standard_Streams is
 
       Set_Known;
 
-      declare
-         Params : aliased Rose.Invocation.Invocation_Record;
-      begin
-         Rose.System_Calls.Initialize_Send
-           (Params, Rose.Capabilities.Standard.Argument_Cap_Set);
-         Rose.System_Calls.Receive_Caps
-           (Params, Rose.Interfaces.Caps.Cap_Set.Subprogram_Count);
-         Rose.System_Calls.Invoke_Capability (Params);
-         Get_Cap := Params.Caps (Rose.Interfaces.Caps.Cap_Set.Get_Cap_Index);
-      end;
+      --  The set's Get_Cap, and the input stream's Read, are bound by
+      --  endpoint id (#2206).
+
+      Get_Cap :=
+        Rose.System_Calls.Bound_Cap
+          (Rose.Capabilities.Standard.Argument_Cap_Set,
+           Rose.Interfaces.Caps.Cap_Set.Get_Cap_Endpoint);
 
       --  The cap set holds the input stream's interface, from which the
       --  Read cap comes, and the output streams' Write caps.
 
       Input_Cap :=
-        Rose.System_Calls.Client.Get_Capability
-          (Get_Argument_Cap (1), (1 => 0));
+        Rose.System_Calls.Bound_Cap
+          (Get_Argument_Cap (1),
+           Rose.Interfaces.Streams.Reader.Read_Endpoint);
       Output_Cap := Get_Argument_Cap (2);
       Error_Cap := Get_Argument_Cap (3);
    end Load;

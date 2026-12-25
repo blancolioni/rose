@@ -9,6 +9,7 @@ with Rose.Last_Chance;
 with Rose.Launch_Manifests.Bindings;
 with Rose.Local_Zone;
 with Rose.Paths;
+with Rose.Random_Service;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
 with Rose.Timer;
@@ -1011,6 +1012,13 @@ package body Rose.Command_Line.Launch is
                Rose.Local_Zone.Open (Zone);
             end if;
          end;
+      elsif Named ("Entropy.Random_Service") then
+
+         --  Rose.Random and the seeds of Ada.Numerics' generators read the
+         --  role's random driver, so the command doesn't open it itself
+         --  (#1876).
+
+         Rose.Random_Service.Open (Cap_Argument (Call, Cap_Index));
       elsif Named ("Caps.Create_Signal") then
 
          --  The timer of a delay signals the process through a signal

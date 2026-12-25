@@ -5,6 +5,8 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Random.Engines;
+with Rose.Random;
+with Test_Random_Feed;
 
 --  The tests of the random driver's pool and generator (#1873, ADR
 --  0016), with fixed input, on the host: "make test-random" at the top.
@@ -251,6 +253,65 @@ begin
 
       Restored (E, Filled (1));
       Check ("restore-schedule", Interval (E) = First_Interval);
+   end;
+
+   --  Rose.Random with a source (#1876): Fill_Secret reads it, and
+   --  fails without it; Fill falls back when it refuses.
+
+   declare
+      Item    : Storage_Array (1 .. 4);
+      Success : Boolean;
+   begin
+      Rose.Random.Fill_Secret (Item, Success);
+      Check ("secret-needs-source",
+             not Success and then Item = (1 .. 4 => 0)
+             and then not Rose.Random.Has_Service);
+
+      Rose.Random.Set_Source (Test_Random_Feed.Read'Access);
+      Test_Random_Feed.Give ((1, 2, 3, 4));
+      Rose.Random.Fill_Secret (Item, Success);
+      Check ("secret-reads-source",
+             Success and then Item = (1, 2, 3, 4)
+             and then Rose.Random.Has_Service);
+
+      Test_Random_Feed.Refuse;
+      Rose.Random.Fill_Secret (Item, Success);
+      Check ("secret-refused", not Success and then Item = (1 .. 4 => 0));
+      Rose.Random.Fill (Item);
+      Check ("fill-falls-back", True);
+   end;
+
+   --  Uniform: a word that would favour some values is drawn again. For
+   --  3 values, 2 ** 32 mod 3 = 1, so the word 0 is drawn again, and 5
+   --  gives 5 mod 3 = 2.
+
+   Test_Random_Feed.Give ((0, 0, 0, 0, 0, 0, 0, 5));
+   Check ("uniform-rejects", Rose.Random.Uniform (10, 12) = 12);
+
+   Test_Random_Feed.Give ((16#FF#, 16#FF#, 16#FF#, 16#FF#));
+   Check ("uniform-top", Rose.Random.Uniform (10, 12) = 10);
+   --  2 ** 32 - 1 = 3 * 1_431_655_765, so its remainder is 0.
+
+   Test_Random_Feed.Give ((16#12#, 16#34#, 16#56#, 16#78#));
+   Check ("uniform-whole-range",
+          Rose.Random.Uniform (0, Unsigned_32'Last) = 16#1234_5678#);
+
+   Test_Random_Feed.Give ((0, 0, 0, 9));
+   Check ("uniform-one-value", Rose.Random.Uniform (7, 7) = 7);
+
+   --  Each value of a small range turns up.
+
+   declare
+      Seen  : array (Unsigned_32 range 0 .. 5) of Natural := (others => 0);
+      Value : Unsigned_32;
+   begin
+      for I in 0 .. 59 loop
+         Test_Random_Feed.Give
+           ((0, 0, 0, Storage_Element (16 + I)));
+         Value := Rose.Random.Uniform (0, 5);
+         Seen (Value) := Seen (Value) + 1;
+      end loop;
+      Check ("uniform-even", (for all Count of Seen => Count = 10));
    end;
 
    if Failures > 0 then

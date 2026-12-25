@@ -1,3 +1,5 @@
+with Mem.Page_Log;
+
 package Mem.Cleaning is
 
    --  Cleaning the checkpoint log by segment (ADR 0064, section 6).
@@ -42,5 +44,19 @@ package Mem.Cleaning is
    procedure Free_Cleaned;
    --  mem has written its part of a checkpoint: ask the log server to
    --  free the segments that have been cleaned when it commits.
+
+   procedure Follow_Log_Space (Space : Mem.Page_Log.Log_Space);
+   --  Set mem's limit of changed pages to what a checkpoint can save in
+   --  the log's free segments (ADR 0064, section 11). The log's reserve
+   --  has room for Rose.Limits.Max_Dirty_Pages, but once the log is below
+   --  it, as after an update that left two versions of each program in
+   --  the log, a checkpoint of that many would fill the log, and none
+   --  could commit again (#2122). The rest of the reserve's terms keep
+   --  their room: the pages written during a checkpoint and during a
+   --  handover, the tables, the cleaning margin, the open segment, and
+   --  the commit after the checkpoint, which frees what cleaning copied
+   --  (Rose.Limits.Log_Commit_Segments). A
+   --  log with no segments, as before an install adds its device, leaves
+   --  the limit as it is.
 
 end Mem.Cleaning;

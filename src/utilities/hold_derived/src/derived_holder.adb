@@ -110,29 +110,21 @@ package body Derived_Holder is
    -----------
 
    function Works (Cap : Rose.Capabilities.Capability) return Boolean is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      use type Rose.Invocation.Invocation_Error;
+      Bound : Rose.Capabilities.Capability_Array (1 .. 1);
+      Error : Rose.Invocation.Invocation_Error;
    begin
       if Cap = Rose.Capabilities.Null_Capability then
          return False;
       end if;
 
-      Rose.System_Calls.Initialize_Send (Params, Cap);
-      Rose.System_Calls.Receive_Caps (Params, 4);
-      Rose.System_Calls.Invoke_Capability (Params);
+      --  The kernel checks a cap that it binds through as it would a
+      --  call through it, so a rescinded or revoked cap binds nothing.
+      --  The id is no member's, so a cap that works binds no cap either
+      --  (#2206).
 
-      if Params.Control.Flags (Rose.Invocation.Error) then
-         return False;
-      end if;
-
-      --  The interface's endpoints, which aren't needed.
-
-      if Params.Control.Flags (Rose.Invocation.Send_Caps) then
-         for I in 0 .. Params.Control.Last_Recv_Cap loop
-            Rose.System_Calls.Delete_Cap (Params.Caps (I));
-         end loop;
-      end if;
-
-      return True;
+      Rose.System_Calls.Bind (Cap, (1 => 0), Bound, Error);
+      return Error = Rose.Invocation.OK;
    end Works;
 
 end Derived_Holder;

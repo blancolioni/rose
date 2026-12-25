@@ -102,6 +102,13 @@ package Rose.Limits is
    --  end. The memory server marks them changed then, even past
    --  Max_Dirty_Pages, so the log's reserve has room for them too.
 
+   Handover_Written_Pages : constant := 2048;
+   --  The pages that the memory server lets be changed past
+   --  Max_Dirty_Pages while a replacement is in progress (ADR 0032). The
+   --  kernel takes no checkpoint during a handover, so a write fault held
+   --  for one would never be released, and the handover would never end
+   --  (#2122). The log's reserve has room for them too.
+
    Checkpoint_Copy_Frames : constant := 64;
    --  The frames the memory server gives the kernel at start-up, for
    --  copies of pages written during a checkpoint before they are saved
@@ -148,28 +155,44 @@ package Rose.Limits is
    --  a 16-byte header, so this is the most that fits one page. A batch
    --  never spans two segments.
 
-   Log_Table_Margin : constant := 512;
-   --  Room for a checkpoint's tables, which take less than this.
+   Log_Table_Margin : constant := 1536;
+   --  Room for a checkpoint's tables written in full: the kernel's, the
+   --  storage server's and the memory server's, as the first checkpoint
+   --  after a restore writes them (ADR 0064, sections 10 and 11).
+   --  check-log.py --table-margin fails an entry whose tables take more.
 
    Clean_Margin_Segments : constant := 2;
 
+   Log_Commit_Segments : constant :=
+                           (Log_Table_Margin + Segment_Pages - 2)
+                           / (Segment_Pages - 1) + 1;
+   --  Room for a commit of tables alone, and its open segment. Cleaning
+   --  copies no page that would leave less (Mem.Virtual_Map.Copy_Forward),
+   --  so that the commit that frees the segments it cleaned always fits
+   --  (ADR 0064, section 11).
+
    Log_Reserve_Segments : constant :=
                             (Max_Dirty_Pages + Checkpoint_Written_Pages
+                             + Handover_Written_Pages
                              + Log_Table_Margin + Segment_Pages - 2)
                             / (Segment_Pages - 1)
-                            + Clean_Margin_Segments + 1;
+                            + Clean_Margin_Segments + 1
+                            + Log_Commit_Segments;
    --  The checkpoint log keeps Log_Reserve_Segments free for checkpoints
    --  and cleaning (ADR 0064, section 8; #1029). Only a commit frees
    --  segments, so a log too full for a checkpoint would stay full. The
    --  memory server pages nothing out that would leave fewer than the
    --  reserve, so once the log is that low, a checkpoint's pages are only
-   --  the changed pages in memory, at most Max_Dirty_Pages and the pages
-   --  written during the last checkpoint, and its tables, which take
+   --  the changed pages in memory, at most Max_Dirty_Pages, the pages
+   --  written during the last checkpoint and those changed past the
+   --  limit during a replacement, and its tables, which take
    --  less than Log_Table_Margin: the first term, rounded up to whole
    --  segments of 255 pages. Clean_Margin_Segments is room to copy the
-   --  live pages of the segments being cleaned, and the last one is the
-   --  open segment. It doesn't grow with the machine's memory, since
-   --  the changed pages are limited, not the mapped ones (#998).
+   --  live pages of the segments being cleaned, then the open segment,
+   --  and Log_Commit_Segments is room for the commit after it, which
+   --  frees the segments cleaned. It doesn't grow with the machine's
+   --  memory, since the changed pages are limited, not the mapped ones
+   --  (#998).
 
    Clean_Free_Segments : constant := 2 * Log_Reserve_Segments;
    Clean_Segment_Limit : constant := 4;
