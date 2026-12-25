@@ -1,4 +1,4 @@
-command Rose.Core.Games.Aragain : Screens.Console, Time.Clock_Service
+command Games.Aragain.Aragain : Screens.Console, Time.Clock_Service
   with Summary     => "Play a Z-code story.",
        Description => """
           Aragain plays STORY, a Z-machine story file (interactive
@@ -12,4 +12,4 @@ command Rose.Core.Games.Aragain : Screens.Console, Time.Clock_Service
 is
    Story : in Files.File
      with Help => "the story file to play";
-end Rose.Core.Games.Aragain;
+end Games.Aragain.Aragain;

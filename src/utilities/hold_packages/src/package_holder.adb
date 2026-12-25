@@ -61,8 +61,9 @@ package body Package_Holder is
    function Has_Library return Boolean;
    --  Whether the layer gives the package's library.
 
-   function Installed_First return String;
-   --  The first package that the layer lists.
+   function Is_Listed return Boolean;
+   --  Whether the layer lists the test package, as Listed. It lists the
+   --  packages that the install list installed too (#2079).
 
    function Reinstalled return Boolean;
    --  Install the test package again, from the library's
@@ -125,14 +126,26 @@ package body Package_Holder is
          return False;
    end Has_Library;
 
-   ---------------------
-   -- Installed_First --
-   ---------------------
+   ---------------
+   -- Is_Listed --
+   ---------------
 
-   function Installed_First return String is
+   function Is_Listed return Boolean is
+      Position : Positive := 1;
    begin
-      return Packages.Installed_At (1);
-   end Installed_First;
+      loop
+         declare
+            Text : constant String := Packages.Installed_At (Position);
+         begin
+            if Text = "" then
+               return False;
+            elsif Text = Listed then
+               return True;
+            end if;
+         end;
+         Position := Position + 1;
+      end loop;
+   end Is_Listed;
 
    -----------------
    -- Reinstalled --
@@ -162,7 +175,7 @@ package body Package_Holder is
          end;
       end;
 
-      return Installed_First = Listed;
+      return Is_Listed;
    end Reinstalled;
 
    ------------
@@ -192,8 +205,8 @@ package body Package_Holder is
       end if;
       Checked := True;
 
-      if Installed_First /= Listed then
-         Report ("listed """ & Installed_First & """");
+      if not Is_Listed then
+         Report ("it was not listed");
       elsif not Finds (Command) or else not Finds (Qualified) then
          Report ("its command was not found");
       elsif not Has_Library then
@@ -204,16 +217,16 @@ package body Package_Holder is
          Report ("its archive was not there");
       else
          Packages.Remove (Package_Name, Major);
-         if Installed_First /= "" then
-            Report ("removed, but listed """ & Installed_First & """");
+         if Is_Listed then
+            Report ("removed, but still listed");
          elsif Finds (Command) or else Finds (Qualified) then
             Report ("removed, but its command was found");
          elsif Has_Library then
             Report ("removed, but its library was found");
          elsif Library.Find_Entry (Link_Name) /= 0 then
             Report ("removed, but its library was still linked");
-         elsif Archives.Entry_Count /= 0 then
-            Report ("removed, but an archive was left");
+         elsif Archives.Find_Entry (Archive_Name) /= 0 then
+            Report ("removed, but its archive was left");
          elsif not Reinstalled then
             Report ("removed, but not installed again");
          else

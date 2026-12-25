@@ -237,6 +237,10 @@ The fields are the program's name, its category (\code{bin} or \code{drivers}: t
 \code{launch} starts it once at install, as a persistent server.
 Any more fields are flags, such as \code{test\_only} for a program that only a test install installs, or \code{zip\_archive} for a library file that is a zip archive, which the library shows as a directory (\issue{2162}); the head of the file lists them.
 The list is in the order of the install, which matters for the programs that are launched: \code{exec} comes first, and the keyboard comes before the console.
+
+A program that comes in a package (\adr{0077}) has no line of its own: the package's line installs it.
+The category \code{package}, with the action \code{install} and no flags, names a package's archive, \code{NAME.zip} in \code{/rose/install/packages}, after the base commands; init gives it to the packages server, which installs its commands and links its library (\issue{2079}).
+The first is aragain's, \code{games-aragain}, whose command the top-level \code{Makefile} lists in \code{PACKAGED\_UTILITIES}, strips into \code{build/ARCH/packaged} rather than \code{install/bin}, and builds into an archive in \code{aragain-package}; \code{MEDIA\_PACKAGES} puts the archive on the media.
 \item Build with \code{./clean-build.sh} or \code{make}.
 \code{scripts/check-targets} fails the build if the program isn't built for the user-mode target, and \code{scripts/check-install-list} fails it if the install list and the \code{Makefile} don't name the same programs.
 \end{enumerate}

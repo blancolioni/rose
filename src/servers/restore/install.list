@@ -22,6 +22,16 @@
 # package's files are in library/<package>, which has no directory called
 # cache (ADR 0060, section 2).
 #
+# The category package is for a package's signed archive (ADR 0077,
+# section 8; #2079), NAME.zip in /rose/install/packages, which the
+# Makefile's MEDIA_PACKAGES puts there. Its action is install: restore
+# gives the archive to init, and init gives it to the packages server,
+# which installs it for the system's layer, its commands in exec and its
+# library linked into //library. It has no flags. A package's line comes
+# after the base commands, and its commands and library files have no
+# lines of their own. The update boot leaves the packages as they are
+# (#2088).
+#
 # display_only marks a program or file that only the display server and
 # the programs that draw on it use. A text-only install, with text-only on
 # the kernel's command line, leaves it out, and so does the update of a
@@ -29,7 +39,8 @@
 #
 # restore-install refuses a line it can't read, and says why on the
 # console. scripts/check-install-list checks this file against the
-# Makefile's DRIVERS and UTILITIES when Rose is built.
+# Makefile's DRIVERS, UTILITIES, library files and MEDIA_PACKAGES when
+# Rose is built.
 
 exec               drivers  launch
 
@@ -349,7 +360,6 @@ script             bin      save
 hac                bin      save
 scheme             bin      save
 leander            bin      save
-aragain            bin      save
 sort               bin      save
 since              bin      save
 kind               bin      save
@@ -378,7 +388,8 @@ delve_map          bin      save
 delve              bin      save
 petal              bin      save    requires_input_stream
 
-# The library (ADR 0050): Zork I, for aragain (#1039).
+# The library (ADR 0050): Zork I, for aragain (#1039), which stays in the
+# base library though aragain is a package (#2079).
 
 stories/zork1.z3   library  copy
 
@@ -551,3 +562,10 @@ language-leander/modules/Data/Monoid.skix    library  copy
 language-leander/modules/Data/Ratio.skix     library  copy
 language-leander/modules/Trellis.skix        library  copy
 language-leander/modules/Trellis/Host.skix   library  copy
+
+# The packages (ADR 0077, section 8; #2079), last, after the base commands
+# and the library: init gives each archive, NAME.zip in
+# /rose/install/packages, to the packages server for the system's layer.
+# Games.Aragain has the aragain command, which has no line of its own.
+
+games-aragain      package  install

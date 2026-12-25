@@ -224,6 +224,25 @@ package body Restore.Installer is
    --  The category of the library's files (ADR 0050), and the longest
    --  path of one, which is the longest name that init takes.
 
+   Package_Category  : constant String := "package";
+   Package_Directory : constant String := "packages";
+   Archive_Suffix    : constant String := ".zip";
+   --  The category of a package's archive (ADR 0077, section 8; #2079),
+   --  NAME.zip in the directory packages of /rose/install. The name has
+   --  no version: the archive's manifest has it, so a new version of the
+   --  package changes nothing here.
+
+   Archive_Name_Buffer : String (1 .. Max_Name + Archive_Suffix'Length);
+   --  Install_Package's file name, here rather than on the stack, as the
+   --  paths below are.
+
+   procedure Install_Package
+     (Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Name      : String);
+   --  Give init the archive NAME.zip in Directory, /rose/install/packages,
+   --  which it gives the packages server to install for the system's
+   --  layer, and say on the console whether it was installed.
+
    function Is_Library_Path (Path : String) return Boolean;
    --  True if Path is names separated by '/', none of them empty or
    --  starting with '.'.
@@ -767,21 +786,34 @@ package body Restore.Installer is
          Flags    : Install_Flag_Array)
       is
          Install_Flags : Install_Flag_Array := Flags;
+         Is_Package    : constant Boolean := Category = Package_Category;
+         --  A package's archive is in packages, and the others are in
+         --  the directory their category names.
       begin
          Install_Flags (Is_Driver) := Category = "drivers";
 
          if not Have_Category
            or else Category_Name (1 .. Category_Last) /= Category
          then
-            Open_Directory
-              (Install_Directory, Category, Category_Directory,
-               Have_Category);
+            if Is_Package then
+               Open_Directory
+                 (Install_Directory, Package_Directory, Category_Directory,
+                  Have_Category);
+            else
+               Open_Directory
+                 (Install_Directory, Category, Category_Directory,
+                  Have_Category);
+            end if;
 
             if not Have_Category then
                Rose.Console_IO.Put ("install: cannot find directory ");
                Rose.Console_IO.Put (Install_Path);
                Rose.Console_IO.Put ("/");
-               Rose.Console_IO.Put (Category);
+               if Is_Package then
+                  Rose.Console_IO.Put (Package_Directory);
+               else
+                  Rose.Console_IO.Put (Category);
+               end if;
                Rose.Console_IO.New_Line;
                return;
             end if;
@@ -897,6 +929,7 @@ package body Restore.Installer is
             if Category /= "bin"
               and then Category /= "drivers"
               and then Category /= Library_Category
+              and then Category /= Package_Category
             then
                Refuse (Line_Number, "unknown category", Category);
                return;
@@ -908,8 +941,20 @@ package body Restore.Installer is
                Action := Save;
             elsif Act = "copy" then
                Action := Copy;
+            elsif Act = "install" then
+               Action := Install;
             else
                Refuse (Line_Number, "unknown action", Act);
+               return;
+            end if;
+
+            if (Action = Install) /= (Category = Package_Category) then
+               Refuse (Line_Number,
+                       "a package's action is install, and nothing "
+                       & "else is installed so");
+               return;
+            elsif Action = Install and then Count > 3 then
+               Refuse (Line_Number, "a package has no flags");
                return;
             end if;
 
@@ -1327,6 +1372,14 @@ package body Restore.Installer is
          return;
       end if;
 
+      --  A package's archive, which init gives the packages server
+      --  (#2079). The list has it after the base commands.
+
+      if Action = Install then
+         Install_Package (Directory, Name);
+         return;
+      end if;
+
       if Skip_Test_Program (Name, Flags) then
          return;
       end if;
@@ -1650,10 +1703,11 @@ package body Restore.Installer is
                            Send_Bank_Test (Directory, Exec_Index, 2);
                         end if;
 
-                     when Copy =>
+                     when Copy | Install =>
 
                         --  Copy_Library_File sends a library file, and
-                        --  this isn't called for one.
+                        --  Install_Package a package's archive, and this
+                        --  isn't called for either.
 
                         null;
                   end case;
@@ -1667,6 +1721,76 @@ package body Restore.Installer is
       end if;
       Release (Binary_Reader);
    end Install_Executable;
+
+   ---------------------
+   -- Install_Package --
+   ---------------------
+
+   procedure Install_Package
+     (Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Name      : String)
+   is
+      use Rose.Interfaces.Files.Directory.Client;
+      Archive_Name : String renames Archive_Name_Buffer;
+      Archive_Last : Natural := 0;
+      Index        : Natural;
+   begin
+      Append (Archive_Name, Archive_Last, Name);
+      Append (Archive_Name, Archive_Last, Archive_Suffix);
+
+      --  The line is written once init has replied, since init writes
+      --  its own line while the packages server installs the package.
+
+      Index := Find_File (Directory, Archive_Name (1 .. Archive_Last));
+      if Index = 0 then
+         Rose.Console_IO.Put ("restore: installing package: ");
+         Rose.Console_IO.Put (Name);
+         Rose.Console_IO.Put (": cannot find /rose/install/");
+         Rose.Console_IO.Put (Package_Directory);
+         Rose.Console_IO.Put ("/");
+         Rose.Console_IO.Put_Line (Archive_Name (1 .. Archive_Last));
+         return;
+      end if;
+
+      declare
+         use System.Storage_Elements;
+         Archive : constant Rose.Interfaces.Files.File.Client.File_Client :=
+                     Get_Ordinary_File (Directory, Index);
+         Params  : aliased Rose.Invocation.Invocation_Record;
+         Last    : Storage_Count := 0;
+      begin
+         Invoke_Buffer := (others => 0);
+         for Ch of Name loop
+            Last := Last + 1;
+            Invoke_Buffer (Last) := Character'Pos (Ch);
+         end loop;
+
+         --  As for a library file, but with the archive's File
+         --  interface, which the packages server reads it through
+         --  while init waits for it. The size isn't needed, and there
+         --  are no flags. Init replies with no caps.
+
+         Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+         Rose.System_Calls.Send_Cap
+           (Params,
+            Rose.Interfaces.Files.File.Client.Get_Interface_Cap (Archive));
+         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Word
+           (Params, Rose.Words.Word'(Install_Action'Pos (Install)));
+         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Buffer
+           (Params, Last, Invoke_Buffer'Address, False);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         Rose.Console_IO.Put ("restore: installing package: ");
+         Rose.Console_IO.Put (Name);
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Rose.Console_IO.Put_Line (": FAIL");
+         else
+            Rose.Console_IO.Put_Line (": done");
+         end if;
+      end;
+   end Install_Package;
 
    ---------------------
    -- Is_Library_Path --
@@ -2524,6 +2648,10 @@ package body Restore.Installer is
             return;
          end if;
       elsif Action /= Save then
+
+         --  A library file stays as it is, and so does a package: the
+         --  update boot updates the system's packages in #2088.
+
          return;
       end if;
 

@@ -16,11 +16,11 @@ project Aragain is
        "build/generated");
    for Object_Dir use "build/" & Arch.Name & "/obj";
    for Exec_Dir use "build/" & Arch.Name & "/bin";
-   for Main use ("rose-core-games-aragain_main.adb");
+   for Main use ("games-aragain-aragain_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "aragain-pragmas.config";
-      for Executable ("rose-core-games-aragain_main.adb") use "aragain-driver";
+      for Executable ("games-aragain-aragain_main.adb") use "aragain-driver";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 

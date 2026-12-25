@@ -19,6 +19,7 @@ with Init.Command_Line;
 with Init.Grants;
 with Init.Installer;
 with Init.Library;
+with Init.Packages;
 with Init.Self_Tests;
 with Init.Users;
 
@@ -33,6 +34,10 @@ package body Init.Run is
    Copy_Action : constant := 2;
    --  The action of an install message for a file of the library, the
    --  position of Restore.Installer.Copy (ADR 0050).
+
+   Install_Package_Action : constant := 3;
+   --  The action of an install message for a package's archive, the
+   --  position of Restore.Installer.Install (ADR 0077, section 8; #2079).
 
    Zip_Archive_Flag : constant := 2 ** 30;
    --  Set in the flags of an install message for a library file that is
@@ -209,7 +214,95 @@ package body Init.Run is
    --  Kinds and the library's Linking_Directory, and set Archives_Cap and
    --  Packages_Cap, or say on Console that it didn't start (#2193). Out
    --  of Run_Init, whose stack is bounded: the call takes it over the
-   --  limit under GCC 15 (#2204).
+   --  limit under GCC 15 (#2204). Nothing is done if the packages server
+   --  has started already, for a package that the install list installs
+   --  (#2079).
+
+   procedure Install_Package_Step
+     (Find_Cap    : Rose.Capabilities.Capability;
+      Cap_Sets    : Rose.Capabilities.Capability;
+      Commands    : Rose.Capabilities.Capability;
+      Kinds_Tried : in out Boolean;
+      Kinds       : in out Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Install_Params is restore-install's install message for a
+   --  package's archive (ADR 0077, section 8; #2079): cap 0 is the
+   --  archive's Files.File interface, and the buffer has the package's
+   --  name in the install list. Start the kinds, unless Kinds_Tried, and
+   --  the packages server, if they haven't started, and give it the
+   --  archive for the system's layer. The console says whether it was
+   --  installed, and if it wasn't, Install_Reply is an error. Out of
+   --  Run_Init, whose stack is at its bound under GCC 15 (#2204): the
+   --  rest comes from the package's variables and init's own caps.
+
+   --------------------------
+   -- Install_Package_Step --
+   --------------------------
+
+   procedure Install_Package_Step
+     (Find_Cap    : Rose.Capabilities.Capability;
+      Cap_Sets    : Rose.Capabilities.Capability;
+      Commands    : Rose.Capabilities.Capability;
+      Kinds_Tried : in out Boolean;
+      Kinds       : in out Rose.Capabilities.Capability)
+   is
+      use System.Storage_Elements;
+      Message         : Rose.Invocation.Invocation_Record
+        renames Install_Params;
+      Create_Endpoint : constant Rose.Capabilities.Capability :=
+        Rose.Init_Capabilities.Create_Endpoint_Cap;
+      Console         : constant Rose.Capabilities.Capability :=
+        Init.Boot.Console_Stream_Cap;
+      Success         : Boolean;
+      Max_Name : constant := 64;
+      Length   : constant Storage_Count :=
+        (if Message.Control.Flags (Rose.Invocation.Send_Buffer)
+         then Storage_Count'Min (Message.Buffer_Length, Max_Name)
+         else 0);
+      Buffer   : Storage_Array (1 .. Length);
+      pragma Import (Ada, Buffer);
+      for Buffer'Address use Message.Buffer_Address;
+      Name     : String (1 .. Max_Name);
+      Last     : Natural := 0;
+   begin
+      for Element of Buffer loop
+         Last := Last + 1;
+         Name (Last) := Character'Val (Element);
+      end loop;
+
+      --  The packages server's archives are files of the zip kind, so
+      --  the kinds start first, as for a library file (#2162).
+
+      if not Kinds_Tried then
+         Kinds_Tried := True;
+         Init.Users.Start_Kinds
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint,
+            Cap_Sets        => Cap_Sets,
+            Table           => Kinds);
+         Init.Library.Set_Kinds (Kinds);
+      end if;
+
+      Start_Packages_Step
+        (Find_Cap, Create_Endpoint, Cap_Sets, Console, Commands, Kinds);
+
+      --  The archive's cap goes, whether or not the server started.
+
+      Success := Init.Packages.Install (Packages_Cap, Message.Caps (0));
+
+      if Success then
+         Init.Calls.Send_String (Console, "init: installed package ");
+      else
+         Init.Calls.Send_String (Console, "init: cannot install package ");
+      end if;
+      Init.Calls.Send_String (Console, Name (1 .. Last));
+      Init.Calls.Send_String (Console, (1 => NL));
+
+      if not Success then
+         Rose.System_Calls.Send_Error
+           (Install_Reply, Rose.Invocation.Request_Error);
+      end if;
+   end Install_Package_Step;
 
    procedure Run_Init (Install : Boolean) is
       use Rose.Capabilities, Rose.Words;
@@ -1178,6 +1271,15 @@ package body Init.Run is
                   Rose.System_Calls.Send_Error
                     (Reply, Rose.Invocation.Request_Error);
                end if;
+            elsif Params.Data (1) = Install_Package_Action then
+
+               --  A package's archive (ADR 0077, section 8; #2079), which
+               --  the packages server installs for the system's layer.
+               --  Restore gets no caps back.
+
+               Install_Package_Step
+                 (Find_Cap, Cap_Sets_Cap, Commands_Cap, Kinds_Tried,
+                  Kinds_Cap);
             elsif Params.Data (1) = 96 then
 
                --  The screen driver is running, and cap 0 is its surface.
@@ -2001,10 +2103,15 @@ package body Init.Run is
       Kinds           : Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
-      Library : constant Rose.Capabilities.Capability :=
+      Library : Rose.Capabilities.Capability;
+   begin
+      if Packages_Cap /= Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Library :=
         Init.Library.Library_Linking
           (Find_Cap, Create_Endpoint, Cap_Sets, Console);
-   begin
       Init.Users.Start_Packages
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint,

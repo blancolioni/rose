@@ -171,7 +171,8 @@ A *source* is a place that packages come from: an `http` URL with an index file 
 
 The build makes each package outside the base system as an archive, and the install media carries them in `/rose/install/packages`.
 
-- **The install list gains the category `package`,** with the action `install`. Init gives each archive to `packages` for the system layer, after the base commands are installed. The package's own install-list lines, its commands and each of its library files, go.
+- **The install list gains the category `package`,** with the action `install`. Init gives each archive to `packages` for the system layer, after the base commands are installed. The package's own install-list lines, its commands and each of its library files, go. The line names the archive without a version, `games-aragain  package  install` for `/rose/install/packages/games-aragain.zip`, since the version is in its manifest (#2079).
+- **The first package that the media installs is aragain** (amended by #2079). aragain is one command, with no library role, and nothing depends on it, and it is among ADR 0076's first programs to leave the core. Its package is `Games.Aragain`, so its qualified name is `games.aragain.aragain`, and the command is still `aragain`; Zork I stays in the base library. Leander becomes a package together with trellis (#2081), rather than first: while trellis is in the base system, it reads Leander's modules, and a Leander package before then would be a package that the base system needs, if only for a while.
 - **The base system never needs a package.** A base command doesn't declare a package's library role, link against a package or launch a package's command by a cap that it was given at install. `make check-install-list` refuses one that does. The base system then installs, restores and updates without any package, and a package can always be removed.
 - **Trellis is a package,** which needs Leander. Its package holds the `trellis` command, and its own Haskell modules, `Trellis.hs` and `Trellis/Host.hs`, in its own library directory, not in Leander's. It declares both `Language.Leander_Library`, for the major of Leander that it was built against, and its own library role, so that its scripts are compiled against both (ADR 0062, section 2). Its command leaves `Rose.Core`, the base package, for a package of its own, so its qualified name changes, and `trellis` doesn't.
 - **The console finds the display server by name,** not by a launch cap that the installer gives it (#655). The console on the surface asks the system's layers, the base registry and then the system's packages, for `trellis` each time it starts one. A system without the trellis package is text-only, so the install's `text-only` choice is the choice not to install it, and the update boot tells a text-only system by the package's absence (#1941). The display can be installed later, with `sudo packages florist install trellis`, and its fixes reach a system with `florist update`, without an update boot.
@@ -264,6 +265,8 @@ What is left, and what happens:
 
 ## Example: Leander
 
+Leander is the example because it has a library and a state; it becomes a package together with trellis (#2081), and the first package that the install media installs is aragain, `Games.Aragain` (amended by #2079).
+
 ```
 $ florist install leander
 language.leander 1.5.0, from rose
@@ -330,8 +333,8 @@ updated language.leander to 1.5.0
 ## Steps
 
 1. The package format: the manifest, the signature, and a host tool `make-package` that builds an archive from a command's build and its library files, and checks it. The build makes Leander's archive, but still installs from the install list.
-2. `packages` with the system layer only, and the install list's category `package`, so that init installs Leander from its archive, and the install list loses Leander's lines. Login gives petal the lookup from `packages`. This is enough for ADR 0076's criterion 4.
-3. Trellis as a package: its modules move out of Leander's library into its own, the console finds `trellis` by name in the system's layers, a text-only install is one without the package, and `make check-install-list` refuses a base command that needs a package. The base system then needs no package.
+2. `packages` with the system layer only, and the install list's category `package`, so that init installs aragain from its archive, `Games.Aragain`, and the install list loses aragain's line (amended by #2079: aragain, not Leander, which moves to step 3). Login gives petal the lookup from `packages`. This is enough for ADR 0076's criterion 4.
+3. Leander and trellis as packages, together (#2081): init installs Leander from its archive, and the install list loses Leander's lines; trellis's modules move out of Leander's library into its own, the console finds `trellis` by name in the system's layers, a text-only install is one without the package, and `make check-install-list` refuses a base command that needs a package. The base system then needs no package, and never needed one between steps.
 4. `Exec` retires a program by name; `florist install`, `update` and `remove` from a local archive, for the system, under `sudo packages`.
 5. The user layer: the user server's bank for packages, exec's install into a bank, `home/packages`, and petal's binding of a user's library roles.
 6. Sources, the signed index, and the `rose` source on rose-os.org, which a release publishes to. `make-package` checks a release against the previous one (section 9), and `florist` chooses versions by major (section 9). Idle writes a library role's major into the command's metadata, and petal binds `Previous_Package_State`. Withdrawn versions in the index, and holds.
