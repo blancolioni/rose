@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01, accepted 2026-12-06
 - **Related:** #705 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server, and its #586 and #1270 amendments), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (configuration as a tree), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0052](0052-launch-arguments-by-name.md) (launch arguments by name, which petal's startup argument needs), #731 (the configuration server), #732 (the `Rose.Configuration` library), #587 (display tests)
-- **Amended by:** [ADR 0068](0068-a-users-own-display.md), where a user can override every leaf of the settings but four, not only the background; the console finds the overrides itself and gives them with `Screens.Display.Set_Overrides`, with no `Session_Console.Set_Display_Settings` and no `Screens.Display_Settings`; and Ctrl+Alt+Q applies a change at once (section 5); and where a user's own layouts and key bindings are scripts in those settings, except three chords that trellis keeps (section 7)
+- **Amended by:** [ADR 0068](0068-a-users-own-display.md), where a user can override every leaf of the settings but four, not only the background; the console finds the overrides itself and gives them with `Screens.Display.Set_Overrides`, with no `Session_Console.Set_Display_Settings` and no `Screens.Display_Settings`; and Ctrl+Alt+Q applies a change at once (section 5); and where a user's own layouts and key bindings are scripts in those settings, except three chords that trellis keeps (section 7); and [ADR 0077](0077-installing-packages.md), section 1 (#2246), where the defaults move into trellis's package once trellis is one (#2081), so that a display installed later has them (section 4)
 
 ## Context
 
@@ -82,6 +82,8 @@ Trellis reads the following leaves. Paths are relative to the tree it is given.
 - **The GRUB splash is 1.41 MB as QOI,** compared with 1.07 MB as PNG and 3.1 MB as raw pixels.
 
 ### 4. Defaults are in `//library/display`
+
+Amended by [ADR 0077](0077-installing-packages.md), section 1 (#2246): when trellis becomes a package (#2081), its defaults are files in its package's library, and what trellis is given is the system's settings over them, leaf by leaf. Until then they are where this section puts them.
 
 - **The installer copies the default settings into `library/display/settings`,** from install-list lines in the category `library` (ADR 0050). Each leaf is a file:
   - `display/settings/background/image`: GRUB's splash, `boot/iso/images/rose-splash.png`, converted to QOI at build time. The boot menu and the display then show the same rose.
