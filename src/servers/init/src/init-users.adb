@@ -994,6 +994,60 @@ package body Init.Users is
       return True;
    end Start_Lock;
 
+   -----------------
+   -- Start_Media --
+   -----------------
+
+   procedure Start_Media
+     (Find_Cap : Rose.Capabilities.Capability;
+      Clock    : Rose.Capabilities.Capability;
+      Zones    : Rose.Capabilities.Capability;
+      Root     : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Words.Word;
+      Media_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "media");
+      Launcher     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint     : Rose.Capabilities.Capability;
+      Params       : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Root := Rose.Capabilities.Null_Capability;
+
+      if Media_Launch = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Media_Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  Its roles' caps, as src/drivers/media/rose-core-media.idl
+      --  declares them, each named (ADR 0052), and its result, its root.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap (Params, "Time.Clock_Service", Clock);
+      Rose.Launch_Calls.Send_Cap (Params, "Time.Zones_Service", Zones);
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return;
+      end if;
+
+      Root := Params.Caps (0);
+   end Start_Media;
+
    -------------------
    -- Start_Observe --
    -------------------

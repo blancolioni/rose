@@ -1,0 +1,9 @@
+--  Mixes data into the random driver's pool, without credit (ADR 0016,
+--  section 1). Data can't make the output worse, so any process may hold
+--  a cap to this.
+
+interface Entropy.Sink is
+
+   procedure Add (Data : Stream_Element_Array);
+
+end Entropy.Sink;

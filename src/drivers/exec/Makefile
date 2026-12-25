@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: exec
-	cp ./build/bin/exec ../../../build/$(ARCH)/drivers/exec
+	cp ./build/$(ARCH)/bin/exec ../../../build/$(ARCH)/drivers/exec
 
 # exec is built with the userland run-time system, and serves Exec and the
 # installed programs' Launch interfaces through the user-mode IDL target
@@ -10,6 +10,6 @@ all: exec
 # (projects/user_library.gpr, #1067).
 
 exec:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild $(GPRBUILD_CARGS)

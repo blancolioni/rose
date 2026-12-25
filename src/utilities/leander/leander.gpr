@@ -17,8 +17,8 @@ project Leander_Command is
      ("src",
       "build/generated");
 
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("language-leander-leander_main.adb");
 
    package Builder is
@@ -44,7 +44,7 @@ project Leander_Command is
    package Linker is
       for Default_Switches ("ada") use
         Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib",
-         "../../../rts/user/start/start.o");
+         "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
 end Leander_Command;

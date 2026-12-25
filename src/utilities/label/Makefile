@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: label
-	cp ./build/bin/label-driver ../../../build/$(ARCH)/drivers/label
+	cp ./build/$(ARCH)/bin/label-driver ../../../build/$(ARCH)/drivers/label
 
 # The spec of Rose.Core.Label, its main and its metadata are generated
 # from IDL (ADR 0002) for the user target. Rose.Core and the interfaces
@@ -10,8 +10,8 @@ all: label
 # #1067), and Rose.Drawing from src/library/drawing, as dial has it.
 
 label:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-label.idl
 	gprbuild $(GPRBUILD_CARGS)

@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: pipe
-	cp ./build/bin/pipe-driver ../../../build/$(ARCH)/drivers/pipe
+	cp ./build/$(ARCH)/bin/pipe-driver ../../../build/$(ARCH)/drivers/pipe
 
 # pipe carries a stream from one command to the next in a pipeline (ADR
 # 0055, #341). The spec of Rose.Core.Pipe, its main and its metadata are
@@ -11,8 +11,8 @@ all: pipe
 # from the userland library (projects/user_library.gpr, #1067).
 
 pipe:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-pipe.idl
 	gprbuild $(GPRBUILD_CARGS)

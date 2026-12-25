@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: script
-	cp ./build/bin/script-driver ../../../build/$(ARCH)/drivers/script
+	cp ./build/$(ARCH)/bin/script-driver ../../../build/$(ARCH)/drivers/script
 
 # The script front end (ADR 0063, #1575) as a command (#1632). The spec of
 # Rose.Core.Script, its main and its metadata are generated from IDL (ADR
@@ -12,8 +12,8 @@ all: script
 # other interfaces it uses.
 
 script:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-script.idl
 	gprbuild $(GPRBUILD_CARGS)

@@ -10,6 +10,44 @@ package body Rose.Moments is
    --  The last second that a count of nanoseconds in 64 bits reaches, in
    --  2554.
 
+   function Zone_Offset
+     (Seconds : Integer_64;
+      Offset  : Offset_Function)
+      return Integer_64;
+   --  Offset's offset, in seconds, at Seconds since 1970 UTC: 0 if Offset
+   --  is null.
+
+   ------------------
+   -- Local_To_UTC --
+   ------------------
+
+   function Local_To_UTC
+     (Local  : Interfaces.Integer_64;
+      Offset : Offset_Function)
+      return Interfaces.Integer_64
+   is
+      Before : constant Integer_64 :=
+                 Zone_Offset (Local - Day_Seconds, Offset);
+      After  : constant Integer_64 :=
+                 Zone_Offset (Local + Day_Seconds, Offset);
+   begin
+      --  A zone changes its offset at most once in two days, so the
+      --  offsets a day either side are the only ones Local can have. If
+      --  both read it as a moment that has that offset, Local is in an
+      --  overlap; if neither, in a gap: either way, the offset before the
+      --  change is used.
+
+      if Before = After then
+         return Local - Before;
+      elsif Zone_Offset (Local - Before, Offset) = Before then
+         return Local - Before;
+      elsif Zone_Offset (Local - After, Offset) = After then
+         return Local - After;
+      else
+         return Local - Before;
+      end if;
+   end Local_To_UTC;
+
    -----------
    -- Value --
    -----------
@@ -32,13 +70,6 @@ package body Rose.Moments is
       --  Days since 1970-01-01 of the date Y-M-D, which isn't before it
       --  (Howard Hinnant's algorithm).
 
-      function Zone_Offset (Seconds : Integer_64) return Integer_64;
-      --  Offset's offset, in seconds, at Seconds since 1970 UTC.
-
-      function Local_To_UTC (Local : Integer_64) return Integer_64;
-      --  The moment, in seconds since 1970 UTC, that is the local time
-      --  Local, counted in seconds as if it were UTC, in Offset's zone.
-
       procedure Refuse with No_Return;
       --  Text isn't a moment.
 
@@ -59,31 +90,6 @@ package body Rose.Moments is
       begin
          return Era * 146_097 + Doe - 719_468;
       end Days_From_Civil;
-
-      ------------------
-      -- Local_To_UTC --
-      ------------------
-
-      function Local_To_UTC (Local : Integer_64) return Integer_64 is
-         Before : constant Integer_64 := Zone_Offset (Local - Day_Seconds);
-         After  : constant Integer_64 := Zone_Offset (Local + Day_Seconds);
-      begin
-         --  A zone changes its offset at most once in two days, so the
-         --  offsets a day either side are the only ones Local can have.
-         --  If both read it as a moment that has that offset, Local is
-         --  in an overlap; if neither, in a gap: either way, the offset
-         --  before the change is used.
-
-         if Before = After then
-            return Local - Before;
-         elsif Zone_Offset (Local - Before) = Before then
-            return Local - Before;
-         elsif Zone_Offset (Local - After) = After then
-            return Local - After;
-         else
-            return Local - Before;
-         end if;
-      end Local_To_UTC;
 
       ------------
       -- Number --
@@ -116,24 +122,6 @@ package body Rose.Moments is
            "'" & Text & "' is not a moment from 1970 to 2554: give "
            & Forms;
       end Refuse;
-
-      -----------------
-      -- Zone_Offset --
-      -----------------
-
-      function Zone_Offset (Seconds : Integer_64) return Integer_64 is
-         Last : constant Integer_64 := Integer_64'Last / Nanoseconds;
-      begin
-         if Offset = null then
-            return 0;
-         elsif Seconds <= 0 then
-            return Integer_64 (Offset (0));
-         elsif Seconds >= Last then
-            return Integer_64 (Offset (Integer_64'Last));
-         else
-            return Integer_64 (Offset (Seconds * Nanoseconds));
-         end if;
-      end Zone_Offset;
 
       Month_Days : constant array (1 .. 12) of Positive :=
         (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
@@ -232,7 +220,7 @@ package body Rose.Moments is
       Local := Days_From_Civil (Year, Month, Day) * Day_Seconds
         + Integer_64 (Hour * 3_600 + Minute * 60 + Second);
 
-      Result := (if Is_Local then Local_To_UTC (Local)
+      Result := (if Is_Local then Local_To_UTC (Local, Offset)
                  else Local - Given_Offset);
 
       if Result < 0 or else Result > Last_Seconds then
@@ -240,5 +228,27 @@ package body Rose.Moments is
       end if;
       return Unsigned_64 (Result) * Nanoseconds;
    end Value;
+
+   -----------------
+   -- Zone_Offset --
+   -----------------
+
+   function Zone_Offset
+     (Seconds : Integer_64;
+      Offset  : Offset_Function)
+      return Integer_64
+   is
+      Last : constant Integer_64 := Integer_64'Last / Nanoseconds;
+   begin
+      if Offset = null then
+         return 0;
+      elsif Seconds <= 0 then
+         return Integer_64 (Offset (0));
+      elsif Seconds >= Last then
+         return Integer_64 (Offset (Integer_64'Last));
+      else
+         return Integer_64 (Offset (Seconds * Nanoseconds));
+      end if;
+   end Zone_Offset;
 
 end Rose.Moments;

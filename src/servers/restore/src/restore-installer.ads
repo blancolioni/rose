@@ -43,8 +43,7 @@ package Restore.Installer is
       Provides_Input_Sources,
       Requires_Input_Sources,
       Provides_Block_Devices,
-      Requires_Block_Devices,
-      Provides_Media);
+      Requires_Block_Devices);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -141,14 +140,10 @@ package Restore.Installer is
    --  list, and is the only Requires_ flag that gives a cap on its line.
    --  Both come after init's bits, so they don't move.
 
-   --  Provides_Media: the program is media, a command whose first result
-   --  is its root directory, the USB sticks' file systems, which init
-   --  links into the system directory as media, read-only (ADR 0078,
-   --  section 2). It comes after init's bits, so they don't move.
-   --
    --  A command launched by the install is given the clock as its role
-   --  Time.Clock_Service, if the clock is installed before it, as media
-   --  is, for the times of its directories.
+   --  Time.Clock_Service, if the clock is installed before it. media is
+   --  saved, not launched: init launches it after zones, with the clock
+   --  and zones's Time.Zones (#2160).
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

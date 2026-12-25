@@ -6,7 +6,9 @@ package Media is
    --  //media (ADR 0078, #2035). It takes each stick's block array from
    --  usb-storage's Storage.Block_Devices, reads it with Fat_Trees, and
    --  serves each file system's tree with Read_Only_Trees.Services. It
-   --  calls only usb-storage, for blocks, and never a client.
+   --  calls only usb-storage, for blocks, and zones, for the system's
+   --  zone, in which it reads a stick's times (ADR 0079, section 7;
+   --  #2160), and never a client.
 
    pragma Pure (Media);
 

@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/checkpoint.reloc.o
 OBJECTS= \
 	$(BUILDDIR)/checkpoint.o \
@@ -35,11 +35,11 @@ OBJECTS= \
 	$(BUILDDIR)/rose-words.o
 
 all: checkpoint $(RELOC)
-	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/checkpoint $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
+	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/checkpoint $(BUILDDIR)/b__checkpoint-driver.o $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 checkpoint:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 
 $(RELOC): $(OBJECTS)

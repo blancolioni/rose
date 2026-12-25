@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__bootcaps-driver.o)
 ENTRY (main)
 
 SECTIONS

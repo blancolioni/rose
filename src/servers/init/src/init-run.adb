@@ -259,8 +259,8 @@ package body Init.Run is
       --  dns's Network.Resolver, from the installer (#300).
       Media_Cap                : Rose.Capabilities.Capability :=
                                    Null_Capability;
-      --  media's root directory, from the installer, which the system
-      --  directory links as media (ADR 0078, section 2).
+      --  media's root directory, from Init.Users.Start_Media, which the
+      --  system directory links as media (ADR 0078, section 2).
       Clock_Admin_Cap          : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock_Admin interface, which init gives to the rights
@@ -1159,13 +1159,6 @@ package body Init.Run is
                --  dns is running. Cap 0 is its Resolver (#300).
 
                Network_Resolver_Cap := Params.Caps (0);
-            elsif Params.Data (1) = 100 then
-
-               --  media is running. Cap 0 is its root directory (ADR
-               --  0078, section 2). 90, which it had first, is the retire
-               --  test's (#2198).
-
-               Media_Cap := Params.Caps (0);
             elsif Params.Data (1) = 97 then
 
                --  The clock is running. Its Clock_Admin interface is cap
@@ -1465,6 +1458,20 @@ package body Init.Run is
       if Zones_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start zones" & NL);
+      end if;
+
+      --  The USB sticks' file systems (ADR 0078), after zones, which
+      --  gives it the system's zone, in which it reads the sticks' times
+      --  (ADR 0079, section 7; #2160).
+
+      Init.Users.Start_Media
+        (Find_Cap => Find_Cap,
+         Clock    => Clock_Cap,
+         Zones    => Zones_Cap,
+         Root     => Media_Cap);
+      if Media_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start media" & NL);
       end if;
 
       --  The table of the kinds of file, which the packages server's

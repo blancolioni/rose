@@ -1,0 +1,1 @@
+role Entropy.Random_Service : Entropy.Random;

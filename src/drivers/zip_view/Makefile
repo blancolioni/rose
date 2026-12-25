@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: zip_view
-	cp ./build/bin/zip_view ../../../build/$(ARCH)/drivers/zip_view
+	cp ./build/$(ARCH)/bin/zip_view ../../../build/$(ARCH)/drivers/zip_view
 
 # zip_view is the zip kind's viewer (ADR 0074, section 9): a transient
 # command, Rose.Core.Zip_View, that serves another file's bytes as a zip
@@ -13,8 +13,8 @@ all: zip_view
 # trees-library targets build first.
 
 zip_view:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-zip_view.idl
 	gprbuild $(GPRBUILD_CARGS)

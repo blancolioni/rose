@@ -19,3 +19,14 @@ into a directory and run, from src/tests/crypto,
 Wycheproof is Copyright 2016-2026 The Wycheproof Authors, and is
 licensed under the Apache License, Version 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
+
+chacha20.txt holds the ChaCha20 vectors of RFC 8439 (#1871): sections
+2.3.2 and 2.4.2, and appendices A.1 and A.2. rfc8439.py converts them
+from the RFC's text, https://www.rfc-editor.org/rfc/rfc8439.txt; from
+src/tests/crypto,
+
+    python3 rfc8439.py rfc8439.txt > vectors/chacha20.txt
+
+RFC 8439 is Copyright (c) 2018 IETF Trust and the persons identified
+as the document authors, and its code components are licensed under
+the Simplified BSD License.

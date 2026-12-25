@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: packages
-	cp ./build/bin/packages ../../../build/$(ARCH)/drivers/packages
+	cp ./build/$(ARCH)/bin/packages ../../../build/$(ARCH)/drivers/packages
 
 # packages serves the packages installed for everyone (ADR 0077, section
 # 2; #2192, #2193). It is built with the userland run-time system, and is
@@ -19,10 +19,11 @@ all: packages
 PACKAGE_KEYS ?= $(ROOT)/build/package-keys/test.public
 
 packages:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
+	mkdir -p build/$(ARCH)/generated
 	python3 $(ROOT)/scripts/make-trusted-keys --target $(ARCH) \
-	    --output build/generated/packages_build.ads $(PACKAGE_KEYS)
+	    --output build/$(ARCH)/generated/packages_build.ads $(PACKAGE_KEYS)
 	$(USER_IDLE) rose-core-packages.idl
 	gprbuild $(GPRBUILD_CARGS)

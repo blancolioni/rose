@@ -3,6 +3,8 @@ with Interfaces;
 with Rose.Capabilities;
 with Rose.Moments;
 
+with Petal.Pipes;
+
 package Petal.Adapters is
 
    --  Petal's text adapters (ADR 0013, section 5; ADR 0049; #1217,
@@ -43,7 +45,8 @@ package Petal.Adapters is
       Release   : Rose.Capabilities.Capability;
       Owns_Caps : Boolean;
       Offset    : Rose.Moments.Offset_Function := null;
-      Zone      : String := "")
+      Zone      : String := "";
+      Pipe      : Petal.Pipes.Pipe_Id := Petal.Pipes.No_Pipe)
       return Adapter_Id;
    --  Start an adapter that renders the list written to it, canonically
    --  if Canonical, or else as a table with Columns, Defaults, Now,
@@ -52,6 +55,9 @@ package Petal.Adapters is
    --  Output, a stream's Write cap. Release is the stream's Release cap,
    --  which Finish invokes after the last of the text, or the null cap.
    --  If Owns_Caps, the adapter deletes Output and Release when it ends.
+   --  If Pipe is one of petal's own pipes, Output and Release are its
+   --  writer's, and the adapter writes and ends the input with calls to
+   --  Petal.Pipes, since a call to petal's own endpoints is never taken.
    --  No_Adapter if Max_Adapters are running.
 
    function Write_Cap

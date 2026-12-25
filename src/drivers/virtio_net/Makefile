@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: virtio_net
-	cp ./build/bin/virtio_net ../../../build/$(ARCH)/drivers/virtio_net
+	cp ./build/$(ARCH)/bin/virtio_net ../../../build/$(ARCH)/drivers/virtio_net
 
 # virtio_net is built with the userland run-time system, and serves
 # Network_Device through the user-mode IDL target (#295), as ps2 does.
@@ -11,8 +11,8 @@ all: virtio_net
 # its main and its metadata are generated in build/generated.
 
 virtio_net:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-virtio_net.idl
 	gprbuild $(GPRBUILD_CARGS)

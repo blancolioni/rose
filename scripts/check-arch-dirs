@@ -1,0 +1,48 @@
+#!/bin/sh
+# check-arch-dirs: check that every project built for Rose puts what it
+# builds below its architecture (#2205), so that one tree holds builds
+# for i686 and x86_64 at once.
+#
+# A project is built for Rose if it withs arch.gpr. Each of its
+# Object_Dir, Exec_Dir, Library_Dir and Library_ALI_Dir has to name
+# Arch.Name, or the architecture (the kernel's projects, one for each), or
+# a variable whose value does, in the project or in a project that it
+# names as Project.Variable beside it. Host projects, which don't with
+# arch.gpr, build for the host only, and the submodules are other
+# projects' own.
+
+cd "$(dirname "$0")/.." || exit 2
+
+status=0
+for project in $(git ls-files '*.gpr'); do
+    grep -q 'arch\.gpr"' "$project" || continue
+    dir=$(dirname "$project")
+    grep -n -E 'for +(Object_Dir|Exec_Dir|Library_Dir|Library_ALI_Dir) +use' \
+        "$project" > "${TMPDIR:-/tmp}/check-arch-dirs.$$" || continue
+    while IFS= read -r line; do
+        value=${line#*use}
+        case $value in
+            *Arch*|*i686*|*x86_64*) continue ;;
+        esac
+        # A variable, perhaps Project.Variable: its definition has to
+        # name the architecture.
+        name=$(echo "$value" | sed -n 's/^ *\([A-Za-z_.]*\).*/\1/p')
+        file=$project
+        case $name in
+            *.*)
+                other=$(echo "${name%%.*}" | tr 'A-Z' 'a-z')
+                file=$dir/$other.gpr
+                name=${name#*.}
+                ;;
+        esac
+        if [ -n "$name" ] && [ -f "$file" ] \
+           && grep -E "^ *$name *:=" "$file" | grep -q -E 'Arch|i686|x86_64'
+        then
+            continue
+        fi
+        echo "check-arch-dirs: $project:${line%%:*}: the directory doesn't depend on the architecture (#2205)" >&2
+        status=1
+    done < "${TMPDIR:-/tmp}/check-arch-dirs.$$"
+    rm -f "${TMPDIR:-/tmp}/check-arch-dirs.$$"
+done
+exit $status

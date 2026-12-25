@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: http
-	cp ./build/bin/http ../../../build/$(ARCH)/drivers/http
+	cp ./build/$(ARCH)/bin/http ../../../build/$(ARCH)/drivers/http
 
 # http serves the http scheme (ADR 0057, section 3, #1382). It is a
 # command, Rose.Core.Http, which init launches with the launch interface
@@ -15,8 +15,8 @@ all: http
 # replaces with its new version.
 
 http:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-http.idl
 	$(USER_IDLE) --command-client \

@@ -6,8 +6,9 @@ with "../../../projects/user_library.gpr";
 project Packages is
 
    --  Built with the userland run-time system, as zones is. The Makefile
-   --  generates the command's own units in build/generated, with
-   --  Packages_Build, the keys that it trusts. Rose.Interface_Level, the
+   --  generates the command's own units in build/generated, and
+   --  Packages_Build, the keys that it trusts and its target, in
+   --  build/<arch>/generated. Rose.Interface_Level, the
    --  series and level that a package must be built for, is in
    --  build/version.
 
@@ -15,9 +16,10 @@ project Packages is
       ("src",
        "build/generated",
        "../../library/replacement",
+       "build/" & Arch.Name & "/generated",
        "../../../build/version");
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("rose-core-packages_main.adb");
 
    package Builder is
@@ -36,7 +38,7 @@ project Packages is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is
