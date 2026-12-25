@@ -3,7 +3,18 @@ with System.Storage_Elements;
 with Rose.Invocation;
 with Rose.System_Calls;
 
+with Rose.Interfaces.Caps.Releasable_Cap_Set;
+
 package body Init.Calls is
+
+   Set_Member_Ids : constant Rose.System_Calls.Endpoint_Id_Array :=
+                      (Rose.Interfaces.Caps.Releasable_Cap_Set
+                         .Append_Endpoint,
+                       Rose.Interfaces.Caps.Releasable_Cap_Set
+                         .Get_Cap_Endpoint,
+                       Rose.Interfaces.Caps.Releasable_Cap_Set
+                         .Length_Endpoint);
+   --  A cap set's Append, Get_Cap and Length, in that order (#2206).
 
    Max_Interface_Caps : constant := 64;
    --  The most caps an interface has: a process has at most 64 endpoints.
@@ -153,18 +164,16 @@ package body Init.Calls is
       Append       : Rose.Capabilities.Capability;
       Get_Cap      : Rose.Capabilities.Capability;
       Length       : Rose.Capabilities.Capability;
-      Cap_Params   : aliased Rose.Invocation.Invocation_Record;
+      Members      : Rose.Capabilities.Capability_Array (1 .. 3);
    begin
 
-      --  The set is a Releasable_Cap_Set (#825), whose interface gives
-      --  Release as well, after Cap_Set's three.
+      --  The set is a Releasable_Cap_Set (#825). Its members are bound
+      --  by endpoint id (#2206).
 
-      Rose.System_Calls.Initialize_Send (Cap_Params, Cap_Set);
-      Rose.System_Calls.Receive_Caps (Cap_Params, 4);
-      Rose.System_Calls.Invoke_Capability (Cap_Params);
-      Append := Cap_Params.Caps (0);
-      Get_Cap := Cap_Params.Caps (1);
-      Length  := Cap_Params.Caps (2);
+      Rose.System_Calls.Bind_Caps (Cap_Set, Set_Member_Ids, Members);
+      Append  := Members (1);
+      Get_Cap := Members (2);
+      Length  := Members (3);
 
       Append_Each (Append, Caps);
       Rose.System_Calls.Delete_Cap (Append);
@@ -315,16 +324,12 @@ package body Init.Calls is
             No_Arguments : Array_Of_Words (1 .. 0);
             Cap_Set : constant Rose.Capabilities.Capability :=
                              Call (Create_Cap_Set, No_Arguments);
-            Append       : Rose.Capabilities.Capability;
-            Get_Cap      : Rose.Capabilities.Capability;
-            Cap_Params   : aliased Rose.Invocation.Invocation_Record;
+            Members      : Rose.Capabilities.Capability_Array (1 .. 3);
+            Append       : Rose.Capabilities.Capability renames Members (1);
+            Get_Cap      : Rose.Capabilities.Capability renames Members (2);
          begin
-            Rose.System_Calls.Initialize_Send (Cap_Params, Cap_Set);
-            Rose.System_Calls.Receive_Caps (Cap_Params, 3);
-            Rose.System_Calls.Invoke_Capability (Cap_Params);
-            Append := Cap_Params.Caps (0);
-            Get_Cap := Cap_Params.Caps (1);
-            Set_Caps := (Cap_Set, Append, Get_Cap, Cap_Params.Caps (2));
+            Rose.System_Calls.Bind_Caps (Cap_Set, Set_Member_Ids, Members);
+            Set_Caps := (Cap_Set, Append, Get_Cap, Members (3));
             Append_Each (Append, Launch_Caps);
             Rose.System_Calls.Send_Cap (Params, Get_Cap);
 
@@ -355,15 +360,23 @@ package body Init.Calls is
 
    procedure Open_Interface
      (Cap            : Rose.Capabilities.Capability;
+      Ids            : Array_Of_Endpoint_Ids;
       Interface_Caps : out Array_Of_Capabilities)
    is
-      Caps : Rose.Capabilities.Capability_Array (1 .. Max_Interface_Caps);
+      Caps     : Rose.Capabilities.Capability_Array (1 .. Max_Interface_Caps);
+      Bind_Ids : Rose.System_Calls.Endpoint_Id_Array (1 .. Max_Interface_Caps);
       --  Bounded, so that the stack holds a frame of a known size (#1004).
-      Count : constant Natural :=
-                Natural'Min (Interface_Caps'Length, Caps'Length);
+      Count    : constant Natural :=
+                   Natural'Min (Natural'Min (Interface_Caps'Length,
+                                             Ids'Length),
+                                Caps'Length);
    begin
       Interface_Caps := (others => Rose.Capabilities.Null_Capability);
-      Rose.System_Calls.Get_Interface_Caps (Cap, Caps (1 .. Count));
+      for I in 1 .. Count loop
+         Bind_Ids (I) := Ids (Ids'First + I - 1);
+      end loop;
+      Rose.System_Calls.Bind_Caps
+        (Cap, Bind_Ids (1 .. Count), Caps (1 .. Count));
       for I in 1 .. Count loop
          Interface_Caps (Interface_Caps'First + I - 1) := Caps (I);
       end loop;

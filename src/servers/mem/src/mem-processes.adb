@@ -1912,23 +1912,15 @@ package body Mem.Processes is
    begin
       if Segment.Private_Region then
 
-         --  Ask the Region for its Region_Access, which is its first
-         --  ancestor, as Rose.Interfaces.Storage.Region.Client.Conversions
+         --  Ask the Region for its Region_Access, which is its ancestor,
+         --  as Rose.Interfaces.Storage.Region.Client.Conversions
          --  .To_Region_Access does, without opening a client of the Region
          --  itself.
 
-         declare
-            Params : aliased Rose.Invocation.Invocation_Record;
-         begin
-            Rose.System_Calls.Initialize_Send (Params, Cap);
-            Rose.System_Calls.Send_Word (Params, Natural (1));
-            Rose.System_Calls.Receive_Caps (Params, 1);
-            Rose.System_Calls.Invoke_Capability (Params);
-            Access_Cap :=
-              (if Params.Control.Flags (Rose.Invocation.Error)
-               then Rose.Capabilities.Null_Capability
-               else Params.Caps (0));
-         end;
+         Access_Cap :=
+           Rose.System_Calls.Ancestor_Cap
+             (Cap,
+              Rose.Interfaces.Storage.Region_Access.Region_Access_Interface);
          Segment.Owner := Cap;
       end if;
 

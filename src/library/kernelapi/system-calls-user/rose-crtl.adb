@@ -195,16 +195,15 @@ package body Rose.CRTL is
       use type Rose.Capabilities.Capability;
       Params    : aliased Rose.Invocation.Invocation_Record;
       Heap_Cap  : Rose.Capabilities.Capability;
-      Heap_Caps : Rose.Capabilities.Capability_Array
-                    (1 .. Rose.Interfaces.Processes.Heap.Subprogram_Count);
+      Heap_Caps : Rose.Capabilities.Capability_Array (1 .. 2);
    begin
       Heap_Started := True;
 
       Rose.System_Calls.Initialize_Send
         (Params,
-         Rose.System_Calls.Get_Interface_Cap
+         Rose.System_Calls.Bound_Cap
            (Rose.Capabilities.Standard.Process_Interface_Cap,
-            Rose.Interfaces.Processes.Process.Heap_Interface_Index));
+            Rose.Interfaces.Processes.Process.Heap_Interface_Endpoint));
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
       if Params.Control.Flags (Rose.Invocation.Error) then
@@ -212,14 +211,16 @@ package body Rose.CRTL is
       end if;
       Heap_Cap := Params.Caps (0);
 
-      Rose.System_Calls.Get_Interface_Caps (Heap_Cap, Heap_Caps);
+      Rose.System_Calls.Bind_Caps
+        (Heap_Cap,
+         (Rose.Interfaces.Processes.Heap.Current_Bound_Endpoint,
+          Rose.Interfaces.Processes.Heap.Request_New_Bound_Endpoint),
+         Heap_Caps);
       if Heap_Caps (1) = Rose.Capabilities.Null_Capability then
          return;
       end if;
-      Current_Bound_Cap :=
-        Heap_Caps (Rose.Interfaces.Processes.Heap.Current_Bound_Index + 1);
-      Request_Bound_Cap :=
-        Heap_Caps (Rose.Interfaces.Processes.Heap.Request_New_Bound_Index + 1);
+      Current_Bound_Cap := Heap_Caps (1);
+      Request_Bound_Cap := Heap_Caps (2);
 
       declare
          Base : constant System.Address := Current_Bound;

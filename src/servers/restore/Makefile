@@ -54,6 +54,8 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-screens-terminal.o \
 	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-lockable_terminal.o \
+	$(BUILDDIR)/rose-interfaces-time-clock_admin.o \
+	$(BUILDDIR)/rose-interfaces-devices-event_source.o \
 	$(BUILDDIR)/rose-interfaces-devices-network_device.o \
 	$(BUILDDIR)/rose-interfaces-devices-network_device-client.o \
 	$(BUILDDIR)/rose-interfaces-caps-constructor-client.o

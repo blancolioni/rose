@@ -30,9 +30,9 @@ package body Rose.System_Calls.Own_Bank is
       --  endpoint gives the bank.
 
       Endpoint :=
-        Get_Interface_Cap
+        Bound_Cap
           (Rose.Capabilities.Standard.Process_Interface_Cap,
-           Rose.Interfaces.Processes.Process.Bank_Index);
+           Rose.Interfaces.Processes.Process.Bank_Endpoint);
 
       if Endpoint /= Rose.Capabilities.Null_Capability then
          Initialize_Send (Params, Endpoint);

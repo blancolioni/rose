@@ -6,6 +6,7 @@ with System.Storage_Elements;
 
 with Rose.Capabilities;
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.Signals;
 with Rose.System_Calls;
 with Rose.Words;
@@ -13,6 +14,7 @@ with Rose.Words;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Process;
 with Rose.Interfaces.Common.Named.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Process_Control;
@@ -35,12 +37,11 @@ package body Tests.Processes is
 
    function Answers
      (Interface_Cap : Rose.Capabilities.Capability;
-      Operation     : Natural)
+      Operation     : Rose.Objects.Endpoint_Id)
       return Boolean;
-   --  True if the object that Interface_Cap names gives a cap for its
-   --  operation number Operation, counted from 0 in the order of its
-   --  interface. It asks for that one cap, as a client does when it
-   --  loads its caps (idle#101).
+   --  True if the interface that Interface_Cap names has the operation
+   --  whose endpoint id is Operation. It binds that one cap, as a client
+   --  does when it opens the interface (ADR 0075).
 
    function Fail (Message : String) return Boolean;
    --  Report Message, and fail the test.
@@ -51,23 +52,18 @@ package body Tests.Processes is
 
    function Answers
      (Interface_Cap : Rose.Capabilities.Capability;
-      Operation     : Natural)
+      Operation     : Rose.Objects.Endpoint_Id)
       return Boolean
    is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      use type Rose.Capabilities.Capability;
+      Cap : constant Rose.Capabilities.Capability :=
+        Rose.System_Calls.Bound_Cap (Interface_Cap, Operation);
    begin
-      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
-      Rose.System_Calls.Send_Word (Params, Natural (0));
-      Rose.System_Calls.Send_Word (Params, Operation);
-      Rose.System_Calls.Send_Word (Params, Natural (1));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      if Params.Control.Flags (Rose.Invocation.Error) then
+      if Cap = Rose.Capabilities.Null_Capability then
          return False;
       end if;
 
-      Rose.System_Calls.Delete_Cap (Params.Caps (0));
+      Rose.System_Calls.Delete_Cap (Cap);
       return True;
    end Answers;
 
@@ -148,12 +144,16 @@ package body Tests.Processes is
       --  The launcher holds the probe's Process_Control cap, not the
       --  probe's own Process cap (#99). Process_Control has four
       --  operations, Published_Interface, Destroy, Get_Object_Id and
-      --  Signal_Cap, so the cap answers for the fourth but not for a
-      --  fifth: it can't change the probe's segments, or exit or publish
-      --  as the probe.
+      --  Signal_Cap, so the cap answers for Signal_Cap but not for
+      --  Process's Publish_Interface: it can't change the probe's
+      --  segments, or exit or publish as the probe.
 
-      if not Answers (First.Process_Control_Cap, 3)
-        or else Answers (First.Process_Control_Cap, 4)
+      if not Answers
+          (First.Process_Control_Cap,
+           Rose.Interfaces.Processes.Process_Control.Signal_Cap_Endpoint)
+        or else Answers
+          (First.Process_Control_Cap,
+           Rose.Interfaces.Processes.Process.Publish_Interface_Endpoint)
       then
          return Fail ("the launcher holds more than a Process_Control cap");
       end if;
