@@ -20,6 +20,7 @@ interface Entropy.Random : Streams.Reader is
    --  Invoke Cap once the generator is seeded: at once, if it is seeded
    --  already. Cap should be a signal cap for one of the caller's own
    --  bits (ADR 0006), so that the notice is never lost. A restore
-   --  forgets the caps it was given.
+   --  keeps the caps it was given, and signals them once the generator
+   --  is seeded again.
 
 end Entropy.Random;

@@ -1,4 +1,3 @@
-with Interfaces;
 with System.Machine_Code;
 
 package body Rose.Random is
@@ -7,11 +6,6 @@ package body Rose.Random is
    use System.Machine_Code;
 
    Mixed_State : Unsigned_64 := 0;
-
-   procedure Hardware_Word
-     (Value   : out Unsigned_32;
-      Success : out Boolean);
-   --  A word from RDRAND, which can fail when its source is exhausted.
 
    function Mixed_Word return Unsigned_64;
    --  The timestamp counter added to the state, and mixed with
@@ -79,25 +73,76 @@ package body Rose.Random is
       return (Features and 2 ** 30) /= 0;
    end Has_Hardware;
 
+   --------------------------
+   -- Has_Seed_Instruction --
+   --------------------------
+
+   function Has_Seed_Instruction return Boolean is
+      Highest  : Unsigned_32;
+      Features : Unsigned_32;
+   begin
+      --  CPUID leaf 0 gives the highest leaf, and leaf 7 (subleaf 0) sets
+      --  EBX bit 18 if the processor has RDSEED.
+
+      Asm ("xorl %%eax, %%eax" & ASCII.LF & ASCII.HT & "cpuid",
+           Outputs  => Unsigned_32'Asm_Output ("=a", Highest),
+           Clobber  => "ebx, ecx, edx",
+           Volatile => True);
+      if Highest < 7 then
+         return False;
+      end if;
+
+      Asm ("movl $7, %%eax" & ASCII.LF & ASCII.HT
+           & "xorl %%ecx, %%ecx" & ASCII.LF & ASCII.HT & "cpuid",
+           Outputs  => Unsigned_32'Asm_Output ("=b", Features),
+           Clobber  => "eax, ecx, edx",
+           Volatile => True);
+      return (Features and 2 ** 18) /= 0;
+   end Has_Seed_Instruction;
+
    ----------------
    -- Mixed_Word --
    ----------------
 
    function Mixed_Word return Unsigned_64 is
-      Low, High : Unsigned_32;
-      Z         : Unsigned_64;
+      Z : Unsigned_64;
    begin
-      Asm ("rdtsc",
-           Outputs  => (Unsigned_32'Asm_Output ("=a", Low),
-                        Unsigned_32'Asm_Output ("=d", High)),
-           Volatile => True);
-      Mixed_State :=
-        Mixed_State + Shift_Left (Unsigned_64 (High), 32)
-        + Unsigned_64 (Low) + 16#9E37_79B9_7F4A_7C15#;
+      Mixed_State := Mixed_State + Timestamp + 16#9E37_79B9_7F4A_7C15#;
       Z := Mixed_State;
       Z := (Z xor Shift_Right (Z, 30)) * 16#BF58_476D_1CE4_E5B9#;
       Z := (Z xor Shift_Right (Z, 27)) * 16#94D0_49BB_1331_11EB#;
       return Z xor Shift_Right (Z, 31);
    end Mixed_Word;
+
+   ---------------
+   -- Seed_Word --
+   ---------------
+
+   procedure Seed_Word
+     (Value   : out Unsigned_32;
+      Success : out Boolean)
+   is
+      Carry : Unsigned_8;
+   begin
+      Asm ("rdseed %0" & ASCII.LF & ASCII.HT & "setc %1",
+           Outputs  => (Unsigned_32'Asm_Output ("=r", Value),
+                        Unsigned_8'Asm_Output ("=q", Carry)),
+           Volatile => True);
+      Success := Carry /= 0;
+   end Seed_Word;
+
+   ---------------
+   -- Timestamp --
+   ---------------
+
+   function Timestamp return Unsigned_64 is
+      Low, High : Unsigned_32;
+   begin
+      Asm ("rdtsc",
+           Outputs  => (Unsigned_32'Asm_Output ("=a", Low),
+                        Unsigned_32'Asm_Output ("=d", High)),
+           Volatile => True);
+      return Shift_Left (Unsigned_64 (High), 32) + Unsigned_64 (Low);
+   end Timestamp;
 
 end Rose.Random;
