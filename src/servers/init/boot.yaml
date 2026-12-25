@@ -239,6 +239,9 @@ stages:
         # The install media is hd1, which only the install init uses.
         hd1: {endpoint: Storage.Block_Array.Block_Array_Interface,
               identifier: 1, when: install}
+        # For the random driver, which takes the completions' timings
+        # (ADR 0016, section 4; #1875).
+        ata_timings: Entropy.Timings.Timings_Interface
 
     - launch: store
       oid: 7

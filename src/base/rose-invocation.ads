@@ -76,8 +76,9 @@ is
    --                  so that rescinding the interface cap's grant revokes
    --                  it too. Bind fails with Invalid_Operation on an
    --                  endpoint whose server declared no members, and on a
-   --                  cap of any other kind: the client then asks the
-   --                  server for its caps by position.
+   --                  cap of any other kind, and then the client can't
+   --                  open the interface: there is no asking the server
+   --                  for caps by position (#2206).
 
    type Invocation_Flag is
      (Writable_Buffer,

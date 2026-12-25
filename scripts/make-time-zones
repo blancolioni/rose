@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make-time-zones TARBALL OUTPUT: write //library/time-zones.zip (ADR
+"""make-time-zones TARBALL OUTPUT: write //library/time-zones (ADR
 0079, section 2; #2155) from the tz database's source release TARBALL.
 
 The zone sources are compiled with zic -b slim, one TZif file to a zone,
@@ -13,9 +13,10 @@ same release makes the same archive on every build. The archive is
 checked before it is written: it must hold UTC, Europe/Amsterdam and an
 alias, and every zone must be TZif version 2 or later.
 
-The archive is an ordinary file in the library for now. zones reads it
-with the zip library, and people browse it as a view:
-//library/time-zones.zip;archives.zip_archive/Europe."""
+The archive is a zip archive that the install copies as a file of the
+zip kind (#2162), so people browse it as a directory:
+//library/time-zones/Europe. zones reads its bytes with the zip
+library."""
 
 import io
 import os

@@ -13,9 +13,12 @@ package Random with Pure is
    Timer_Cap           : constant Rose.Capabilities.Capability := 5;
    Ticks_Cap           : constant Rose.Capabilities.Capability := 6;
    Command_Line_Cap    : constant Rose.Capabilities.Capability := 7;
+   Timings_Cap         : constant Rose.Capabilities.Capability := 8;
+   Console_Cap         : constant Rose.Capabilities.Capability := 9;
    --  The caps of random.driver: endpoints, signals, the timer, the
-   --  kernel's tick count, and the kernel's command line. They come after
-   --  the command's Process cap and its own endpoint (#1094), and an
-   --  update keeps them in these slots.
+   --  kernel's tick count, the kernel's command line, ata's
+   --  Entropy.Timings, and the boot console's Writer (#1875). They come
+   --  after the command's Process cap and its own endpoint (#1094), and
+   --  an update keeps them in these slots.
 
 end Random;

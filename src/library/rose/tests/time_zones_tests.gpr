@@ -8,7 +8,7 @@ project Time_Zones_Tests is
    --     ./build/test_time_zones DIRECTORY
    --
    --  where DIRECTORY holds the zone files, or "make test-time-zones" at
-   --  the top, which unpacks the build's //library/time-zones.zip there.
+   --  the top, which unpacks the build's //library/time-zones there.
    --  The package needs only the root package Rose.
 
    for Source_Dirs use (".", "..", "../..");

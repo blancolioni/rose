@@ -42,9 +42,10 @@ package body Zones_Server is
    package Zones_Root_Server renames Rose.Interfaces.Time.Zones.Server;
    package Admin_Server renames Rose.Interfaces.Time.Zones_Admin.Server;
 
-   Archive_Name : constant String := "time-zones.zip";
-   --  The tz database in the library (ADR 0079, section 2, as amended by
-   --  #2155), until the library has files of the zip kind (#2162).
+   Archive_Name : constant String := "time-zones";
+   --  The tz database in the library (ADR 0079, section 2), a zip
+   --  archive of the zip kind (#2162). Its entry gives the archive's
+   --  Files.File, whose bytes zones reads with the zip library.
 
    Setting_Path : constant String := "rose-core/settings/time-zone";
    --  The system's zone, in the library (ADR 0079, section 3).

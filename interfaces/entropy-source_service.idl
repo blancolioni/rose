@@ -1,0 +1,5 @@
+--  The role of a feed of the random driver: its own Entropy.Source, which
+--  the install makes for each program that it launches with
+--  requires_entropy (ADR 0016, section 4; #1875).
+
+role Entropy.Source_Service : Entropy.Source;

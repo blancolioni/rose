@@ -284,29 +284,6 @@ package Rose.System_Calls is
      (Params : in out Rose.Invocation.Invocation_Record;
       Count  : Natural);
 
-   --  Invoking the cap of an interface returns the caps of its
-   --  subprograms, in the order of the index constants in its interface
-   --  package. An invocation carries at most
-   --  Rose.Invocation.Max_Capabilities caps, so they are asked for a page
-   --  at a time, with the words 0 (the subprograms, not an ancestor), the
-   --  index of the first and the number wanted (idle#101).
-
-   function Get_Interface_Cap
-     (Interface_Cap : Rose.Capabilities.Capability;
-      Index         : Natural)
-      return Rose.Capabilities.Capability;
-   --  The cap of the subprogram whose index constant is Index, from the
-   --  interface whose cap is Interface_Cap, or a null cap if the
-   --  invocation fails. Only that cap is asked for.
-
-   procedure Get_Interface_Caps
-     (Interface_Cap : Rose.Capabilities.Capability;
-      Caps          : out Rose.Capabilities.Capability_Array);
-   --  The caps of the first Caps'Length subprograms of the interface
-   --  whose cap is Interface_Cap, in the order of their index constants,
-   --  from Caps'First. Those that the server did not send, or that an
-   --  invocation that failed did not get, are null.
-
    function Create_Endpoint_Capability return Rose.Capabilities.Capability;
    function Delete_Cap_Capability return Rose.Capabilities.Capability;
    function Rescind_Cap_Capability return Rose.Capabilities.Capability;
@@ -343,10 +320,36 @@ package Rose.System_Calls is
    --  Bind the operations Ids of the interface whose cap is Interface_Cap
    --  (ADR 0075): Caps (I) is the cap of the I'th id, or null if the
    --  interface has no such member. The server isn't called. Error is
-   --  OK, or Invalid_Operation if the server declared no members, so
-   --  that the caller asks for the caps by position (Get_Interface_Caps),
-   --  and every cap is null. Ids has 1 to Rose.Invocation.Max_Bind_Ids
-   --  ids, and Caps as many elements; the rest are ignored.
+   --  OK, or Invalid_Operation if the server declared no members or the
+   --  kernel can't bind the cap, and then every cap is null: there is no
+   --  asking the server for caps by position (#2206). Ids has 1 to
+   --  Rose.Invocation.Max_Bind_Ids ids, and Caps as many elements; the
+   --  rest are ignored.
+
+   procedure Bind_Caps
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Ids           : Endpoint_Id_Array;
+      Caps          : out Rose.Capabilities.Capability_Array);
+   --  Bind every one of Ids, Max_Bind_Ids to a call: the I'th cap of
+   --  Caps is that of the I'th id, or null if the interface has no such
+   --  member. If a bind is refused, every cap is null. Caps has as many
+   --  elements as Ids; the rest of the longer is ignored.
+
+   function Bound_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Id            : Rose.Objects.Endpoint_Id)
+      return Rose.Capabilities.Capability;
+   --  The cap of the operation Id of the interface whose cap is
+   --  Interface_Cap, from Bind_Caps: null if there is none.
+
+   function Ancestor_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Ancestor      : Rose.Objects.Endpoint_Id)
+      return Rose.Capabilities.Capability;
+   --  The interface cap of the ancestor whose interface id is Ancestor,
+   --  of the interface whose cap is Interface_Cap, as a generated
+   --  client's conversion asks the server for it (#2206): null if the
+   --  interface has no such ancestor, or the invocation fails.
 
    Max_Declared_Members : constant :=
      Rose.Invocation.Max_Parameter_Words / Rose.Invocation.Word_64_Words

@@ -1,4 +1,4 @@
-command Rose.Core.E1000 : Caps.Cap_Set_Service
+command Rose.Core.E1000 : Caps.Cap_Set_Service, Entropy.Source_Service
   with Summary     => "The driver of Intel 8254x network cards.",
        Description => """
           E1000 serves Devices.Network_Device for an Intel 8254x network
@@ -21,9 +21,13 @@ command Rose.Core.E1000 : Caps.Cap_Set_Service
           of net's signal and of the interrupt's acknowledgement. The new
           version maps the same DMA pages and registers and carries on,
           without resetting the card, and the kernel sends it the
-          interrupt that the old version registered. Cap_Set_Service is
-          its argument, which the handover passes on (#901), so a new
-          version is launched with Previous alone.
+          interrupt that the old version registered. Cap_Set_Service and
+          Source_Service are its arguments, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+
+          It feeds the random driver (ADR 0016, section 4; #1875): it
+          sends the timings of its card's interrupts, never what came, to
+          the Entropy.Source that the install makes for it.
           """,
        Server      => E1000_Server.Start_Server,
        Replaceable => E1000_Server

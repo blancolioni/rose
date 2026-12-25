@@ -14,6 +14,8 @@ with Rose.Command_Line.Launch_Client;
 with Rose.Content_Signatures;
 with Rose.Kind_Names;
 with Rose.Objects;
+with Rose.Packages.Names;
+with Rose.Packages.Versions;
 with Rose.Words;
 
 with Rose.Interfaces.Archives.Archive.Client;
@@ -38,6 +40,7 @@ with Rose.Interfaces.Files.Transactional_Writable_File.Client;
 with Rose.Interfaces.Files.Viewing_Kind_Table.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
+with Rose.Interfaces.Packages.Installed.Client;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Records.Sequence;
@@ -161,6 +164,23 @@ package body Petal.Session is
    Viewing_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The Viewing_Kind_Table that Set_Viewing kept, or null.
+
+   Installed_Cap  : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   Installed      : Rose.Interfaces.Packages.Installed.Client
+     .Installed_Client;
+   Installed_Open : Boolean := False;
+   --  The packages server's Packages.Installed view of the system's
+   --  layer that Set_Packages kept, or null, and a client of it, opened
+   --  the first time it is needed (#2078).
+
+   function Package_Installed_Library
+     (Package_Name : String;
+      Major        : String)
+      return Rose.Capabilities.Capability;
+   --  The library directory of the package Package_Name in Major, from
+   --  the system's layer of packages, or the null cap if petal has no
+   --  packages or the layer has no such major. The caller deletes it.
 
    function Has_Viewer (Kind : Rose.Objects.Endpoint_Id) return Boolean;
    --  True if petal has a viewing table and it gives a viewer for Kind.
@@ -560,13 +580,13 @@ package body Petal.Session is
 
    procedure Open_Kinded
      (Directory : Directory_Access;
-      Method    : Natural;
+      Method    : Rose.Objects.Endpoint_Id;
       Client    : out Kinded_Clients.Kinded_Writable_Directory_Client;
       Opened    : out Boolean);
    --  A client of Directory as a Kinded_Writable_Directory (ADR 0047)
-   --  that has only the cap of the subprogram whose index constant is
-   --  Method, Entry_Kind_Index or Create_File_Of_Kind_Index, which petal
-   --  asks Directory's writable interface for. Petal holds a
+   --  that has only the cap of the subprogram whose endpoint id is
+   --  Method, Entry_Kind_Endpoint or Create_File_Of_Kind_Endpoint, which
+   --  petal binds from Directory's writable interface. Petal holds a
    --  Writable_Directory client, and a client opened on its interface
    --  cap would delete that cap when it was closed. Opened is False, and
    --  Client isn't opened, if Directory is fixed or doesn't send the cap.
@@ -966,7 +986,7 @@ package body Petal.Session is
       Opened : Boolean;
    begin
       Open_Kinded
-        (Directory, Kinded_Directory.Create_File_Of_Kind_Index,
+        (Directory, Kinded_Directory.Create_File_Of_Kind_Endpoint,
          Kinded, Opened);
       if not Opened then
          raise Invocation_Error;
@@ -1856,7 +1876,7 @@ package body Petal.Session is
       Result : Boolean := False;
    begin
       Open_Kinded
-        (Directory, Kinded_Directory.Entry_Kind_Index, Kinded, Opened);
+        (Directory, Kinded_Directory.Entry_Kind_Endpoint, Kinded, Opened);
       if Opened then
          begin
             Result := Kinded.Entry_Kind (Index)
@@ -2234,7 +2254,7 @@ package body Petal.Session is
 
    procedure Open_Kinded
      (Directory : Directory_Access;
-      Method    : Natural;
+      Method    : Rose.Objects.Endpoint_Id;
       Client    : out Kinded_Clients.Kinded_Writable_Directory_Client;
       Opened    : out Boolean)
    is
@@ -2242,13 +2262,14 @@ package body Petal.Session is
         Rose.Capabilities.Null_Capability;
       Cap    : Rose.Capabilities.Capability := No_Cap;
 
-      function Only (Index : Natural) return Rose.Capabilities.Capability
-      is (if Index = Method then Cap else No_Cap);
+      function Only (Id : Rose.Objects.Endpoint_Id)
+        return Rose.Capabilities.Capability
+      is (if Id = Method then Cap else No_Cap);
 
    begin
       Opened := False;
       if Directory.Mode = Writable_Mode then
-         Cap := Rose.System_Calls.Get_Interface_Cap
+         Cap := Rose.System_Calls.Bound_Cap
            (Directory.Writable_Client.Get_Interface_Cap, Method);
       end if;
       if Cap = No_Cap then
@@ -2283,9 +2304,9 @@ package body Petal.Session is
          Delete_Directory       => No_Cap,
          Add_Special_File       => No_Cap,
          Entry_Kind             =>
-           Only (Kinded_Directory.Entry_Kind_Index),
+           Only (Kinded_Directory.Entry_Kind_Endpoint),
          Create_File_Of_Kind    =>
-           Only (Kinded_Directory.Create_File_Of_Kind_Index));
+           Only (Kinded_Directory.Create_File_Of_Kind_Endpoint));
       Opened := True;
    end Open_Kinded;
 
@@ -2659,12 +2680,47 @@ package body Petal.Session is
       return Result;
    end Package_Directory;
 
+   -------------------------------
+   -- Package_Installed_Library --
+   -------------------------------
+
+   function Package_Installed_Library
+     (Package_Name : String;
+      Major        : String)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Installed_Cap = Rose.Capabilities.Null_Capability
+        or else Package_Name = ""
+        or else Major = ""
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      if not Installed_Open then
+         Rose.Interfaces.Packages.Installed.Client.Open
+           (Installed, Installed_Cap);
+         Installed_Open := True;
+      end if;
+
+      declare
+         Library : Rose.Interfaces.Files.Directory.Directory_Object'Class :=
+                     Installed.Library (Package_Name, Major);
+      begin
+         return Library.Directory_Cap;
+      end;
+   exception
+      when Invocation_Error =>
+         return Rose.Capabilities.Null_Capability;
+   end Package_Installed_Library;
+
    ---------------------
    -- Package_Library --
    ---------------------
 
    function Package_Library
-     (Package_Name : String)
+     (Package_Name : String;
+      Major        : String := "")
       return Rose.Capabilities.Capability
    is
       function Read_Only_Child
@@ -2713,11 +2769,16 @@ package body Petal.Session is
          return Rose.Capabilities.Null_Capability;
       end if;
 
-      --  A package with nothing in the library gets the null directory,
+      --  A package's major that the system's layer has gets the major's
+      --  directory, from the packages server (#2078). Otherwise, a
+      --  package with nothing in the library gets the null directory,
       --  never the null cap (ADR 0060, section 1).
 
-      Cap := Read_Only_Child
-        (Find_Directory (Library_Name), Package_Directory (Package_Name));
+      Cap := Package_Installed_Library (Package_Name, Major);
+      if Cap = Rose.Capabilities.Null_Capability then
+         Cap := Read_Only_Child
+           (Find_Directory (Library_Name), Package_Directory (Package_Name));
+      end if;
       if Cap = Rose.Capabilities.Null_Capability then
          Cap := Read_Only_Child
            (Find_Directory (System_Name), Null_Directory_Name);
@@ -2731,15 +2792,51 @@ package body Petal.Session is
    end Package_Library;
 
    -------------------
+   -- Package_Major --
+   -------------------
+
+   function Package_Major
+     (Package_Name : String;
+      Version      : String)
+      return String
+   is
+   begin
+      if Installed_Cap = Rose.Capabilities.Null_Capability
+        or else Package_Name = ""
+        or else not Rose.Packages.Versions.Is_Version (Version)
+      then
+         return "";
+      end if;
+
+      declare
+         Major : constant String :=
+                   Rose.Packages.Versions.Major_Of (Version);
+         Cap   : constant Rose.Capabilities.Capability :=
+                   Package_Installed_Library (Package_Name, Major);
+      begin
+         if Cap = Rose.Capabilities.Null_Capability then
+            return "";
+         end if;
+         Rose.System_Calls.Delete_Cap (Cap);
+         return Major;
+      end;
+   end Package_Major;
+
+   -------------------
    -- Package_State --
    -------------------
 
    function Package_State
-     (Package_Name : String)
+     (Package_Name : String;
+      Major        : String := "")
       return Rose.Capabilities.Capability
    is
       Home      : constant Directory_Access := Find_Directory (Home_Name);
-      Directory : constant String := Package_Directory (Package_Name);
+      Directory : constant String :=
+                    (if Major = ""
+                     then Package_Directory (Package_Name)
+                     else Rose.Packages.Names.Directory_Name
+                       (Package_Name, Major));
    begin
       if Home = null or else Home.Mode /= Writable_Mode
         or else Package_Name'Length = 0
@@ -2776,6 +2873,15 @@ package body Petal.Session is
       when Invocation_Error =>
          return Rose.Capabilities.Null_Capability;
    end Package_State;
+
+   ------------------------
+   -- Packages_Installed --
+   ------------------------
+
+   function Packages_Installed return Rose.Capabilities.Capability is
+   begin
+      return Installed_Cap;
+   end Packages_Installed;
 
    ----------------
    -- Parse_Path --
@@ -3149,12 +3255,12 @@ package body Petal.Session is
       end if;
 
       --  A directory gives Kinded_Directory as its Directory interface,
-      --  whose cap the client keeps. Petal asks it for the cap of
-      --  Entry_Kind alone, which closing the client deletes.
+      --  whose cap the client keeps. Petal binds the cap of Entry_Kind
+      --  alone, which closing the client deletes.
 
-      Cap := Rose.System_Calls.Get_Interface_Cap
+      Cap := Rose.System_Calls.Bound_Cap
         (Grant_Of (Directory, Read_Only_View),
-         Rose.Interfaces.Files.Kinded_Directory.Entry_Kind_Index);
+         Rose.Interfaces.Files.Kinded_Directory.Entry_Kind_Endpoint);
       if Cap = No_Cap then
          return 0;
       end if;
@@ -3589,6 +3695,15 @@ package body Petal.Session is
          Publish_Entry (Root);
       end loop;
    end Set_Names_Server;
+
+   ------------------
+   -- Set_Packages --
+   ------------------
+
+   procedure Set_Packages (Installed : Rose.Capabilities.Capability) is
+   begin
+      Installed_Cap := Installed;
+   end Set_Packages;
 
    ----------------
    -- Set_System --

@@ -85,13 +85,20 @@ package Init.Calls is
    procedure Get_Interface
      (Cap            : Rose.Capabilities.Capability;
       Interface_Caps : out Array_Of_Capabilities);
+   --  Every cap of the reply to an invocation of Cap, which isn't an
+   --  interface's.
+
+   type Array_Of_Endpoint_Ids is
+     array (Positive range <>) of Rose.Objects.Endpoint_Id;
 
    procedure Open_Interface
      (Cap            : Rose.Capabilities.Capability;
+      Ids            : Array_Of_Endpoint_Ids;
       Interface_Caps : out Array_Of_Capabilities);
-   --  The caps of the first Interface_Caps'Length subprograms of the
-   --  interface whose cap is Cap, in the order of their index constants,
-   --  asked for a page at a time (idle#101). Get_Interface is for a cap
-   --  that isn't an interface's: it takes every cap of the reply.
+   --  The caps of the operations Ids of the interface whose cap is Cap,
+   --  bound by endpoint id (ADR 0075): the I'th of Interface_Caps is the
+   --  cap of the I'th id, or null if the interface has no such
+   --  operation. Every cap is null if the bind is refused: there is no
+   --  asking for caps by position (#2206).
 
 end Init.Calls;

@@ -1,3 +1,4 @@
+with System;
 with System.Storage_Elements;
 
 with Rose.Shared_Regions;
@@ -50,6 +51,12 @@ package body Probe_Server is
 
    Wide_Buffer : System.Storage_Elements.Storage_Array (0 .. 18 * 4096 - 1)
      with Alignment => 4096;
+   Name_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
+     with Alignment => 4096;
+   --  The buffer that Call_Pending_Named's Name call receives its text
+   --  in. The generated client's first call is Name itself, which needs
+   --  an invocation buffer, now that it binds rather than asking the
+   --  server for its caps (#2206).
    --  The buffer of eighteen pages that Call_Server_At lends a slice of:
    --  more than a buffer can have (Rose.Limits.Max_Buffer_Pages, #1910).
 
@@ -277,9 +284,14 @@ package body Probe_Server is
    ------------------------
 
    procedure Call_Pending_Named is
-      Client : Rose.Interfaces.Common.Named.Client.Named_Client;
+      Client       : Rose.Interfaces.Common.Named.Client.Named_Client;
+      Saved_Buffer : constant System.Address :=
+                       Rose.System_Calls.Buffer_Address;
+      Saved_Length : constant System.Storage_Elements.Storage_Count :=
+                       Rose.System_Calls.Buffer_Length;
    begin
       Client.Open (Pending_Named);
+      Rose.System_Calls.Use_Buffer (Name_Buffer'Address, Name_Buffer'Length);
       begin
          declare
             Name : constant String := Client.Name;
@@ -293,6 +305,7 @@ package body Probe_Server is
          when Rose.Interfaces.Objects.Invocation_Error =>
             Last_Error := Client_Failed;
       end;
+      Rose.System_Calls.Use_Buffer (Saved_Buffer, Saved_Length);
 
       Rose.System_Calls.Delete_Cap (Pending_Named);
       Pending_Named := Rose.Capabilities.Null_Capability;

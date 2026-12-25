@@ -33,9 +33,10 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     processes-replacer processes-replacement processes-saveable \
     processes-replaceable files-kind_table files-kind_registry \
     files-viewing_kind_table files-viewing_kind_registry \
-    records-sequence files-kinded_directory archives-archive \
+    records-sequence files-kinded_directory files-kinded_writable_directory \
+    archives-archive \
     archives-zip_archive processes-memory_observer storage-store_observer \
-    checkpoints-log_observer entropy-sink entropy-source \
+    checkpoints-log_observer entropy-sink entropy-source entropy-timings \
     processes-system_statistics processes-observer processes-observing \
     processes-record_swapper time-zone time-zones time-zones_admin \
     packages-installed \
