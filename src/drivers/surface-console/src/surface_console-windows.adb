@@ -43,6 +43,7 @@ package body Surface_Console.Windows is
    Viewing_Cap  : Rose.Capabilities.Capability := Null_Cap;
    Zones_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Random_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   Packages_Cap : Rose.Capabilities.Capability := Null_Cap;
    Sink_Cap     : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
@@ -212,6 +213,7 @@ package body Surface_Console.Windows is
       Drop (Viewing_Cap);
       Drop (Zones_Cap);
       Drop (Random_Cap);
+      Drop (Packages_Cap);
       Drop (Sink_Cap);
 
       --  The server rescinds the Window_Opener; this is a copy of its
@@ -485,6 +487,7 @@ package body Surface_Console.Windows is
             Viewing_Kinds    => Viewing_Cap,
             Zones_Service    => Zones_Cap,
             Random_Service   => Random_Cap,
+            Installed_Service => Packages_Cap,
             Sink_Service     => Sink_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
@@ -600,6 +603,7 @@ package body Surface_Console.Windows is
       Viewing_Cap := Named.Cap ("viewing");
       Zones_Cap := Named.Cap ("zones");
       Random_Cap := Named.Cap ("random");
+      Packages_Cap := Named.Cap ("packages");
       Sink_Cap := Named.Cap ("sink");
       Opener_Cap := Named.Cap ("opener");
       Terminal_Cap := Named.Cap ("terminal");
@@ -695,6 +699,7 @@ package body Surface_Console.Windows is
             Viewing_Kinds    => Viewing_Cap,
             Zones_Service    => Zones_Cap,
             Random_Service   => Random_Cap,
+            Installed_Service => Packages_Cap,
             Sink_Service     => Sink_Cap,
             Window_Service   => Opener_Cap,
             User             => User_Cap,
@@ -753,6 +758,15 @@ package body Surface_Console.Windows is
    begin
       Opener_Cap := Opener;
    end Set_Opener;
+
+   ------------------
+   -- Set_Packages --
+   ------------------
+
+   procedure Set_Packages (Packages : Rose.Capabilities.Capability) is
+   begin
+      Packages_Cap := Packages;
+   end Set_Packages;
 
    ----------------
    -- Set_Random --
@@ -943,6 +957,7 @@ package body Surface_Console.Windows is
       Add ("viewing", Viewing_Cap);
       Add ("zones", Zones_Cap);
       Add ("random", Random_Cap);
+      Add ("packages", Packages_Cap);
       Add ("sink", Sink_Cap);
       Add ("opener", Opener_Cap);
       Add ("terminal", Terminal_Cap);

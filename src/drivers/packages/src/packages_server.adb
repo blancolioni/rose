@@ -7,6 +7,7 @@ with Rose.Crypto.SHA_256;
 with Rose.Interface_Level;
 with Rose.Objects;
 with Rose.Packages.Manifests;
+with Rose.Packages.Names;
 with Rose.Packages.Signatures;
 with Rose.Packages.Versions;
 with Rose.Server;
@@ -271,7 +272,8 @@ package body Packages_Server is
 
    function Archive_Name (Name, Major, Version : String) return String;
    --  The name of a package's archive in system/packages:
-   --  "<name>-<major>-<version>.zip", in Lower_Dashed form.
+   --  "<name>-<major>-<version>.zip", with the name Lower_Dashed (Rose
+   --  .Packages.Names).
 
    procedure Check_Tree
      (Directory : in out Directory_Clients.Directory_Client;
@@ -330,13 +332,10 @@ package body Packages_Server is
    --  Root, under its exec name, which is first added to Pending, and add
    --  it to Installed with its Launch.
 
-   function Lower_Dashed (Name : String) return String;
-   --  Name in lower case, with a dash for each dot and underscore, as an
-   --  archive's file name has it (scripts/package-format.py).
-
    function Link_Name (Name, Major : String) return String;
    --  The name of a package's library directory in the library:
-   --  "<name>-<major>", in Lower_Dashed form.
+   --  "<name>-<major>", as Rose.Packages.Names.Directory_Name gives it,
+   --  which petal names the package's state directory with too (#2078).
 
    procedure Link_Library (Index : Positive);
    --  Link the library tree of package Index into the library, if it has
@@ -1365,23 +1364,8 @@ package body Packages_Server is
 
    function Link_Name (Name, Major : String) return String is
    begin
-      return Lower_Dashed (Name) & "-" & Major;
+      return Rose.Packages.Names.Directory_Name (Name, Major);
    end Link_Name;
-
-   ------------------
-   -- Lower_Dashed --
-   ------------------
-
-   function Lower_Dashed (Name : String) return String is
-      Result : String := Ada.Characters.Handling.To_Lower (Name);
-   begin
-      for Ch of Result loop
-         if Ch = '.' or else Ch = '_' then
-            Ch := '-';
-         end if;
-      end loop;
-      return Result;
-   end Lower_Dashed;
 
    ----------------
    -- Major_Less --

@@ -60,6 +60,11 @@ package Surface_Console.Windows is
    --  zones's Time.Zones, which a window's petal gets the user's zone
    --  from (ADR 0079, section 5; #2158), or the null cap.
 
+   procedure Set_Packages (Packages : Rose.Capabilities.Capability);
+   --  The packages server's Packages.Installed view of the system's
+   --  layer, which a window's petal binds packages' library and state
+   --  roles from (ADR 0077, section 2; #2078), or the null cap.
+
    procedure Set_Random (Random : Rose.Capabilities.Capability);
    --  The random driver's Entropy.Random, which a window's petal
    --  gives the Entropy.Random_Service role (ADR 0016; #1874), or

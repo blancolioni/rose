@@ -29,6 +29,7 @@ with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Time.Zones.Client;
 with Rose.Interfaces.Entropy.Random.Client;
+with Rose.Interfaces.Packages.Installed.Client;
 with Rose.Interfaces.Entropy.Sink.Client;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Storage.Bank;
@@ -73,6 +74,7 @@ package body Supervisor_Loop is
    Viewing_Interface_Cap : Rose.Capabilities.Capability := 0;
    Zones_Interface_Cap  : Rose.Capabilities.Capability := 0;
    Random_Interface_Cap : Rose.Capabilities.Capability := 0;
+   Packages_Interface_Cap : Rose.Capabilities.Capability := 0;
    Sink_Interface_Cap   : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
@@ -172,6 +174,7 @@ package body Supervisor_Loop is
       Viewing  : Rose.Capabilities.Capability;
       Zones    : Rose.Capabilities.Capability;
       Random   : Rose.Capabilities.Capability;
+      Packages : Rose.Capabilities.Capability;
       Sink     : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
@@ -199,6 +202,7 @@ package body Supervisor_Loop is
       Viewing_Interface_Cap := Viewing;
       Zones_Interface_Cap := Zones;
       Random_Interface_Cap := Random;
+      Packages_Interface_Cap := Packages;
       Sink_Interface_Cap := Sink;
       Auth_Interface_Cap := Auth;
 
@@ -319,6 +323,21 @@ package body Supervisor_Loop is
                          (Random_Interface_Cap);
          begin
             Console.Set_Random (Random);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         --  And a console from before Set_Packages: its windows' petals
+         --  bind every command as the base system's (#2078).
+
+         declare
+            Packages : Rose.Interfaces.Packages.Installed.Client
+              .Installed_Client :=
+                Rose.Interfaces.Packages.Installed.Client.From_Cap
+                  (Packages_Interface_Cap);
+         begin
+            Console.Set_Packages (Packages);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
@@ -606,6 +625,7 @@ package body Supervisor_Loop is
                Viewing_Kinds        => Viewing_Interface_Cap,
                Zones_Service        => Zones_Interface_Cap,
                Random_Service       => Random_Interface_Cap,
+               Installed_Service    => Packages_Interface_Cap,
                Sink_Service         => Sink_Interface_Cap,
                Window_Service       => Opener_Cap,
                User                 => User_Cap,
