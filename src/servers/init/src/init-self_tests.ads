@@ -219,6 +219,20 @@ package Init.Self_Tests is
    --  BAR 4. It reports each check on Standard_Output, and is True if they
    --  all passed.
 
+   function Packages_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Check the system's layer of packages, Packages, which the packages
+   --  server serves as Packages.Maintenance (ADR 0077, section 2; #2192),
+   --  against Commands, the registry's Commands.Lookup: its command names
+   --  are the registry's, in the same order, from the same positions; it
+   --  finds a base command and refuses a name that the registry doesn't
+   --  have; and, while nothing is installed (#2193), it lists no package,
+   --  has no package's library, and refuses to remove one. It reports
+   --  each check on Standard_Output, and is True if they all passed.
+
    function Page_Out_Test
      (Find_Cap        : Rose.Capabilities.Capability;
       Standard_Output : Rose.Capabilities.Capability;

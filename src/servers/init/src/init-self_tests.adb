@@ -16,6 +16,9 @@ with Rose.Interfaces.Processes.System_Statistics.Client;
 with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Time.Zone.Client;
 with Rose.Interfaces.Time.Zones.Client;
+with Rose.Interfaces.Commands.Lookup.Client;
+with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Packages.Maintenance.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Store.Client;
@@ -1745,6 +1748,188 @@ package body Init.Self_Tests is
       Banks.Close (Empty_Bank);
       return Passed;
    end Observer_Test;
+
+   -------------------
+   -- Packages_Test --
+   -------------------
+
+   function Packages_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      package Layers renames Rose.Interfaces.Packages.Maintenance.Client;
+      package Registries renames Rose.Interfaces.Commands.Lookup.Client;
+      package Launches renames Rose.Interfaces.Processes.Launch.Client;
+
+      Most_Names : constant := 1000;
+      --  More commands than the registry has: the listing stops here if
+      --  the layer never gives an empty name.
+
+      Passed   : Boolean := True;
+      Layer    : Layers.Maintenance_Client;
+      Registry : Registries.Lookup_Client;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Same_Names return Boolean;
+      --  Whether the layer and the registry give the same name at each
+      --  position, up to the first empty one, and there is at least one.
+
+      function Same_Positions (From : String) return Boolean;
+      --  Whether the layer and the registry give the same position for
+      --  From.
+
+      function Finds (Name : String) return Boolean;
+      --  Whether the layer finds the command Name, and gives its launch
+      --  cap, which is then deleted.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "packages test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+      -----------
+      -- Finds --
+      -----------
+
+      function Finds (Name : String) return Boolean is
+         Launch : constant Launches.Launch_Client :=
+           Layers.Find (Layer, Name);
+      begin
+         if Layers.Has_Error then
+            return False;
+         end if;
+         declare
+            Cap : constant Rose.Capabilities.Capability :=
+              Launches.Get_Interface_Cap (Launch);
+         begin
+            if Cap = Rose.Capabilities.Null_Capability then
+               return False;
+            end if;
+            Rose.System_Calls.Delete_Cap (Cap);
+            return True;
+         end;
+      end Finds;
+
+      ----------------
+      -- Same_Names --
+      ----------------
+
+      function Same_Names return Boolean is
+         Mine        : String (1 .. 64);
+         Mine_Last   : Natural;
+         Theirs      : String (1 .. 64);
+         Theirs_Last : Natural;
+      begin
+         for Position in 1 .. Most_Names loop
+            Layers.Name_At (Layer, Position, Mine, Mine_Last);
+            if Layers.Has_Error then
+               return False;
+            end if;
+            Registries.Name_At (Registry, Position, Theirs, Theirs_Last);
+            if Registries.Has_Error
+              or else Mine (1 .. Mine_Last) /= Theirs (1 .. Theirs_Last)
+            then
+               return False;
+            end if;
+            if Mine_Last = 0 then
+               return Position > 1;
+            end if;
+         end loop;
+         return False;
+      end Same_Names;
+
+      --------------------
+      -- Same_Positions --
+      --------------------
+
+      function Same_Positions (From : String) return Boolean is
+         Mine : constant Natural := Layers.First_Position (Layer, From);
+      begin
+         if Layers.Has_Error then
+            return False;
+         end if;
+         declare
+            Theirs : constant Natural :=
+              Registries.First_Position (Registry, From);
+         begin
+            return not Registries.Has_Error and then Mine = Theirs;
+         end;
+      end Same_Positions;
+
+   begin
+      if Packages = Rose.Capabilities.Null_Capability
+        or else Commands = Rose.Capabilities.Null_Capability
+      then
+         Check ("packages is running", False);
+         return False;
+      end if;
+
+      Layers.Open (Layer, Packages);
+      Registries.Open (Registry, Commands);
+
+      Check ("the names are the registry's", Same_Names);
+      Check ("the first position is 1", Layers.First_Position (Layer, "") = 1
+             and then not Layers.Has_Error);
+      Check ("positions are the registry's",
+             Same_Positions ("e") and then Same_Positions ("pet")
+             and then Same_Positions ("zzz"));
+      Check ("finds a base command", Finds ("echo"));
+      Check ("refuses an unknown command",
+             not Finds ("no-such-command"));
+
+      declare
+         Text : String (1 .. 64);
+         Last : Natural;
+      begin
+         Layers.Installed_At (Layer, 1, Text, Last);
+         Check ("no package is installed",
+                not Layers.Has_Error and then Last = 0);
+      end;
+
+      declare
+         Directory : constant
+           Rose.Interfaces.Files.Directory.Client.Directory_Client :=
+             Layers.Library (Layer, "Language.Leander", "1");
+         pragma Unreferenced (Directory);
+      begin
+         Check ("has no package's library", Layers.Has_Error);
+      end;
+
+      Layers.Remove (Layer, "Language.Leander", "1");
+      Check ("refuses to remove a package", Layers.Has_Error);
+
+      --  The caps that the clients got for their operations. Closing
+      --  either would delete the caps that init was given, too.
+
+      for Cap of Rose.Capabilities.Capability_Array'
+        (Layers.Get_Find_Cap (Layer), Layers.Get_First_Position_Cap (Layer),
+         Layers.Get_Name_At_Cap (Layer), Layers.Get_Installed_At_Cap (Layer),
+         Layers.Get_Library_Cap (Layer), Layers.Get_Install_Cap (Layer),
+         Layers.Get_Remove_Cap (Layer), Registries.Get_Find_Cap (Registry),
+         Registries.Get_First_Position_Cap (Registry),
+         Registries.Get_Name_At_Cap (Registry))
+      loop
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end loop;
+
+      Check ("done", Passed);
+      return Passed;
+   end Packages_Test;
 
    -------------------
    -- Page_Out_Test --

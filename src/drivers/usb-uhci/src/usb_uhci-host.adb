@@ -143,8 +143,8 @@ package body USB_UHCI.Host is
    Timer_Open : Boolean := False;
 
    Wait_Bit : constant := 8;
-   --  The signal bit of Wait's timer. The poll's timer has another, and
-   --  is never set while Wait waits.
+   --  The signal bit of Wait's timer. The server's poll timer has
+   --  another, which can fire while Wait waits (#2186).
 
    Wait_Signal  : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
@@ -154,7 +154,8 @@ package body USB_UHCI.Host is
    --  the kernel's Signalled message with, made by the first Wait, as
    --  Rose.Timer_Waits makes them (#1073)
 
-   Hook : Interrupt_Hook := null;
+   Hook         : Interrupt_Hook := null;
+   Signals_Hook : Signal_Hook := null;
 
    procedure Barrier
      with Inline;
@@ -863,6 +864,15 @@ package body USB_UHCI.Host is
    end Set_Interrupt_Hook;
 
    ---------------------
+   -- Set_Signal_Hook --
+   ---------------------
+
+   procedure Set_Signal_Hook (Hook : Signal_Hook) is
+   begin
+      Signals_Hook := Hook;
+   end Set_Signal_Hook;
+
+   ---------------------
    -- Set_Up_Schedule --
    ---------------------
 
@@ -1107,6 +1117,8 @@ package body USB_UHCI.Host is
                     Timer.Set_Timer
                       (Rose.Words.Word (Milliseconds), Wait_Signal);
          Params : aliased Rose.Invocation.Invocation_Record;
+         Kept   : Word := 0;
+         --  The signal bits besides Wait_Bit that came meanwhile
       begin
          loop
             Rose.System_Calls.Initialize_Receive (Params, Wait_Receive);
@@ -1121,10 +1133,9 @@ package body USB_UHCI.Host is
                   if Hook /= null then
                      Hook (Params.Identifier);
                   end if;
-               elsif Params.Control.Flags (Rose.Invocation.Send_Words)
-                 and then (Params.Data (0) and 2 ** Wait_Bit) /= 0
-               then
-                  exit;
+               elsif Params.Control.Flags (Rose.Invocation.Send_Words) then
+                  Kept := Kept or (Params.Data (0) and not (2 ** Wait_Bit));
+                  exit when (Params.Data (0) and 2 ** Wait_Bit) /= 0;
                end if;
             end if;
          end loop;
@@ -1133,6 +1144,14 @@ package body USB_UHCI.Host is
          --  destroying it is no use now (#503).
 
          Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
+
+         --  Only now, with the receive over: a hook that raises a bit
+         --  again would have it back at once from a receive here
+         --  (#2186).
+
+         if Kept /= 0 and then Signals_Hook /= null then
+            Signals_Hook (Kept);
+         end if;
       end;
    end Wait;
 

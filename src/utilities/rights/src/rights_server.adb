@@ -8,7 +8,14 @@ with Rose.Interfaces.Network.Local_Port.Client;
 with Rose.Interfaces.Network.Local_Port;
 with Rose.Interfaces.Network.Local_Ports.Client;
 with Rose.Interfaces.Network.Local_Ports.Server;
+with Rose.Interfaces.Files.Directory;
+with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Packages.Maintenance.Client;
+with Rose.Interfaces.Packages.Maintenance.Server;
+with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Restorable.Server;
@@ -30,23 +37,28 @@ package body Rights_Server is
    package Clock_Admin_Server renames Rose.Interfaces.Time.Clock_Admin.Server;
    package Observer_Server renames Rose.Interfaces.Processes.Observer.Server;
    package Ports_Server renames Rose.Interfaces.Network.Local_Ports.Server;
+   package Maintenance renames Rose.Interfaces.Packages.Maintenance;
+   package Packages_Server renames Maintenance.Server;
 
    --  The roles that the broker holds are the ones that it declares
    --  (rose-core-rights.idl), each with the proxy that a grant of it is,
    --  and a category (ADR 0021, section 1). The category is in the
    --  role's declaration (interfaces/time-clock_admin_service.idl,
-   --  interfaces/processes-system_observer_service.idl and
-   --  interfaces/network-local_ports_service.idl), where petal
+   --  interfaces/processes-system_observer_service.idl,
+   --  interfaces/network-local_ports_service.idl and
+   --  interfaces/packages-system_packages_service.idl), where petal
    --  reads it from the command's metadata. That metadata is a section of
    --  the executable that isn't loaded into the process, so the broker
    --  has its own copy, here. The broker's copy is the one that decides.
 
-   type Role_Kind is (No_Role, Clock_Role, Observer_Role, Ports_Role);
+   type Role_Kind is
+     (No_Role, Clock_Role, Observer_Role, Ports_Role, Packages_Role);
 
    function Role_Of (Name : String) return Role_Kind
    is (if Name = "Clock_Admin_Service" then Clock_Role
        elsif Name = "System_Observer_Service" then Observer_Role
        elsif Name = "Local_Ports_Service" then Ports_Role
+       elsif Name = "System_Packages_Service" then Packages_Role
        else No_Role);
 
    function Category_Of (Role : Role_Kind) return String
@@ -54,7 +66,8 @@ package body Rights_Server is
           when No_Role       => "",
           when Clock_Role    => "time",
           when Observer_Role => "observe",
-          when Ports_Role    => "network");
+          when Ports_Role    => "network",
+          when Packages_Role => "packages");
 
    --  The broker serves Rights, and takes the restore notice, through one
    --  object, and Rights_Admin through another.
@@ -273,6 +286,65 @@ package body Rights_Server is
 
    type Ports_Grant_Access is access all Ports_Grant;
 
+   --  A grant of System_Packages_Service (ADR 0077, section 2; #2192):
+   --  the packages installed for everyone, under sudo packages. What it
+   --  installs outlives the grant, as a port does.
+
+   type Packages_Grant is
+     new Packages_Server.Maintenance_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Lookup_Cap
+     (Item : in out Packages_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Installed_Cap
+     (Item : in out Packages_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Maintenance_Cap
+     (Item : in out Packages_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Find
+     (Item : in out Packages_Grant;
+      Name : String)
+      return Rose.Interfaces.Processes.Launch.Launch_Object'Class;
+
+   overriding function First_Position
+     (Item : in out Packages_Grant;
+      From : String)
+      return Natural;
+
+   overriding function Name_At
+     (Item     : in out Packages_Grant;
+      Position : Positive)
+      return String;
+
+   overriding function Installed_At
+     (Item     : in out Packages_Grant;
+      Position : Positive)
+      return String;
+
+   overriding function Library
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+      return Rose.Interfaces.Files.Directory.Directory_Object'Class;
+
+   overriding procedure Install
+     (Item    : in out Packages_Grant;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class);
+
+   overriding procedure Remove
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String);
+
+   type Packages_Grant_Access is access all Packages_Grant;
+
    Context       : Rose.Server.Server_Context;
    The_Broker    : aliased Broker_Object;
    The_Admin     : aliased Admin_Object;
@@ -291,6 +363,21 @@ package body Rights_Server is
    --  The Local_Port that the last Get_Local_Port returned. The reply
    --  took a copy, and the next Get_Local_Port deletes this one, so that
    --  the broker keeps one port's cap at most, and not one for each.
+   Real_Packages : Maintenance.Client.Maintenance_Client;
+   Have_Packages : Boolean := False;
+   --  The system's packages, which init gives the broker, or none if
+   --  packages isn't running.
+   Last_Found    : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   Last_Library  : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The Launch that the last Find returned, and the directory that the
+   --  last Library returned, kept and deleted as Last_Port is.
+
+   procedure Replace_Last
+     (Last : in out Rose.Capabilities.Capability;
+      Cap  : Rose.Capabilities.Capability);
+   --  Delete Last, if it is a cap, and make it Cap.
 
    function Find_Grant (Number : Rose.Words.Word) return Natural;
    --  The index in Grants of the live grant Number, or 0.
@@ -394,7 +481,8 @@ package body Rights_Server is
    procedure Create_Server
      (Clock_Admin : Rose.Capabilities.Capability;
       Observer    : Rose.Capabilities.Capability;
-      Local_Ports : Rose.Capabilities.Capability)
+      Local_Ports : Rose.Capabilities.Capability;
+      Packages    : Rose.Capabilities.Capability)
    is
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
@@ -408,12 +496,36 @@ package body Rights_Server is
            (Real_Ports, Local_Ports);
          Have_Ports := True;
       end if;
+      if Packages /= Rose.Capabilities.Null_Capability then
+         Maintenance.Client.Open (Real_Packages, Packages);
+         Have_Packages := True;
+      end if;
       Rose.Interfaces.Users.Rights.Server.Publish (Context, The_Broker'Access);
       Rose.Interfaces.Users.Rights_Admin.Server
         .Attach (Context, The_Admin'Access);
       Rose.Interfaces.Processes.Restorable.Server
         .Attach (Context, The_Broker'Access);
    end Create_Server;
+
+   ----------
+   -- Find --
+   ----------
+
+   overriding function Find
+     (Item : in out Packages_Grant;
+      Name : String)
+      return Rose.Interfaces.Processes.Launch.Launch_Object'Class
+   is
+   begin
+      Check (Item.Number);
+      declare
+         Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Real_Packages.Find (Name);
+      begin
+         Replace_Last (Last_Found, Found.Launch_Cap);
+      end;
+      return Rose.Interfaces.Processes.Launch.Client.From_Cap (Last_Found);
+   end Find;
 
    ----------------
    -- Find_Grant --
@@ -460,6 +572,20 @@ package body Rights_Server is
          Revoke (Index);
       end if;
    end Finish;
+
+   --------------------
+   -- First_Position --
+   --------------------
+
+   overriding function First_Position
+     (Item : in out Packages_Grant;
+      From : String)
+      return Natural
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.First_Position (From);
+   end First_Position;
 
    ---------------
    -- Get_Banks --
@@ -627,6 +753,64 @@ package body Rights_Server is
          Last := 0;
    end Get_User_Name;
 
+   -------------
+   -- Install --
+   -------------
+
+   overriding procedure Install
+     (Item    : in out Packages_Grant;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+   begin
+      Check (Item.Number);
+      Real_Packages.Install (Archive);
+   end Install;
+
+   ------------------
+   -- Installed_At --
+   ------------------
+
+   overriding function Installed_At
+     (Item     : in out Packages_Grant;
+      Position : Positive)
+      return String
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.Installed_At (Position);
+   end Installed_At;
+
+   -------------------
+   -- Installed_Cap --
+   -------------------
+
+   overriding function Installed_Cap
+     (Item : in out Packages_Grant)
+      return Rose.Capabilities.Capability
+   is (Packages_Server.Cap_Of
+         (Context, Item, Maintenance.Installed_Interface));
+
+   -------------
+   -- Library --
+   -------------
+
+   overriding function Library
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+      return Rose.Interfaces.Files.Directory.Directory_Object'Class
+   is
+   begin
+      Check (Item.Number);
+      declare
+         Found : Rose.Interfaces.Files.Directory.Directory_Object'Class :=
+           Real_Packages.Library (Name, Major);
+      begin
+         Replace_Last (Last_Library, Found.Directory_Cap);
+      end;
+      return Rose.Interfaces.Files.Directory.Client.From_Cap (Last_Library);
+   end Library;
+
    ---------------------
    -- Local_Ports_Cap --
    ---------------------
@@ -635,6 +819,24 @@ package body Rights_Server is
      (Item : in out Ports_Grant)
       return Rose.Capabilities.Capability
    is (Ports_Server.Cap_Of (Context, Item));
+
+   ----------------
+   -- Lookup_Cap --
+   ----------------
+
+   overriding function Lookup_Cap
+     (Item : in out Packages_Grant)
+      return Rose.Capabilities.Capability
+   is (Packages_Server.Cap_Of (Context, Item, Maintenance.Lookup_Interface));
+
+   ---------------------
+   -- Maintenance_Cap --
+   ---------------------
+
+   overriding function Maintenance_Cap
+     (Item : in out Packages_Grant)
+      return Rose.Capabilities.Capability
+   is (Packages_Server.Cap_Of (Context, Item));
 
    ---------------
    -- Monotonic --
@@ -648,6 +850,20 @@ package body Rights_Server is
       Check (Item.Number);
       return Real_Clock.Monotonic;
    end Monotonic;
+
+   -------------
+   -- Name_At --
+   -------------
+
+   overriding function Name_At
+     (Item     : in out Packages_Grant;
+      Position : Positive)
+      return String
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.Name_At (Position);
+   end Name_At;
 
    --------------
    -- Next_Cap --
@@ -738,6 +954,35 @@ package body Rights_Server is
       Revoke (Index);
    end Release;
 
+   ------------
+   -- Remove --
+   ------------
+
+   overriding procedure Remove
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+   is
+   begin
+      Check (Item.Number);
+      Real_Packages.Remove (Name, Major);
+   end Remove;
+
+   ------------------
+   -- Replace_Last --
+   ------------------
+
+   procedure Replace_Last
+     (Last : in out Rose.Capabilities.Capability;
+      Cap  : Rose.Capabilities.Capability)
+   is
+   begin
+      if Last /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Last);
+      end if;
+      Last := Cap;
+   end Replace_Last;
+
    -------------
    -- Request --
    -------------
@@ -764,9 +1009,11 @@ package body Rights_Server is
       Held     : constant Boolean :=
                    Kind = Clock_Role
                    or else (Kind = Observer_Role and then Have_Observer)
-                   or else (Kind = Ports_Role and then Have_Ports);
+                   or else (Kind = Ports_Role and then Have_Ports)
+                   or else (Kind = Packages_Role and then Have_Packages);
       --  The broker holds the role's cap: the observer only if observe
-      --  is running, and the ports only if net is.
+      --  is running, the ports only if net is, and the system's packages
+      --  only if packages is.
       Allowed  : Boolean := False;
       Slot     : Natural := 0;
 
@@ -862,6 +1109,14 @@ package body Rights_Server is
             begin
                Ports_Server.Attach (Context, Proxy);
                Granted := Ports_Server.Cap_Of (Context, Proxy.all);
+            end;
+         when Packages_Role =>
+            declare
+               Proxy : constant Packages_Grant_Access :=
+                         new Packages_Grant'(Number => Next_Number);
+            begin
+               Packages_Server.Attach (Context, Proxy);
+               Granted := Packages_Server.Cap_Of (Context, Proxy.all);
             end;
          when No_Role =>
             null;
