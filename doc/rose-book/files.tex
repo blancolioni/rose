@@ -90,6 +90,8 @@ It also holds \code{version}, the Rose version and build id, and \code{views}, t
 Init writes both and makes them read-only.
 \item \textbf{The library} (\adr{0050}) holds what comes with Rose, such as \code{stories/zork1.z3}, the story that \code{aragain} plays (\issue{1039}), and \code{display/settings}, the display's default background (\adr{0051}; see Section~\ref{_the_background}).
 The installer copies the files that the install list's \code{library} lines name, makes each one read-only, and links the library into the system directory as \code{library}.
+A line with the flag \code{zip\_archive} names a zip archive, which init creates as a file of the zip kind, so the library shows it as a directory with no view: \code{//library/time-zones/Europe} (\adr{0074}; \issue{2162}).
+For that, init starts the kinds before it copies the first library file, and gives every library directory the kind table.
 Petal names it \code{library} too, so \code{//library/stories/zork1.z3} and \code{//system/library/stories/zork1.z3} are the same file, and nobody can change it or add to the library.
 A user's own content goes in their home.
 A system installed before the library has none, even after an update.

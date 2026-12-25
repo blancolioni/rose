@@ -208,9 +208,12 @@ package body Restore.Installer is
 
    procedure Copy_Library_File
      (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Path    : String);
+      Path    : String;
+      Flags   : Install_Flag_Array);
    --  Give init the file at Path in Library, /rose/install/library, to
-   --  copy to the same path in the library directory (ADR 0050).
+   --  copy to the same path in the library directory (ADR 0050), with
+   --  Flags in the message, as for a program, of which init reads
+   --  Zip_Archive (#2162).
 
    List_Text : System.Storage_Elements.Storage_Array (1 .. Max_List_Size);
    --  The install list (#1100), read whole before anything is installed,
@@ -467,10 +470,12 @@ package body Restore.Installer is
 
    procedure Copy_Library_File
      (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Path    : String)
+      Path    : String;
+      Flags   : Install_Flag_Array)
    is
       use Rose.Interfaces.Files.Directory.Client;
       use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      use type Rose.Words.Word;
       Directory : Directory_Client := Library;
       Start     : Positive := Path'First;
       Found     : Boolean;
@@ -535,8 +540,9 @@ package body Restore.Installer is
             Invoke_Buffer (Last) := Character'Pos (Ch);
          end loop;
 
-         --  As for a program, but with only the file's reader, and no
-         --  flags. Init replies with no caps.
+         --  As for a program, but with only the file's reader. Of the
+         --  flags, only Zip_Archive is set, if it is. Init replies with no
+         --  caps.
 
          Rose.System_Calls.Initialize_Send (Params, Init_Cap);
          Rose.System_Calls.Send_Cap
@@ -547,7 +553,12 @@ package body Restore.Installer is
            (Params, Natural (Entry_Size (Directory, Index)));
          Rose.System_Calls.Send_Word
            (Params, Rose.Words.Word'(Install_Action'Pos (Copy)));
-         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Word
+           (Params,
+            Rose.Words.Word'
+              (if Flags (Zip_Archive)
+               then 2 ** Install_Flag'Pos (Zip_Archive)
+               else 0));
          Rose.System_Calls.Send_Buffer
            (Params, Last, Invoke_Buffer'Address, False);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -661,6 +672,8 @@ package body Restore.Installer is
                Matches := Word = "provides_block_devices";
             when Requires_Block_Devices =>
                Matches := Word = "requires_block_devices";
+            when Zip_Archive =>
+               Matches := Word = "zip_archive";
          end case;
 
          if Matches then
@@ -880,11 +893,14 @@ package body Restore.Installer is
                      Flag : String renames
                               Line (Fields (I).First .. Fields (I).Last);
                   begin
-                     if Flag /= "test_only" and then Flag /= "display_only"
+                     if Flag /= "test_only"
+                       and then Flag /= "display_only"
+                       and then Flag /= "zip_archive"
                      then
                         Refuse (Line_Number,
                                 "a library file's only flags are "
-                                & "test_only and display_only");
+                                & "test_only, display_only and "
+                                & "zip_archive");
                         return;
                      end if;
                   end;
@@ -906,6 +922,11 @@ package body Restore.Installer is
                   Flags (Flag) := True;
                end;
             end loop;
+
+            if Flags (Zip_Archive) and then Action /= Copy then
+               Refuse (Line_Number, "only a library file is a zip_archive");
+               return;
+            end if;
 
             Process_Executable (Name, Category, Action, Flags);
          end;
@@ -1270,7 +1291,7 @@ package body Restore.Installer is
 
       if Action = Copy then
          if not Skip_Test_Program (Name, Flags) then
-            Copy_Library_File (Directory, Name);
+            Copy_Library_File (Directory, Name, Flags);
          end if;
          return;
       end if;

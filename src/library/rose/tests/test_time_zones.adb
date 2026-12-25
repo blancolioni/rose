@@ -11,7 +11,7 @@ procedure Test_Time_Zones is
 
    --  The tests of Rose.Time_Zones (ADR 0079, section 4; #2156), on the
    --  zone files that the build makes: "make test-time-zones" unpacks
-   --  //library/time-zones.zip and runs
+   --  //library/time-zones and runs
    --
    --     ./build/test_time_zones DIRECTORY
    --

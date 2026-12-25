@@ -5,7 +5,7 @@ command Rose.Core.Zones : Caps.Create_Endpoint, Caps.Cap_Set_Service
           section 4). Init launches it, with the library, read-only, and
           gives its Time.Zones to the programs that have the public
           Time.Zones_Service role. A zone's file is read from
-          //library/time-zones.zip the first time that the zone is asked
+          //library/time-zones the first time that the zone is asked
           for, and kept for as long as zones runs, so a zone costs one
           read. The archive is read when the first zone is asked for.
           System_Zone reads //library/rose-core/settings/time-zone each

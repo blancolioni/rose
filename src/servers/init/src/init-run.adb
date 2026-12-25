@@ -34,6 +34,11 @@ package body Init.Run is
    --  The action of an install message for a file of the library, the
    --  position of Restore.Installer.Copy (ADR 0050).
 
+   Zip_Archive_Flag : constant := 2 ** 29;
+   --  Set in the flags of an install message for a library file that is
+   --  a zip archive, which init creates with the zip kind
+   --  (Restore.Installer.Zip_Archive, #2162).
+
    Requires_Framebuffer_Flag : constant := 128;
    Requires_No_Framebuffer_Flag : constant := 512;
    --  Set for a program that is installed only if the boot loader gave a
@@ -325,7 +330,12 @@ package body Init.Run is
         Null_Capability;
       --  The system directory, as a Fixed_Directory (ADR 0035, 0036).
       Auth_Control   : Rose.Capabilities.Capability;
-      Kinds_Cap      : Rose.Capabilities.Capability;
+      Kinds_Cap      : Rose.Capabilities.Capability := Null_Capability;
+      Kinds_Tried    : Boolean := False;
+      --  The kind table, and whether init has tried to start kinds, which
+      --  it does before the install copies the first library file, so
+      --  that the library's directories can hold a file of a kind
+      --  (#2162), or else after the install.
       --  Auth's Replaceable interface, which init replaces it through
       --  once the first user is made (#831), and then deletes.
       Supervisor_Control : Rose.Capabilities.Capability :=
@@ -1132,14 +1142,28 @@ package body Init.Run is
             elsif Params.Data (1) = Copy_Action then
 
                --  A file for the library (ADR 0050). Restore gets no caps
-               --  back.
+               --  back. The kinds, which the install list saves before
+               --  any library file, are started first, so that every
+               --  library directory has the kind table (#2162).
+
+               if not Kinds_Tried then
+                  Kinds_Tried := True;
+                  Init.Users.Start_Kinds
+                    (Find_Cap        => Find_Cap,
+                     Create_Endpoint => Create_Endpoint_Cap,
+                     Cap_Sets        => Cap_Sets_Cap,
+                     Table           => Kinds_Cap);
+                  Init.Library.Set_Kinds (Kinds_Cap);
+               end if;
 
                if not Init.Library.Copy_File
                  (Find_Cap        => Find_Cap,
                   Create_Endpoint => Create_Endpoint_Cap,
                   Cap_Sets        => Cap_Sets_Cap,
                   Console         => Console_Stream_Cap,
-                  Message         => Params)
+                  Message         => Params,
+                  Zip_Archive     =>
+                    (Params.Data (2) / Zip_Archive_Flag) mod 2 = 1)
                then
                   Rose.System_Calls.Send_Error
                     (Reply, Rose.Invocation.Request_Error);
@@ -1491,13 +1515,18 @@ package body Init.Run is
       --  The table of the kinds of file, which the packages server's
       --  archives, the system directory and every home directory are
       --  given, so that they can create record files (ADR 0047, #1157)
-      --  and archives (#2193).
+      --  and archives (#2193). An install that copied a library file
+      --  started it already, before the first (#2162).
 
-      Init.Users.Start_Kinds
-        (Find_Cap        => Find_Cap,
-         Create_Endpoint => Create_Endpoint_Cap,
-         Cap_Sets        => Cap_Sets_Cap,
-         Table           => Kinds_Cap);
+      if not Kinds_Tried then
+         Kinds_Tried := True;
+         Init.Users.Start_Kinds
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Cap_Sets        => Cap_Sets_Cap,
+            Table           => Kinds_Cap);
+         Init.Library.Set_Kinds (Kinds_Cap);
+      end if;
       if Kinds_Cap = Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start kinds" & NL);
