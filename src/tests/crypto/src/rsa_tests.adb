@@ -181,7 +181,10 @@ begin
                                   (Modulus.all, Exponent.all, Hash,
                                    Digest, Sig));
             begin
-               if PSS and then Text (3) /= "32" then
+               if PSS
+                 and then Storage_Count'Value (Text (3))
+                            /= Digest_Length (Hash)
+               then
                   raise Constraint_Error with "salt length: " & Text (3);
                end if;
                if Valid /= (Result = "valid") then
