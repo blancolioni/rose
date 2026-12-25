@@ -127,6 +127,11 @@ package body Petal.Command_Launch is
    --  http's Network.HTTP, for the HTTP_Service role, which petal makes
    --  its http scheme with (ADR 0057, section 3; #1382).
 
+   Random_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Random, for the
+   --  Entropy.Random_Service role (ADR 0016; #1874), or null.
+
    Stats_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
@@ -4132,6 +4137,13 @@ package body Petal.Command_Launch is
                   Caps (Role.Cap_Index + 1) := Petal.Zones.Session_Zone;
                when Zones_Service_Cap =>
                   Caps (Role.Cap_Index + 1) := Petal.Zones.Zones;
+               when Random_Service_Cap =>
+
+                  --  Without the random driver, the command is given
+                  --  the null cap, and not refused: it says what it
+                  --  can't do without random bytes (#1874).
+
+                  Caps (Role.Cap_Index + 1) := Random_Cap;
                when System_Statistics_Service_Cap =>
                   if Stats_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no statistics to give the command");
@@ -5858,6 +5870,15 @@ package body Petal.Command_Launch is
       when Invocation_Error =>
          Error ("cannot set the console's interrupt");
    end Set_Interrupt;
+
+   ----------------
+   -- Set_Random --
+   ----------------
+
+   procedure Set_Random (Random : Rose.Capabilities.Capability) is
+   begin
+      Random_Cap := Random;
+   end Set_Random;
 
    ------------------
    -- Set_Registry --

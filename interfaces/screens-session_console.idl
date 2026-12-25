@@ -75,8 +75,8 @@ interface Screens.Session_Console : Screens.Surface_Console is
    procedure Start_Session;
    --  The console has every cap of the session: the supervisor calls
    --  this after Set_Session, Set_Services, Set_Network, Set_Resolver,
-   --  Set_Http, Set_Statistics, Set_Observing, Set_Viewing and
-   --  Set_Zones.
+   --  Set_Http, Set_Statistics, Set_Observing, Set_Viewing, Set_Zones
+   --  and Set_Random.
    --  If the console is on the display server, it runs the user's
    --  display start script, home/package-state/display/start (ADR 0051,
    --  section 6; #1327). Otherwise the script runs when Ctrl+Alt+D moves
@@ -111,6 +111,14 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  user's zone from, for the commands with the Time.Zone_Service role
    --  (ADR 0079, section 5; #2158). It may be null. It comes after the
    --  others, so that the operations before it keep their numbers: the
+   --  supervisor calls it before Start_Session, and leaves alone a
+   --  console from before it, which doesn't answer it.
+
+   procedure Set_Random (Random : interface Entropy.Random);
+   --  The random driver's Entropy.Random, which a window's petal
+   --  gives the commands with the Entropy.Random_Service role (ADR
+   --  0016; #1874). It may be null. It comes after the others, so
+   --  that the operations before it keep their numbers: the
    --  supervisor calls it before Start_Session, and leaves alone a
    --  console from before it, which doesn't answer it.
 

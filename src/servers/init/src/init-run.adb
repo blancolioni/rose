@@ -81,6 +81,10 @@ package body Init.Run is
    --  zones's Time.Zones_Admin (ADR 0079, section 8; #2161), which init
    --  gives to the rights broker, keeps until the install has asked for
    --  the system's zone, and then deletes.
+   Random_Cap       : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The random driver's Entropy.Random, which init gives the
+   --  supervisor (ADR 0016; #1874), or null.
    Exec_Interface_Cap : Rose.Capabilities.Capability :=
                           Rose.Capabilities.Null_Capability;
    --  exec's Processes.Exec, which init gives the packages server.
@@ -1178,6 +1182,12 @@ package body Init.Run is
                --  0053, section 4).
 
                Init.Library.Set_Clock (Clock_Cap);
+            elsif Params.Data (1) = 101 then
+
+               --  random is running, and cap 0 is its Entropy.Random
+               --  (ADR 0016; #1874).
+
+               Random_Cap := Params.Caps (0);
             elsif Params.Data (1) = 95 then
 
                --  The userland cap set server is running, and cap 0 is
@@ -1812,6 +1822,7 @@ package body Init.Run is
          Statistics      => Statistics_Cap,
          Observing       => Observing_Cap,
          Zones           => Zones_Cap,
+         Random          => Random_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,

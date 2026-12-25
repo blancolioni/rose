@@ -103,6 +103,8 @@ cd
 zone
 sudo time zone --system UTC
 zone
+echo == random-role
+random_test
 echo == zip-view
 list //library/rose-core-tests/sample.zip;archives.zip_archive
 cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt

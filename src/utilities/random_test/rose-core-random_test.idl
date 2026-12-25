@@ -1,0 +1,13 @@
+command Rose.Core.Random_Test : Streams.Standard_Output, Entropy.Random_Service
+  with Summary     => "Write what the random bytes petal gives can do.",
+       Description => """
+          Random_Test writes what it gets for its Entropy.Random_Service
+          role, which petal gives from the random driver (ADR 0016;
+          #1874). Without one it writes random: none. Otherwise it writes
+          random: seeded or random: not seeded, and then reads. Seeded,
+          two reads of 4096 bytes are full and differ, and it writes
+          random: reads differ. Not seeded, the read is refused, and it
+          writes random: read refused. The boot test runs it.
+          """
+is
+end Rose.Core.Random_Test;
