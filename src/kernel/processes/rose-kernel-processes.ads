@@ -359,6 +359,13 @@ package Rose.Kernel.Processes is
       Params          : Rose.Invocation.Invocation_Record;
       Kind            : Message_Kind := Call);
 
+   function Takes_Message_Now
+     (Pid : Process_Id)
+      return Boolean;
+   --  True if Send_To_Endpoint would give Pid a message at once, because
+   --  it is blocked in a receive, rather than queue it. An interrupt that
+   --  Pid can't take now waits with its handler instead (#2016).
+
    procedure Send_Reply
      (From_Process_Id : Process_Id;
       To_Process_Id   : Process_Id;

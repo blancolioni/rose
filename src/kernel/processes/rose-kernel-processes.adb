@@ -5189,15 +5189,17 @@ package body Rose.Kernel.Processes is
 
             procedure Queue_Message is
             begin
-               --  A second interrupt or timeout for the same endpoint
-               --  takes the place of the first, and nothing is lost: a
-               --  driver reads its device until it has nothing more, and
-               --  the timer server fires every timer that is due, so one
-               --  is enough (#1014). Signals never wait here, since they
-               --  stay in the process's Signals until it receives.
+               --  A second timeout for the same endpoint takes the place
+               --  of the first, and nothing is lost: the timer server
+               --  fires every timer that is due, so one is enough
+               --  (#1014). Signals never wait here, since they stay in
+               --  the process's Signals until it receives, and nor do
+               --  interrupts, which wait with their handlers: a process's
+               --  handlers share an endpoint, so one line's interrupt
+               --  would take the place of another's (#2016).
 
                if To.Flags (Message_Queued)
-                 and then not (Kind in Interrupt | Timeout
+                 and then not (Kind = Timeout
                                and then To.Queued_Kind = Kind
                                and then To.Queued_Endpoint = Endpoint)
                then
@@ -5224,14 +5226,12 @@ package body Rose.Kernel.Processes is
 
                   --  A process that is waiting for the reply to a call
                   --  would get the message as the result of its call, and
-                  --  the reply when it arrives as a message: an interrupt
-                  --  that arrives while a driver waits for a server does
-                  --  this.  So the message waits for its next receive.
+                  --  the reply when it arrives as a message: a timeout
+                  --  that arrives while a process waits for a server
+                  --  would do this.  So the message waits for its next
+                  --  receive (Takes_Message_Now).
 
-                  if (To.Flags (Wait_Reply)
-                      or else To.Flags (Sending_Open_Call))
-                    and then not To.Flags (Receive_Any)
-                  then
+                  if not Takes_Message_Now (To_Process_Id) then
                      Queue_Message;
                   else
                      To.Received := To.Received + 1;
@@ -6348,6 +6348,22 @@ package body Rose.Kernel.Processes is
 
       Rose.Invocation.Send_Word (Params, 0);
    end Take_Pending_Fault;
+
+   -----------------------
+   -- Takes_Message_Now --
+   -----------------------
+
+   function Takes_Message_Now
+     (Pid : Process_Id)
+      return Boolean
+   is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      return P.State = Blocked
+        and then (P.Flags (Receive_Any)
+                  or else not (P.Flags (Wait_Reply)
+                               or else P.Flags (Sending_Open_Call)));
+   end Takes_Message_Now;
 
    -------------------
    -- To_Process_Id --
