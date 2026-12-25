@@ -4,7 +4,7 @@
 - **Date:** 2026-12-24
 - **Amends:** [ADR 0020](0020-clock.md), sections 1 and 6 (the zone is no longer always UTC); [ADR 0049](0049-text-renderings.md), section 6 (the display form shows a moment in the reader's zone); [ADR 0078](0078-usb-sticks-in-media.md), section 4 (a stick's times are read in the system's zone)
 - **Related:** #2127 (this decision), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (settings, section 7), [ADR 0050](0050-the-library-directory.md) (the library), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files)
-- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2); #2156, where `UTC_Offset` gives an `Integer_32`, `Time.Zone` has `Abbreviation`, and every zone is given out through a public role, `Time.Zones_Service` (section 4); #2158, where petal reads the setting at each launch of a command with the role, instead of observing it (section 5); #2161, where the install asks for the zone without completion, `zone` doesn't say where the setting came from, and the system's zone is set through `zones`'s `Time.Zones_Admin`, granted as `Zones_Admin_Service` under `sudo time` (section 8)
+- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2); #2162, where the library can, and the archive is `//library/time-zones`, of the zip kind, so the paths of section 2 hold as written (section 2); #2156, where `UTC_Offset` gives an `Integer_32`, `Time.Zone` has `Abbreviation`, and every zone is given out through a public role, `Time.Zones_Service` (section 4); #2158, where petal reads the setting at each launch of a command with the role, instead of observing it (section 5); #2161, where the install asks for the zone without completion, `zone` doesn't say where the setting came from, and the system's zone is set through `zones`'s `Time.Zones_Admin`, granted as `Zones_Admin_Service` under `sudo time` (section 8)
 
 ## Context
 
@@ -39,8 +39,7 @@ Rose keeps no time zone. Every time is shown and read in UTC, which is right for
 
 Amended by #2155. Each file is a process (ADR 0047), so a file for each zone would be about 600 processes, and would bring the install list near its limit. The zones are one zip archive instead, as the tz database lays them out, with `version` beside them: about 250 KB, deflated, made the same on every build.
 
-- **Until the library can hold a file of the zip kind (#2162), the archive is an ordinary file,** `//library/time-zones.zip`. `zones` reads it with the zip library, and a person browses it as a view: `list //library/time-zones.zip;archives.zip_archive/Europe` (ADR 0074, section 9).
-- **Once it can, the archive becomes `//library/time-zones`, of the zip kind,** and the paths above hold as written.
+- **The archive is `//library/time-zones`, a file of the zip kind** (amended, #2162), so the paths above hold as written: `list //library/time-zones/Europe` needs no view. The install list marks it `zip_archive`, and init creates it with `Create_File_Of_Kind`, having started the kinds before the install copies the first library file. `zones` still reads the archive's bytes with the zip library, through the `Files.File` that its entry gives. Until #2162 it was an ordinary file, `//library/time-zones.zip`, browsed through a view.
 - **The build fetches the release from IANA** and checks it against its SHA-512, which the Makefile pins with the release. The pinned hash was taken from a release whose PGP signature by the tz maintainer checked.
 
 ### 3. A user's zone is a setting
@@ -122,7 +121,7 @@ Amended by #2158: petal reads the setting each time it launches a command with t
 - **`zone` with no argument** shows the session's zone, its current offset and abbreviation (amended, #2161: not where the setting came from, which a command can't tell, since its package state shows the library's setting through it; `zone --system` shows the system's zone).
 - **`zone NAME`** checks that NAME is a zone, writes the user's setting, and commits it (ADR 0026). Petal sees the change (section 5).
 - **`zone --system NAME`** sets the system's zone. It writes the library's settings, so it needs elevation (`sudo`) (amended, #2161: `zones` serves `Time.Zones_Admin`, whose `Set_System_Zone` writes the setting through a writable cap that init gives it to the library's `rose-core/settings`, and nothing else. Init uses it to set the installer's answer, and gives it to the rights broker, which grants it as `Zones_Admin_Service`, in the category `time`. `zone` takes the role as optional, so `sudo time zone --system NAME` sets the zone, and `zone` without `sudo` does everything else).
-- **`zone --list [AREA]`** lists the zones, as `list //library/time-zones/AREA` would (through the archive's view, until #2162) (amended, #2161: `Time.Zones` gives them, with `Zone_Count` and `Zone_Name`, so that `zone` needs no library role).
+- **`zone --list [AREA]`** lists the zones, as `list //library/time-zones/AREA` would (through the archive's view, until #2162, which made it a directory) (amended, #2161: `Time.Zones` gives them, with `Zone_Count` and `Zone_Name`, so that `zone` needs no library role).
 
 ## Consequences
 

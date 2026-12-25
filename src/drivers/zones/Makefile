@@ -8,7 +8,7 @@ all: zones
 # with the userland run-time system, and is a command, Rose.Core.Zones,
 # which init launches with the library, and a replaceable server: the spec
 # of the command, its main and its metadata are generated here. It reads
-# //library/time-zones.zip with Zip_Trees (src/library/zip), which the
+# //library/time-zones, a zip archive, with Zip_Trees (src/library/zip), which the
 # top-level Makefile's zip-library target builds first, and each zone's
 # file with Rose.Time_Zones, from the userland library.
 

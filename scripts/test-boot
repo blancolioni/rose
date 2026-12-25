@@ -1255,9 +1255,11 @@ in_section "'tree.zip' is not a directory" \
     || { show_section; fail "a zip archive retyped as text was still a directory"; }
 
 # The time zones are in the library (ADR 0079, section 2; #2155): one zip
-# archive, read here through a view, with the tz database's release and
-# its zones by area.
+# archive, of the zip kind (#2162), so it is a directory with no view,
+# with the tz database's release and its zones by area.
 check_section time-zones 60
+in_section "^time-zones: Archives.Zip_Archive$" \
+    || { show_section; fail "the time zones aren't of the zip kind"; }
 in_section "^20[0-9][0-9][a-z]$" \
     || { show_section; fail "the time zones have no version"; }
 in_section "^Amsterdam " && in_section "^Berlin " \

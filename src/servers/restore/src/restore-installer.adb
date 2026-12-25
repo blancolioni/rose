@@ -230,9 +230,12 @@ package body Restore.Installer is
 
    procedure Copy_Library_File
      (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Path    : String);
+      Path    : String;
+      Flags   : Install_Flag_Array);
    --  Give init the file at Path in Library, /rose/install/library, to
-   --  copy to the same path in the library directory (ADR 0050).
+   --  copy to the same path in the library directory (ADR 0050), with
+   --  Flags in the message, as for a program, of which init reads
+   --  Zip_Archive (#2162).
 
    List_Text : System.Storage_Elements.Storage_Array (1 .. Max_List_Size);
    --  The install list (#1100), read whole before anything is installed,
@@ -494,10 +497,12 @@ package body Restore.Installer is
 
    procedure Copy_Library_File
      (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Path    : String)
+      Path    : String;
+      Flags   : Install_Flag_Array)
    is
       use Rose.Interfaces.Files.Directory.Client;
       use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      use type Rose.Words.Word;
       Directory : Directory_Client := Library;
       Start     : Positive := Path'First;
       Found     : Boolean;
@@ -562,8 +567,9 @@ package body Restore.Installer is
             Invoke_Buffer (Last) := Character'Pos (Ch);
          end loop;
 
-         --  As for a program, but with only the file's reader, and no
-         --  flags. Init replies with no caps.
+         --  As for a program, but with only the file's reader. Of the
+         --  flags, only Zip_Archive is set, if it is. Init replies with no
+         --  caps.
 
          Rose.System_Calls.Initialize_Send (Params, Init_Cap);
          Rose.System_Calls.Send_Cap
@@ -574,7 +580,12 @@ package body Restore.Installer is
            (Params, Natural (Entry_Size (Directory, Index)));
          Rose.System_Calls.Send_Word
            (Params, Rose.Words.Word'(Install_Action'Pos (Copy)));
-         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Word
+           (Params,
+            Rose.Words.Word'
+              (if Flags (Zip_Archive)
+               then 2 ** Install_Flag'Pos (Zip_Archive)
+               else 0));
          Rose.System_Calls.Send_Buffer
            (Params, Last, Invoke_Buffer'Address, False);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -690,6 +701,8 @@ package body Restore.Installer is
                Matches := Word = "requires_block_devices";
             when Provides_Random =>
                Matches := Word = "provides_random";
+            when Zip_Archive =>
+               Matches := Word = "zip_archive";
             when Requires_Entropy =>
                Matches := Word = "requires_entropy";
          end case;
@@ -911,11 +924,14 @@ package body Restore.Installer is
                      Flag : String renames
                               Line (Fields (I).First .. Fields (I).Last);
                   begin
-                     if Flag /= "test_only" and then Flag /= "display_only"
+                     if Flag /= "test_only"
+                       and then Flag /= "display_only"
+                       and then Flag /= "zip_archive"
                      then
                         Refuse (Line_Number,
                                 "a library file's only flags are "
-                                & "test_only and display_only");
+                                & "test_only, display_only and "
+                                & "zip_archive");
                         return;
                      end if;
                   end;
@@ -937,6 +953,11 @@ package body Restore.Installer is
                   Flags (Flag) := True;
                end;
             end loop;
+
+            if Flags (Zip_Archive) and then Action /= Copy then
+               Refuse (Line_Number, "only a library file is a zip_archive");
+               return;
+            end if;
 
             Process_Executable (Name, Category, Action, Flags);
          end;
@@ -1293,15 +1314,15 @@ package body Restore.Installer is
       Cap_Path_Last  : Natural := 0;
       Exec_Index     : Natural;
       Caps_Index     : Natural;
-      Flag_Word      : Natural := 0;
-      Flag_Bit       : Positive := 1;
+      use type Rose.Words.Word;
+      Flag_Word      : Rose.Words.Word := 0;
    begin
       --  A library file for the tests is copied only by a test install,
       --  as a program for the tests is installed (#1217).
 
       if Action = Copy then
          if not Skip_Test_Program (Name, Flags) then
-            Copy_Library_File (Directory, Name);
+            Copy_Library_File (Directory, Name, Flags);
          end if;
          return;
       end if;
@@ -1310,11 +1331,13 @@ package body Restore.Installer is
          return;
       end if;
 
-      for Flag of Flags loop
-         if Flag then
-            Flag_Word := Flag_Word + Flag_Bit;
+      --  The bit of each flag is 2 ** its position, in a word of 32 bits,
+      --  which holds 32 flags; a Natural held only 31 (#2162, #1875).
+
+      for Flag in Install_Flag loop
+         if Flags (Flag) then
+            Flag_Word := Flag_Word + 2 ** Install_Flag'Pos (Flag);
          end if;
-         Flag_Bit := Flag_Bit * 2;
       end loop;
 
       Append (Exec_Path, Exec_Path_Last, Root_Path);
@@ -1389,7 +1412,7 @@ package body Restore.Installer is
          Rose.System_Calls.Send_Word
            (Params, Rose.Words.Word'(Install_Action'Pos (Action)));
          Rose.System_Calls.Send_Word
-           (Params, Rose.Words.Word (Flag_Word));
+           (Params, Flag_Word);
 
          Rose.System_Calls.Send_Buffer
            (Params, Last, Invoke_Buffer'Address, False);

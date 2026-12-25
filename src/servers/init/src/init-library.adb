@@ -6,7 +6,11 @@ with Rose.Limits;
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Objects;
+
+with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Common.Tree.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
@@ -117,6 +121,11 @@ package body Init.Library is
      Rose.Capabilities.Null_Capability;
    --  The clock that directories are given, once Set_Clock is called.
 
+   Kinds_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The kind table that directories are given, once Set_Kinds is
+   --  called.
+
    Directories     : array (1 .. Max_Directories) of Directory_Entry;
    Directory_Count : Natural := 0;
    --  Directories (1) is the library, once it is launched.
@@ -145,9 +154,20 @@ package body Init.Library is
       Path            : String;
       Reader          : Rose.Capabilities.Capability;
       Size            : Rose.Words.Word;
+      Zip_Archive     : Boolean;
       Success         : out Boolean);
    --  Copy_File, with Path as text, of 1 to Max_Path_Length characters.
    --  Console says why if Success is False.
+
+   function Create_Zip_Archive
+     (Directory : Rose.Capabilities.Capability;
+      Name      : String)
+      return Rose.Interfaces.Files.Writable_File.Client.Writable_File_Client;
+   --  A new file Name, of the zip kind, in Directory, a directory's
+   --  Writable_Directory interface, which is its Rekinding_Directory, or
+   --  a client of the null cap if it can't be made. Only the one
+   --  operation is bound, and its cap deleted again, since init is short
+   --  of caps (#667).
 
    procedure Find_Or_Launch
      (Find_Cap        : Rose.Capabilities.Capability;
@@ -180,7 +200,8 @@ package body Init.Library is
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
       Console         : Rose.Capabilities.Capability;
-      Message         : Rose.Invocation.Invocation_Record)
+      Message         : Rose.Invocation.Invocation_Record;
+      Zip_Archive     : Boolean)
       return Boolean
    is
       Length    : constant Storage_Count :=
@@ -203,7 +224,8 @@ package body Init.Library is
 
          Copy_Text
            (Find_Cap, Create_Endpoint, Cap_Sets, Console,
-            Path_Text (1 .. Path_Last), Reader, Message.Data (0), Success);
+            Path_Text (1 .. Path_Last), Reader, Message.Data (0),
+            Zip_Archive, Success);
       else
          Rose.System_Calls.Delete_Cap (Reader);
       end if;
@@ -230,6 +252,7 @@ package body Init.Library is
       Path            : String;
       Reader          : Rose.Capabilities.Capability;
       Size            : Rose.Words.Word;
+      Zip_Archive     : Boolean;
       Success         : out Boolean)
    is
       use Rose.Interfaces.Files.Writable_File.Client;
@@ -310,8 +333,10 @@ package body Init.Library is
            renames Directories (Index).Protector;
          Name : String renames Path (Name_First .. Path'Last);
          File : Writable_File_Client :=
-                  Rose.Interfaces.Files.Writable_Directory.Client.Create_File
-                    (Directory, Name);
+                  (if Zip_Archive
+                   then Create_Zip_Archive (Directories (Index).Served, Name)
+                   else Rose.Interfaces.Files.Writable_Directory.Client
+                          .Create_File (Directory, Name));
       begin
          if Get_Interface_Cap (File) /= Rose.Capabilities.Null_Capability
          then
@@ -355,6 +380,51 @@ package body Init.Library is
 
       Rose.Interfaces.Streams.Reader.Client.Close (From);
    end Copy_Text;
+
+   ------------------------
+   -- Create_Zip_Archive --
+   ------------------------
+
+   function Create_Zip_Archive
+     (Directory : Rose.Capabilities.Capability;
+      Name      : String)
+      return Rose.Interfaces.Files.Writable_File.Client.Writable_File_Client
+   is
+      use type Rose.Invocation.Invocation_Error;
+      Ids    : constant Rose.System_Calls.Endpoint_Id_Array :=
+        (1 => Rose.Interfaces.Files.Kinded_Writable_Directory
+                .Create_File_Of_Kind_Endpoint);
+      Caps   : Rose.Capabilities.Capability_Array (1 .. 1);
+      Error  : Rose.Invocation.Invocation_Error;
+      Params : aliased Rose.Invocation.Invocation_Record;
+      Result : Rose.Interfaces.Files.Writable_File.Client
+        .Writable_File_Client;
+      File   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+   begin
+      Rose.System_Calls.Bind (Directory, Ids, Caps, Error);
+      if Error = Rose.Invocation.OK
+        and then Caps (1) /= Rose.Capabilities.Null_Capability
+      then
+         Rose.System_Calls.Initialize_Send (Params, Caps (1));
+         Rose.System_Calls.Send_Text (Params, Name);
+         Rose.System_Calls.Send_Word
+           (Params,
+            Rose.Words.Word_64
+              (Rose.Objects.Endpoint_Id'
+                 (Rose.Interfaces.Archives.Zip_Archive
+                  .Zip_Archive_Interface)));
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         if not Params.Control.Flags (Rose.Invocation.Error) then
+            File := Rose.Invocation.Sent_Cap (Params, 0);
+         end if;
+         Rose.System_Calls.Delete_Cap (Caps (1));
+      end if;
+
+      Rose.Interfaces.Files.Writable_File.Client.Open (Result, File);
+      return Result;
+   end Create_Zip_Archive;
 
    --------------------
    -- Find_Directory --
@@ -440,8 +510,7 @@ package body Init.Library is
       end if;
 
       Launch_Directory
-        (Find_Cap, Create_Endpoint, Cap_Sets,
-         Rose.Capabilities.Null_Capability, Served, Linking);
+        (Find_Cap, Create_Endpoint, Cap_Sets, Kinds_Cap, Served, Linking);
       if Served = Rose.Capabilities.Null_Capability then
          return;
       end if;
@@ -766,6 +835,15 @@ package body Init.Library is
    begin
       Clock_Cap := Clock;
    end Set_Clock;
+
+   ---------------
+   -- Set_Kinds --
+   ---------------
+
+   procedure Set_Kinds (Kinds : Rose.Capabilities.Capability) is
+   begin
+      Kinds_Cap := Kinds;
+   end Set_Kinds;
 
    --------------------------------
    -- Writable_Package_Directory --
