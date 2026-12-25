@@ -2076,7 +2076,10 @@ package body Store.Devices is
          return 0;
       end if;
 
-      --  Zero names no bank, so a token is never zero.
+      --  Zero names no bank, so a token is never zero. The store is on
+      --  the pager path, and can't call the random driver, so the token
+      --  comes from Fill's fallback: RDRAND, or the timestamp counter,
+      --  mixed (ADR 0054; #1876).
 
       while Slot (Index).Bank_Token = 0 loop
          declare

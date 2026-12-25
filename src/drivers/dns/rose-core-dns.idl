@@ -1,4 +1,4 @@
-command Rose.Core.DNS : Caps.Cap_Set_Service
+command Rose.Core.DNS : Caps.Cap_Set_Service, Entropy.Random_Service
   with Summary     => "The resolver, which looks names up.",
        Description => """
           DNS serves Network.Resolver (ADR 0007, section 4, #300). It
@@ -20,8 +20,13 @@ command Rose.Core.DNS : Caps.Cap_Set_Service
           server's endpoint, so that net's endpoints carry on. Its cache
           and its queries start empty, as after a restore, and the
           Resolve calls that wait look their names up again.
-          Cap_Set_Service is its argument, which the handover passes on
-          (#901), so a new version is launched with Previous alone.
+          Cap_Set_Service and Entropy.Random_Service are its arguments,
+          which the handover passes on (#901), so a new version is
+          launched with Previous alone.
+
+          Its query identifiers come from Rose.Random, which reads the
+          random driver's Entropy.Random, its Entropy.Random_Service
+          role, once the driver is seeded (ADR 0007, section 9; #1876).
           """,
        Server      => DNS_Server.Start_Server,
        Replaceable => DNS_Server

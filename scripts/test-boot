@@ -1316,6 +1316,12 @@ in_section "^sink: added" \
 if in_section "^random: seeded"; then
     in_section "^random: reads differ" \
         || { show_section; fail "random's reads were short or the same"; }
+    # #1876: the generated main opened the role for Rose.Random and for
+    # the seeds of Ada.Numerics' generators.
+    in_section "^random: Rose.Random reads the cap" \
+        || { show_section; fail "Rose.Random didn't read the role's random"; }
+    in_section "^random: Ada.Numerics resets differ" \
+        || { show_section; fail "Ada.Numerics' Reset didn't draw from random"; }
 elif in_section "^random: not seeded"; then
     show_section; fail "the feeds hadn't seeded random"
 else
