@@ -7,8 +7,6 @@ with Rose.Objects;
 with Rose.System_Calls;
 with Rose.Words;
 
-with Rose.Objects;
-
 with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Common.Tree.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory;
