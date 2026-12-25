@@ -53,6 +53,22 @@ package Rose.Kernel.Interrupts is
    --  if no live handler on the line is still pending, when the line can
    --  be unmasked (#1965).
 
+   function Has_Undelivered
+     (Object   : Rose.Objects.Object_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Boolean;
+   --  True if an interrupt for the process Object, on Endpoint, or on any
+   --  endpoint if Endpoint is 0, arrived when the process couldn't take
+   --  it, and waits for it to receive (#2016).
+
+   procedure Send_Undelivered
+     (Object   : Rose.Objects.Object_Id;
+      Endpoint : Rose.Objects.Endpoint_Index);
+   --  Send the process Object, which is blocked in a receive on Endpoint,
+   --  one of the interrupts that wait for it there. Each handler has its
+   --  own, so that every line's interrupt reaches the process; the next
+   --  receive gets the next one (#2016).
+
    procedure Iterate_Cap_Handlers
      (Process : not null access procedure
         (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;

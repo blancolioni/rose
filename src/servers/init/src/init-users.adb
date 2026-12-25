@@ -31,6 +31,7 @@ with Rose.Build;
 with Rose.Views;
 
 with Init.Calls;
+with Init.Grants;
 with Init.Library;
 
 package body Init.Users is
@@ -318,6 +319,7 @@ package body Init.Users is
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       Media           : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
@@ -523,6 +525,22 @@ package body Init.Users is
               (Media_Directory, Media);
             Rose.Interfaces.Files.Linking_Directory.Client
               .Add_Read_Only_Directory (Linker, "media", Media_Directory);
+         end;
+      end if;
+
+      --  The packages server's archives, which everyone can read as
+      --  //system/packages, so that anyone can see what is installed (ADR
+      --  0077, section 2). Only the packages server can change them.
+
+      if Packages /= Rose.Capabilities.Null_Capability then
+         declare
+            Packages_Directory : Rose.Interfaces.Files.Writable_Directory
+              .Client.Writable_Directory_Client;
+         begin
+            Rose.Interfaces.Files.Writable_Directory.Client.Open
+              (Packages_Directory, Packages);
+            Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
+              (Linker, "packages", Packages_Directory);
          end;
       end if;
 
@@ -1073,6 +1091,117 @@ package body Init.Users is
       end if;
    end Start_Observe;
 
+   --------------------
+   -- Start_Packages --
+   --------------------
+
+   procedure Start_Packages
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Exec            : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Archives        : out Rose.Capabilities.Capability;
+      Packages        : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Words.Word;
+
+      Page_Limit   : constant := 16#4000#;
+      Region_Limit : constant := 64;
+      --  The packages server's own bank: 64 MiB, and as many regions as
+      --  a process needs with room to spare. Its archives are the
+      --  directory's, and the executables that it installs are exec's.
+
+      Packages_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "packages");
+      Bank            : Rose.Capabilities.Capability;
+      Directory       : Rose.Capabilities.Capability;
+      Linking         : Rose.Capabilities.Capability;
+      Launcher        : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint        : Rose.Capabilities.Capability;
+      Params          : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Archives := Rose.Capabilities.Null_Capability;
+      Packages := Rose.Capabilities.Null_Capability;
+
+      if Packages_Launch = Rose.Capabilities.Null_Capability
+        or else Exec = Rose.Capabilities.Null_Capability
+        or else Commands = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      Bank := Init.Grants.Bank (Page_Limit, Region_Limit);
+      if Bank = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  system/packages. Nothing links into it, and nothing holds its
+      --  Control, so it isn't replaced by an update.
+
+      Init.Library.Launch_Directory
+        (Find_Cap, Create_Endpoint, Cap_Sets,
+         Rose.Capabilities.Null_Capability, Directory, Linking);
+      if Directory = Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Bank);
+         return;
+      end if;
+      Rose.System_Calls.Delete_Cap (Linking);
+
+      Rose.Interfaces.Processes.Launch.Client.Open
+        (Launcher, Packages_Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Bank);
+      Rose.System_Calls.Delete_Cap (Bank);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Directory);
+         return;
+      end if;
+
+      --  Its roles' caps, as src/drivers/packages/rose-core-packages.idl
+      --  declares them, each named (ADR 0052): Create_Endpoint, and
+      --  Cap_Set_Service, for its handover to a new version; its
+      --  arguments Exec, Commands and Archives; and its results System
+      --  and Control. Five caps are more than an invocation carries, so
+      --  they are named first and sent with Send_Caps (#234). Control is
+      --  its Replaceable interface, which an update finds for itself, so
+      --  init doesn't keep it.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name (Rose.Launch_Manifests.Cap_Entry, "Exec");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Commands");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Archives");
+      Rose.System_Calls.Send_Caps
+        (Params, (Create_Endpoint, Cap_Sets, Exec, Commands, Directory));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 2);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         Rose.System_Calls.Delete_Cap (Directory);
+         return;
+      end if;
+
+      Archives := Directory;
+      Packages := Params.Caps (0);
+      if Params.Caps (1) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Params.Caps (1));
+      end if;
+   end Start_Packages;
+
    ------------------
    -- Start_Rights --
    ------------------
@@ -1085,6 +1214,7 @@ package body Init.Users is
       Storage         : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
       Local_Ports     : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability)
    is
@@ -1169,7 +1299,7 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/utilities/rights/rose-core-rights.idl
-      --  declares them, each named (ADR 0052). There are five, more than
+      --  declares them, each named (ADR 0052). There are six, more than
       --  an invocation carries, so they are named first and sent with
       --  Send_Caps (#234).
 
@@ -1187,9 +1317,13 @@ package body Init.Users is
          "Processes.System_Observer_Service");
       Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry, "Network.Local_Ports_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry,
+         "Packages.System_Packages_Service");
       Rose.System_Calls.Send_Caps
         (Params,
-         (Create_Endpoint, Console, Clock_Admin, Observer, Local_Ports));
+         (Create_Endpoint, Console, Clock_Admin, Observer, Local_Ports,
+          Packages));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);

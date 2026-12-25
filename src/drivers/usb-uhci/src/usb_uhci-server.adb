@@ -277,12 +277,10 @@ package body USB_UHCI.Server is
    --  The controller's slots hold a controller: init gave its requests
 
    Registered : Flag_Array := (others => False);
-   --  The controller's interrupt is registered. Each line is registered
-   --  once, for the first controller on it, and its interrupt object
-   --  sees to every controller. The kernel keeps one message of a kind
-   --  for an endpoint while the process is busy, so a second
-   --  registration on the line would replace the first one's message,
-   --  which would never be acknowledged, and the line would stay masked.
+   --  The controller's interrupt is registered, with its own interrupt
+   --  object, which sees to that controller. Two controllers on the same
+   --  line each have a handler there, and the kernel sends both of them
+   --  the interrupt (#1965), even while the process is busy (#2016).
 
    Running : Flag_Array := (others => False);
    --  The controller is started, and its ports are polled
@@ -374,10 +372,9 @@ package body USB_UHCI.Server is
    --  Attach an object for each interface of the device just set up on
    --  Index's Port, and report each to usb
 
-   procedure Check_Controllers;
-   --  Read each running controller's status, and clear it, since any of
-   --  them can have raised the interrupt, and see to the reports of
-   --  their interrupt endpoints
+   procedure Check_Controller (Index : Controller_Index);
+   --  Read controller Index's status, if it is running, and clear it,
+   --  and see to the reports of every interrupt endpoint
 
    procedure Detach_Port
      (Index : Controller_Index;
@@ -468,6 +465,11 @@ package body USB_UHCI.Server is
    procedure Service_Interrupts;
    --  Take the reports of every interrupt endpoint that is polled, queue
    --  them, and signal their holders
+
+   procedure Signalled_While_Waiting (Bits : Rose.Words.Word);
+   --  The signal bits that came while the host waited, as a transfer
+   --  does: the poll's is raised again, so that On_Poll runs at the next
+   --  receive (#2186)
 
    procedure Register_IRQ (Index : Controller_Index);
    --  Register Interrupts (Index) for controller Index's interrupt, and
@@ -646,27 +648,25 @@ package body USB_UHCI.Server is
       end if;
    end Bulk_Write;
 
-   -----------------------
-   -- Check_Controllers --
-   -----------------------
+   ----------------------
+   -- Check_Controller --
+   ----------------------
 
-   procedure Check_Controllers is
+   procedure Check_Controller (Index : Controller_Index) is
       Status : Rose.Words.Word_16;
    begin
-      for I in Controller_Index loop
-         if Running (I) then
-            USB_UHCI.Host.Interrupted (Controllers (I), Status);
+      if Running (Index) then
+         USB_UHCI.Host.Interrupted (Controllers (Index), Status);
 
-            if Status /= 0 and then not Heard_From (I) then
-               Heard_From (I) := True;
-               Put_Line ("usb-uhci: controller " & Image (Natural (I))
-                         & ": its first interrupt");
-            end if;
+         if Status /= 0 and then not Heard_From (Index) then
+            Heard_From (Index) := True;
+            Put_Line ("usb-uhci: controller " & Image (Natural (Index))
+                      & ": its first interrupt");
          end if;
-      end loop;
+      end if;
 
       Service_Interrupts;
-   end Check_Controllers;
+   end Check_Controller;
 
    -------------------
    -- Configuration --
@@ -842,6 +842,7 @@ package body USB_UHCI.Server is
       end loop;
 
       USB_UHCI.Host.Set_Interrupt_Hook (Interrupted_At'Access);
+      USB_UHCI.Host.Set_Signal_Hook (Signalled_While_Waiting'Access);
 
       if Taken_Over then
          Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -1044,7 +1045,6 @@ package body USB_UHCI.Server is
 
    procedure Find_Controllers is
       Count : Natural := 0;
-      Lines : array (Controller_Index) of Natural := (others => 0);
    begin
       for I in Controller_Index loop
          Present (I) := Has_Device (I);
@@ -1061,27 +1061,18 @@ package body USB_UHCI.Server is
                Rose.Interfaces.Devices.Pci_Device.Client.Open
                  (PCI, PCI_Device_Cap (I));
                Location := PCI.Location;
-               Lines (I) := PCI.Interrupt_Line;
                Put_Line
                  ("usb-uhci: controller " & Image (Natural (I))
                   & ": PCI bus " & Image (Natural (Location / 256))
                   & " slot " & Image (Natural (Location / 8 mod 32))
                   & " function " & Image (Natural (Location mod 8))
-                  & ", interrupt line " & Image (Lines (I)));
+                  & ", interrupt line " & Image (PCI.Interrupt_Line));
             end;
 
             Registered (I) := True;
-            for J in Controller_Index'First .. I - 1 loop
-               if Registered (J) and then Lines (J) = Lines (I) then
-                  Registered (I) := False;
-               end if;
-            end loop;
-
-            if Registered (I) then
-               Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach
-                 (Context, Interrupts (I)'Access);
-               Register_IRQ (I);
-            end if;
+            Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach
+              (Context, Interrupts (I)'Access);
+            Register_IRQ (I);
          end if;
       end loop;
 
@@ -1150,13 +1141,15 @@ package body USB_UHCI.Server is
       pragma Unreferenced (Code);
    begin
 
-      --  The line is shared, with the network card on QEMU, so the
-      --  interrupt is often another device's. Each controller's status
-      --  says whether it is that one's; writing it back clears it, and
-      --  the controller drops the line. It is acknowledged either way, or
-      --  the line stays masked for every process on it (#1965).
+      --  The line may be shared, with another device or with the other
+      --  controller, so the interrupt may be another's. The controller's
+      --  status says whether it is its own; writing it back clears it,
+      --  and the controller drops the line. Each controller on the line
+      --  has its own handler, which is sent the interrupt too (#2016). It
+      --  is acknowledged either way, or the line stays masked for every
+      --  process on it (#1965).
 
-      Check_Controllers;
+      Check_Controller (Item.Index);
       Acknowledge (Item.Index);
    end Handle_Interrupt;
 
@@ -1212,7 +1205,7 @@ package body USB_UHCI.Server is
            and then Rose.Interfaces.Devices.Interrupt_Handler.Server
              .Identifier_Of (Context, Interrupts (I)'Access) = Identifier
          then
-            Check_Controllers;
+            Check_Controller (I);
             Acknowledge (I);
             return;
          end if;
@@ -1689,6 +1682,28 @@ package body USB_UHCI.Server is
          end if;
       end loop;
    end Service_Interrupts;
+
+   -----------------------------
+   -- Signalled_While_Waiting --
+   -----------------------------
+
+   procedure Signalled_While_Waiting (Bits : Rose.Words.Word) is
+      use type Rose.Words.Word;
+   begin
+
+      --  The poll's timer fired during a transfer, and the host's wait
+      --  took its bit, which On_Poll never saw: Poll_Armed stayed set, so
+      --  nothing set the timer again, and no plug or unplug was seen from
+      --  then on (#2186). Poll_Armed says that the bit is the armed
+      --  timer's, whose poll hasn't run. Raised again, the bit waits for
+      --  the next receive, as the timer's own does (#1229): another wait
+      --  takes it, and passes it here again, until the server's receive
+      --  gives it to On_Poll.
+
+      if Poll_Armed and then (Bits and 2 ** Poll_Signal_Bit) /= 0 then
+         Raise_Signal (Poll_Signal);
+      end if;
+   end Signalled_While_Waiting;
 
    -----------------------
    -- Start_Controllers --

@@ -120,6 +120,16 @@ fi
 grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
     || fail "init's zones test did not finish"
 
+# Init checks the system's packages against the registry during the
+# install (ADR 0077, section 2; #2192).
+grep "packages test:" "$CONSOLE" | tail -1
+if grep -q "packages test: .*: FAIL" "$CONSOLE"; then
+    grep "packages test: .*: FAIL" "$CONSOLE"
+    fail "init's packages test failed"
+fi
+grep -q "packages test: done: ok" "$CONSOLE" \
+    || fail "init's packages test did not finish"
+
 # Hold_pages fills 96 MiB, more than the machine has, during the install
 # (#975).
 grep "hold_pages:" "$CONSOLE" | tail -1
@@ -544,14 +554,10 @@ cat hello.txt
     wait_for_console "^hello, world" 60 "$mark" \
         || { console_since "$mark" | tail; fail "cat in the FAT stick's tree failed"; }
 
-    # tree_contract leaves enough pages written that a checkpoint often
-    # comes as the stick is unplugged, and usb-uhci can then take as long
-    # as 30 seconds or more to see the port change (#2066), so the waits
-    # for it are long.
     echo "Unplugging the FAT stick"
     mark=$(console_mark)
     monitor "device_del mediausb"
-    wait_for_console "usb-uhci: controller 1 port 2: device unplugged" 120 \
+    wait_for_console "usb-uhci: controller 1 port 2: device unplugged" 30 \
         "$mark" || fail "usb-uhci did not see the FAT stick unplugged"
     wait_for_console "media: stick [0-9]*: gone: rose-test: its caps fail from now on: ok" \
         30 "$mark" || fail "media did not drop the unplugged FAT stick"
@@ -1133,6 +1139,8 @@ echo "Using //library"
 check_section library 30
 in_section "^library  *directory " \
     || fail "list //system does not show the library"
+in_section "^packages  *directory " \
+    || fail "list //system does not show the packages server's archives"
 in_section "^stories  *directory " \
     || fail "list //library does not show stories"
 in_section "^zork1.z3  *ordinary_file " \
