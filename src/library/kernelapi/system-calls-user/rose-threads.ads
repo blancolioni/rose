@@ -67,7 +67,12 @@ package Rose.Threads is
 
    procedure Yield;
    --  Let the other ready threads of the same or a higher priority run
-   --  first.
+   --  first. If none is ready, and a thread waits for a reply, a message,
+   --  signals or time, Yield first takes the events that have come, as a
+   --  thread that blocks would, without waiting for one. So a thread can
+   --  spin on Yield until another thread's call ends (#2166), though it
+   --  is better to block, in a protected entry or Suspend, since a
+   --  spinning thread keeps the process running.
 
    procedure Call (Params : in out Rose.Invocation.Invocation_Record);
    --  Make the call that Params holds, as Rose.System_Calls.Invoke_
