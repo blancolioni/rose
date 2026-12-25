@@ -3,6 +3,7 @@
 
     python3 wycheproof.py rsa WYCHEPROOF_DIR > vectors/rsa.txt
     python3 wycheproof.py ecdsa WYCHEPROOF_DIR > vectors/ecdsa.txt
+    python3 wycheproof.py hkdf WYCHEPROOF_DIR > vectors/hkdf.txt
     python3 wycheproof.py chacha20_poly1305 WYCHEPROOF_DIR \
         > vectors/chacha20_poly1305.txt
 
@@ -26,6 +27,13 @@ in hex, with "-" for an empty signature. RESULT is valid, invalid or
 acceptable; Rose.Crypto.RSA must reject an acceptable one, because it
 accepts only the exact encoding.
 
+For HKDF (#1855), with "-" for empty bytes:
+
+    hkdf HASH NAME IKM SALT INFO SIZE OKM
+
+where OKM is "-" when SIZE is more than HKDF can make, which is what
+Wycheproof's invalid HKDF tests are.
+
 For ChaCha20-Poly1305 (#1856), with "-" for empty bytes:
 
     aead NAME KEY NONCE AAD PLAINTEXT CIPHERTEXT TAG
@@ -42,7 +50,15 @@ import sys
 
 SIZES = (2048, 3072, 4096)
 PKCS1_HASHES = ("sha256", "sha384", "sha512")
-PSS_HASHES = ("sha256",)
+PSS_FILES = (
+    (2048, "sha256", 32),
+    (3072, "sha256", 32),
+    (4096, "sha256", 32),
+    (2048, "sha384", 48),
+    (4096, "sha384", 48),
+    (4096, "sha512", 64),
+)
+HKDF_HASHES = (("sha256", 32), ("sha384", 48))
 ECDSA_FILES = (
     ("secp256r1", "sha256", "der"),
     ("secp256r1", "sha512", "der"),
@@ -93,6 +109,20 @@ def emit_ecdsa(out, curve, hash_name, form, path):
                 test["sig"] or "-", test["result"]))
 
 
+def emit_hkdf(out, hash_name, length, path):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    for group in data["testGroups"]:
+        for test in group["tests"]:
+            too_long = test["size"] > 255 * length
+            if too_long != (test["result"] == "invalid"):
+                raise ValueError("%s: test %d" % (path, test["tcId"]))
+            out.write("hkdf %s hkdf-%s-%d %s %s %s %d %s\n" % (
+                hash_name, hash_name, test["tcId"], test["ikm"] or "-",
+                test["salt"] or "-", test["info"] or "-", test["size"],
+                "-" if too_long else test["okm"]))
+
+
 def emit_aead(out, path):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -111,9 +141,9 @@ def emit_aead(out, path):
 
 
 def main():
-    kinds = ("rsa", "ecdsa", "chacha20_poly1305")
+    kinds = ("rsa", "ecdsa", "hkdf", "chacha20_poly1305")
     if len(sys.argv) != 3 or sys.argv[1] not in kinds:
-        sys.exit("usage: wycheproof.py rsa|ecdsa|chacha20_poly1305"
+        sys.exit("usage: wycheproof.py rsa|ecdsa|hkdf|chacha20_poly1305"
                  " WYCHEPROOF_DIR")
     kind, source = sys.argv[1], sys.argv[2]
     out = sys.stdout
@@ -126,6 +156,11 @@ def main():
             emit_ecdsa(out, curve, hash_name, form,
                        os.path.join(source, name))
         return
+    if kind == "hkdf":
+        for hash_name, length in HKDF_HASHES:
+            emit_hkdf(out, hash_name, length, os.path.join(
+                source, "hkdf_%s_test.json" % hash_name))
+        return
     if kind == "chacha20_poly1305":
         emit_aead(out, os.path.join(source, "chacha20_poly1305_test.json"))
         return
@@ -134,11 +169,10 @@ def main():
             name = "rsa_signature_%d_%s_test.json" % (size, hash_name)
             emit(out, "pkcs1", "%d-%s" % (size, hash_name),
                  os.path.join(source, name))
-    for size in SIZES:
-        for hash_name in PSS_HASHES:
-            name = "rsa_pss_%d_%s_mgf1_32_test.json" % (size, hash_name)
-            emit(out, "pss", "pss-%d-%s" % (size, hash_name),
-                 os.path.join(source, name))
+    for size, hash_name, salt in PSS_FILES:
+        name = "rsa_pss_%d_%s_mgf1_%d_test.json" % (size, hash_name, salt)
+        emit(out, "pss", "pss-%d-%s" % (size, hash_name),
+             os.path.join(source, name))
 
 
 if __name__ == "__main__":

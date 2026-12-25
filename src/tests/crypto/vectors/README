@@ -1,22 +1,27 @@
-rsa.txt and ecdsa.txt hold Wycheproof's RSA (#1859) and ECDSA (#1860)
-signature verification vectors, and chacha20_poly1305.txt its
-ChaCha20-Poly1305 vectors (#1856), which wycheproof.py converts from
-the JSON files of
+rsa.txt and ecdsa.txt hold Wycheproof's RSA (#1859, #1855) and ECDSA
+(#1860) signature verification vectors, hkdf.txt its HKDF vectors
+(#1855), and chacha20_poly1305.txt its ChaCha20-Poly1305 vectors
+(#1856), which wycheproof.py converts from the JSON files of
 https://github.com/C2SP/wycheproof/tree/main/testvectors_v1:
 
     rsa_signature_{2048,3072,4096}_{sha256,sha384,sha512}_test.json
     rsa_pss_{2048,3072,4096}_sha256_mgf1_32_test.json
+    rsa_pss_{2048,4096}_sha384_mgf1_48_test.json
+    rsa_pss_4096_sha512_mgf1_64_test.json
     ecdsa_secp256r1_{sha256,sha512}_test.json
     ecdsa_secp384r1_{sha256,sha384,sha512}_test.json
     ecdsa_secp256r1_sha256_p1363_test.json
     ecdsa_secp384r1_sha384_p1363_test.json
+    hkdf_{sha256,sha384}_test.json
     chacha20_poly1305_test.json
 
-as fetched on 2026-12-24 (chacha20_poly1305_test.json on 2026-12-25). To bring them up to date, fetch those files
+as fetched on 2026-12-24 (the PSS files with SHA-384 and SHA-512, the
+HKDF files and chacha20_poly1305_test.json on 2026-12-25). To bring them up to date, fetch those files
 into a directory and run, from src/tests/crypto,
 
     python3 wycheproof.py rsa DIRECTORY > vectors/rsa.txt
     python3 wycheproof.py ecdsa DIRECTORY > vectors/ecdsa.txt
+    python3 wycheproof.py hkdf DIRECTORY > vectors/hkdf.txt
     python3 wycheproof.py chacha20_poly1305 DIRECTORY \
         > vectors/chacha20_poly1305.txt
 

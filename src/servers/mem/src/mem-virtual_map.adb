@@ -114,15 +114,6 @@ package body Mem.Virtual_Map is
         and then Mem.Change_Table.Count < Mem.Change_Table.Capacity / 2;
    end Can_Copy;
 
-   ---------------------
-   -- Changes_Stopped --
-   ---------------------
-
-   function Changes_Stopped return Boolean is
-   begin
-      return not Has_Room;
-   end Changes_Stopped;
-
    ------------------
    -- Copy_Forward --
    ------------------
@@ -143,12 +134,10 @@ package body Mem.Virtual_Map is
 
       --  Copies may go into the log's reserve, which is how cleaning
       --  gets it back once a checkpoint has used it, but leave room for
-      --  a checkpoint's tables and the open segment (ADR 0064, section
-      --  8; #1029).
+      --  a checkpoint's tables and the open segment (ADR 0064, sections
+      --  8 and 11; #1029).
 
-      if Mem.Page_Log.Free_Segments
-        < (Rose.Limits.Log_Table_Margin + Rose.Limits.Segment_Pages - 2)
-          / (Rose.Limits.Segment_Pages - 1) + 1
+      if Mem.Page_Log.Free_Segments < Rose.Limits.Log_Commit_Segments
       then
          return;
       end if;
@@ -401,7 +390,7 @@ package body Mem.Virtual_Map is
       --  Nothing here writes to the console, as for Keep_Reserve.
 
       Success :=
-        Mem.Page_Table.Dirty_Page_Count < Rose.Limits.Max_Dirty_Pages;
+        Mem.Page_Table.Dirty_Page_Count < Mem.Page_Table.Dirty_Limit;
 
       while not Success and then not Stopped loop
          declare
@@ -411,7 +400,7 @@ package body Mem.Virtual_Map is
             exit when not Freed;
          end;
          Success :=
-           Mem.Page_Table.Dirty_Page_Count < Rose.Limits.Max_Dirty_Pages;
+           Mem.Page_Table.Dirty_Page_Count < Mem.Page_Table.Dirty_Limit;
       end loop;
    end Make_Room_For_Change;
 

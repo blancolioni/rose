@@ -29,7 +29,7 @@
 # It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3.
 
-ISO=${1:-images/${ARCH:-i686}/rose.iso}
+ISO=${1:-images/${ARCH:-x86_64}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 VERSION=$(sed -n 's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
     "$HERE/../src/base/rose-version.ads")

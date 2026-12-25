@@ -34,6 +34,7 @@ with Mem.Calls;
 with Mem.Change_Table;
 with Mem.Checkpoints;
 with Mem.Cleaning;
+with Mem.Log_Index;
 with Mem.Page_Cache;
 with Mem.Page_Log;
 with Mem.Page_Table;
@@ -68,6 +69,21 @@ package body Mem.Server is
 
    Checkpoint_Requested : Boolean := False;
    --  mem has asked for a checkpoint, and it hasn't happened yet.
+
+   Awaiting_Commit : Boolean := False;
+   Commit_Sequence : Rose.Words.Word_32 := 0;
+   --  mem has written its part of the checkpoint that commits as
+   --  Commit_Sequence, and hasn't yet done what follows a commit. The log
+   --  tells mem with Log_Committed, a send that doesn't wait, which is
+   --  lost if mem isn't receiving then. So mem also looks at the log's
+   --  last committed entry before it next waits (Ask_For_Checkpoint).
+   --  Without that, a lost message left mem cleaning nothing, and asking
+   --  at each checkpoint to free segments that the log had freed and
+   --  used again (#2122).
+
+   procedure Note_Commit;
+   --  The log has committed the checkpoint that mem wrote its part of:
+   --  mem can page out again, and cleans the log.
 
    Saved_Checkpoint : Rose.Words.Word := 0;
    --  The kernel's number of the last checkpoint that mem saved its part
@@ -193,8 +209,14 @@ package body Mem.Server is
    procedure Replay_Held_Faults;
    --  Handle the held faults again, after mem's part of a checkpoint.
 
+   Max_Launched : constant := 4;
+   type Launched_Array is
+     array (1 .. Max_Launched) of Rose.Objects.Object_Id;
+
    type Replacement_Record is
       record
+         Launched        : Launched_Array := (others => 0);
+         Launched_Count  : Natural := 0;
          Active          : Boolean := False;
          Committed       : Boolean := False;
          Identifier      : Rose.Objects.Capability_Identifier := 0;
@@ -210,7 +232,10 @@ package body Mem.Server is
    --  gave. Mem's slot of the new version is found by New_Oid, since
    --  the process can end before the replacement does. Bank_Cap is the
    --  bank that Bank returns: the reply sends a copy, and mem keeps its
-   --  own until the replacement ends (#1131).
+   --  own until the replacement ends (#1131). Launched has the object
+   --  ids of the processes launched while it is in progress: the new
+   --  version, from before Allow names it, and any other, up to
+   --  Max_Launched (#2122).
 
    Current_Replacement  : Replacement_Record;
    Last_Replacement_Id  : Rose.Objects.Capability_Identifier := 0;
@@ -236,6 +261,39 @@ package body Mem.Server is
       return Boolean
    is (Current_Replacement.Active
        and then Rose.Objects."=" (Id, Current_Replacement.Identifier));
+
+   function In_Handover (Pid : Process_Id) return Boolean;
+   --  Pid is the old version of the replacement in progress, or a
+   --  process launched since it began, such as the new version.
+
+   function Within_Handover_Margin (Pid : Process_Id) return Boolean
+   is (Current_Replacement.Active
+       and then In_Handover (Pid)
+       and then Mem.Page_Table.Dirty_Page_Count
+         < Mem.Page_Table.Dirty_Limit + Rose.Limits.Handover_Written_Pages);
+   --  A write fault of Pid may change a page past the dirty limit without
+   --  waiting for a checkpoint: Pid takes part in the replacement in
+   --  progress, during which the kernel takes none (ADR 0032, section 5),
+   --  and the pages changed past the limit are still within
+   --  Handover_Written_Pages, which the log's reserve has room for. The
+   --  faults of the other processes wait, as at any time: the handover
+   --  doesn't wait for them, and they would use up the margin (#2122).
+
+   Room_For_Replacement_Wanted : Boolean := False;
+   --  Replace_Process refused a replacement until a checkpoint has made
+   --  room (Has_Room_For_Replacement), so mem asks for one. The end of a
+   --  checkpoint clears it.
+
+   function Has_Room_For_Replacement return Boolean
+   is (Mem.Page_Table.Dirty_Page_Count + Rose.Limits.Handover_Written_Pages
+       <= Mem.Page_Table.Dirty_Limit);
+   --  A replacement can start: a handover can change
+   --  Handover_Written_Pages before the limit. Otherwise its processes
+   --  would soon have only Within_Handover_Margin to go on with, since
+   --  the kernel takes no checkpoint until it ends (#2122). Whether mem
+   --  can page out doesn't matter: with the log below its reserve, it
+   --  can't again soon after each checkpoint, but each checkpoint makes
+   --  the changed pages clean.
 
    procedure End_Replacement;
    --  Forget the current replacement, and delete its caps.
@@ -595,13 +653,26 @@ package body Mem.Server is
    procedure Ask_For_Checkpoint is
       use type Rose.Capabilities.Capability;
       use type Rose.Invocation.Invocation_Error;
+      use type Rose.Words.Word_32;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
+      if Awaiting_Commit
+        and then Mem.Page_Log.Space.Last_Sequence >= Commit_Sequence
+      then
+         Note_Commit;
+      end if;
+
+      --  Changes that can't be paged out don't ask by themselves: a fault
+      --  that needs a page or passes the dirty limit is held, and asks
+      --  then. Asking whenever they were stopped ran checkpoints back to
+      --  back while the log was below its reserve, each writing its
+      --  tables and freeing nothing (#2142).
+
       if Checkpoint_Requested
         or else Request_Checkpoint_Cap = 0
         or else not (Held_Count > 0
                      or else Mem.Change_Table.Wants_Checkpoint
-                     or else Mem.Virtual_Map.Changes_Stopped)
+                     or else Room_For_Replacement_Wanted)
       then
          return;
       end if;
@@ -635,6 +706,7 @@ package body Mem.Server is
    is
       pragma Unreferenced (Id);
       use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word_32;
    begin
       if Request_Checkpoint /= Request_Checkpoint_Cap then
          if Request_Checkpoint_Cap /= 0 then
@@ -666,7 +738,9 @@ package body Mem.Server is
          Drain_Released (End_Queued => False);
          Mem.Cleaning.Prepare_Checkpoint;
          Mem.Virtual_Map.Start_Checkpoint;
+         Commit_Sequence := Mem.Page_Log.Space.Last_Sequence + 1;
          Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
+         Awaiting_Commit := True;
          Saved_Checkpoint := Saving;
       end;
       Drain_Ended;
@@ -676,6 +750,7 @@ package body Mem.Server is
       --  and the table of changes is empty, unless the checkpoint failed.
 
       Checkpoint_Requested := False;
+      Room_For_Replacement_Wanted := False;
       Mem.Virtual_Map.End_Checkpoint;
       Replay_Held_Faults;
    end Checkpoint;
@@ -1064,9 +1139,12 @@ package body Mem.Server is
       Mem.Page_Table.Delete_All (Pid);
 
       --  Its pages paged out since the last checkpoint are not added to
-      --  any index (ADR 0028, section 4).
+      --  any index (ADR 0028, section 4), and its index is not written
+      --  again: cleaning would otherwise find its index pages still
+      --  named, and the next checkpoint would write them again for a
+      --  process that isn't in its tables (#2122).
 
-      Mem.Change_Table.Forget (Pid);
+      Mem.Log_Index.Forget (Pid);
       Mem.Processes.Kill_Process (Pid, Bank_Gone);
       if not Bank_Gone then
          Mem.Processes.End_Bank (Oid);
@@ -1477,7 +1555,11 @@ package body Mem.Server is
                            --  out, or else for a checkpoint, so that a
                            --  checkpoint always fits in the log's
                            --  reserve (#998). A replayed fault can't
-                           --  wait, and goes past it.
+                           --  wait, and goes past it. Nor can one
+                           --  during a replacement, up to a margin:
+                           --  the kernel takes no checkpoint then, so
+                           --  the fault would never be released
+                           --  (#2122).
 
                            if Mem.Page_Table.Would_Pass_Dirty_Limit
                              (Position)
@@ -1488,6 +1570,7 @@ package body Mem.Server is
                            if not Room
                              and then May_Wait
                              and then Request_Checkpoint_Cap /= 0
+                             and then not Within_Handover_Margin (Pid)
                            then
                               Hold_Fault
                                 (Pid, Object, Virtual, Physical, Action);
@@ -1544,6 +1627,30 @@ package body Mem.Server is
       Mem.Processes.Hold_Fault (Process, Object, Virtual, Physical, Action);
       Held_Count := Held_Count + 1;
    end Hold_Fault;
+
+   -----------------
+   -- In_Handover --
+   -----------------
+
+   function In_Handover (Pid : Process_Id) return Boolean is
+      use type Rose.Objects.Object_Id;
+      R   : Replacement_Record renames Current_Replacement;
+      Oid : Rose.Objects.Object_Id;
+   begin
+      if not R.Active or else Pid = 0 then
+         return False;
+      elsif Pid = R.Old_Pid then
+         return True;
+      end if;
+
+      Oid := Mem.Processes.Process_Object_Id (Pid);
+      for I in 1 .. R.Launched_Count loop
+         if R.Launched (I) = Oid then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end In_Handover;
 
    ---------------------
    -- Kernel_Activity --
@@ -1613,11 +1720,7 @@ package body Mem.Server is
    procedure Log_Committed (Id : Rose.Objects.Capability_Identifier) is
       pragma Unreferenced (Id);
    begin
-      --  The log takes batches again, even if it refused one between
-      --  mem's part of the checkpoint and the commit.
-
-      Mem.Virtual_Map.End_Checkpoint;
-      Mem.Cleaning.Clean;
+      Note_Commit;
       Ask_For_Checkpoint;
    end Log_Committed;
 
@@ -1672,9 +1775,42 @@ package body Mem.Server is
       return Rose.Capabilities.Capability
    is
       pragma Unreferenced (Id);
+      R : Replacement_Record renames Current_Replacement;
    begin
+      --  A process launched during a replacement may be its new version,
+      --  which can fault before Allow names it (#2122).
+
+      if R.Active and then R.Launched_Count < Max_Launched then
+         declare
+            use type Rose.Objects.Object_Id;
+            Activity : Rose.Words.Word;
+            Oid      : Rose.Objects.Object_Id;
+         begin
+            Kernel_Activity (Process, Activity, Oid);
+            if Oid /= 0 then
+               R.Launched_Count := R.Launched_Count + 1;
+               R.Launched (R.Launched_Count) := Oid;
+            end if;
+         end;
+      end if;
+
       return Mem.Processes.New_Process (Process, Bank, Transient);
    end New_Process;
+
+   -----------------
+   -- Note_Commit --
+   -----------------
+
+   procedure Note_Commit is
+   begin
+      Awaiting_Commit := False;
+
+      --  The log takes batches again, even if it refused one between
+      --  mem's part of the checkpoint and the commit.
+
+      Mem.Virtual_Map.End_Checkpoint;
+      Mem.Cleaning.Clean;
+   end Note_Commit;
 
    ---------------
    -- On_Signal --
@@ -2005,6 +2141,19 @@ package body Mem.Server is
          return 0;
       end if;
 
+      --  A handover that needed a checkpoint would never end, since the
+      --  kernel takes none until it does, so mem first asks for one if it
+      --  hasn't room, and the caller tries again after it (#2122). Mem
+      --  can't hold the call until then: it would answer it during the
+      --  checkpoint, when the kernel refuses to hold calls.
+
+      if not Has_Room_For_Replacement then
+         Room_For_Replacement_Wanted := True;
+         Rose.System_Calls.Delete_Cap (Old);
+         Rose.Server.Fail (Rose.Invocation.Request_Would_Block);
+         return 0;
+      end if;
+
       Kernel_Activity (Old, Activity, Oid);
       Pid := (if Oid = 0 then 0 else Mem.Processes.Get_Process_Id (Oid));
 
@@ -2019,7 +2168,9 @@ package body Mem.Server is
 
       Last_Replacement_Id := Last_Replacement_Id + 1;
       Current_Replacement :=
-        (Active          => True,
+        (Launched        => (others => 0),
+         Launched_Count  => 0,
+         Active          => True,
          Committed       => False,
          Identifier      => Last_Replacement_Id,
          Replacement_Cap =>
@@ -2209,6 +2360,14 @@ package body Mem.Server is
       pragma Unreferenced (Id);
    begin
       Mem.Page_Log.Set_Cap (Log);
+
+      --  Init connects the log before restore starts any process, so the
+      --  limit of changed pages follows the log's free segments before a
+      --  restored process can change a page (ADR 0064, section 11). The
+      --  table of segment usage is loaded later, when the log is first
+      --  used (#2122).
+
+      Mem.Cleaning.Follow_Log_Space (Mem.Page_Log.Space);
    end Set_Page_Log;
 
    -----------------------

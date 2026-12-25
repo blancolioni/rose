@@ -10,6 +10,13 @@ command Rose.Core.Random_Test
           random: reads differ. Not seeded, the read is refused, and it
           writes random: read refused.
 
+          Seeded, it then checks that its generated main opened the role
+          for Rose.Random and the run-time system (#1876): two reads of
+          Rose.Random.Fill_Secret differ (random: Rose.Random reads the
+          cap), and two of Ada.Numerics' generators, each reset with no
+          argument, give different values (random: Ada.Numerics resets
+          differ).
+
           First, it adds a few bytes to its Entropy.Sink_Service role,
           the random driver's Entropy.Sink, which petal gives too
           (#1875), and writes sink: added, or sink: none without one.
