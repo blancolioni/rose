@@ -49,6 +49,7 @@ signature             a signature of the manifest
 - **The manifest is text, one entry to a line** (amended by #2071). The record files of ADR 0047 hold one record type each, and a manifest has four kinds of entry, so its records are lines of text, which `cat` shows as they are signed. The format is in the next subsection.
 - **The archive is kept, not unpacked.** The package's library directory is the archive's `library` tree, which the zip command serves read-only (ADR 0074, section 3). An update is a new archive, and an uninstall deletes one file. A packager stores files that are read often, such as Leander's `.skix` images, rather than deflating them.
 - **What a package can contain, for now:** commands and library files. A persistent process, a server that is started at install, a driver, or an interface of the package's own is not something that a package can install yet (section 11). A command that a persistent process of the base system launches, as the console launches trellis, is still a command (section 8).
+- **A program's default settings are files in its package's library** (amended by #2246). A program whose settings the system or a user can override, as trellis's are (ADR 0051), ships its defaults in its own package, not as files of the base library, so a package installed after the install, with `florist`, has its defaults. What the program is given is the system's settings over its package's defaults, leaf by leaf, as ADR 0051, section 4 gives `//library/display`'s defaults today.
 
 #### The manifest and the signature (#2071)
 
@@ -186,7 +187,8 @@ A package's version says what changed in what the package promises. The promise 
 - the signature of each command: its name, its arguments, their types and modes, and its roles;
 - the files of its library, by path, which the programs of other packages may read (a Haskell module, a Scheme library);
 - its exports (ADR 0029, section 5);
-- the format of its state, which the user keeps across updates (ADR 0040).
+- the format of its state, which the user keeps across updates (ADR 0040);
+- the compiled images among its library files, such as Leander's `.skix`, and their format, where other packages compile against them (amended by #2246).
 
 **A version is MAJOR.MINOR.PATCH,** with an optional `-rcN` for a release candidate, as Rose's own releases have.
 
@@ -217,6 +219,8 @@ A package's version says what changed in what the package promises. The promise 
 **Choosing versions needs no search.** Within a major, a MINOR or PATCH release only adds, so the newest installed version of a major satisfies every dependent that names that major with a lowest version at or below it. `florist` takes, for each major that something needs, the highest of the lowest versions, and installs the newest published version of that major. It is never older than that highest minimum, and always fits. This is Go's minimal version selection, with one difference: Go builds with the highest minimum itself, for builds that can be repeated, while `florist` installs the newest release in the major, because an installed system is meant to get fixes, and the promise above is what makes that safe.
 
 **The state version is separate.** A manifest gives the version of its state's format, a number that only goes up within a major, and may go up in any release. A program converts older state when it first runs, and refuses state with a newer state version than its own, saying which version of the package wrote it, so an older version never misreads newer state.
+
+**A compiled image belongs to its major** (amended by #2246). Another package's images can be compiled against a package's images, as trellis's `Trellis.skix` is against Leander's `Prelude.skix`, and a program can link the package's run-time system, as trellis links Leander's. Neither is checked by `make-package`, which compares only paths and signatures. So a MINOR or PATCH release reads every image that an earlier release of its major wrote, and every image compiled against one, and changes the image format or an image that others compile against only in a new major. An image records its format and the images that it was compiled against, so that a mismatch is refused, with the versions that wrote each, and never misread.
 
 **Going back is deliberate.** `florist install leander@1.4.0` installs an older version in its major, with a warning, and is refused for a user whose state for that major is newer than 1.4.0's state version, until they `florist forget leander@1` or keep a copy. For the system, `packages` can't see users' state, and the program's own refusal protects it.
 
@@ -296,7 +300,7 @@ updated language.leander to 1.5.0
 - A diamond of dependencies never conflicts, and choosing versions needs no solver: majors sit side by side, and within a major the newest version fits every dependent. The price is that a layer can hold several majors of a package, each with its own library directory and each user's own state, until someone removes the ones that nothing needs.
 - Two majors of one package never share state, so a user can run both. A package that wants its users' state to follow it to a new major has to import it (`Previous_Package_State`), and the old major's state is kept until the user forgets it.
 - A release that breaks its dependents is fixed where the problem is known: its publisher withdraws it, once, for everyone, and a user who meets it holds the package in their own layer. No manifest is edited after it is published, and no dependent has to guess in advance which versions will break it.
-- ADR 0040 is amended twice, for state for each major and for uninstalling (its section 7), ADR 0062 once, for a library role that names a major, and ADR 0050 once, since `packages` can now add to `library` after the install (its section 6).
+- ADR 0040 is amended twice, for state for each major and for uninstalling (its section 7), ADR 0062 once, for a library role that names a major, and ADR 0050 once, since `packages` can now add to `library` after the install (its section 6). ADR 0051 is amended once, for a program's default settings in its package (section 1; #2246).
 
 ## Alternatives considered
 
