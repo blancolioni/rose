@@ -1,5 +1,6 @@
 with Rose.Console_IO;
 with Rose.Devices.Port_IO;
+with Rose.Interfaces.Devices.Interrupt_Handler;
 with Rose.Invocation;
 with Rose.Objects;
 with Rose.System_Calls.Server;
@@ -153,47 +154,12 @@ package body ATA.Drives is
          Drive.Block_Count := 4096;  --  oh, dear
       end if;
 
-      Drive.Get_Parameters_Cap :=
-        Rose.System_Calls.Server.Create_Endpoint
-          (Create_Cap  => Create_Endpoint_Cap,
-           Endpoint_Id =>
-             Rose.Devices.Block.Get_Device_Parameters_Endpoint,
-           Identifier  =>
-             Rose.Objects.Capability_Identifier (Drive.Index));
-
-      Drive.Read_Block_Cap :=
-        Rose.System_Calls.Server.Create_Endpoint
-          (Create_Cap  => Create_Endpoint_Cap,
-           Endpoint_Id =>
-             Rose.Devices.Block.Read_Blocks_Endpoint,
-           Identifier  =>
-             Rose.Objects.Capability_Identifier (Drive.Index));
-
-      if not Drive.Atapi then
-         Drive.Write_Block_Cap :=
-           Rose.System_Calls.Server.Create_Endpoint
-             (Create_Cap  => Create_Endpoint_Cap,
-              Endpoint_Id =>
-                Rose.Devices.Block.Write_Blocks_Endpoint,
-              Identifier  =>
-                Rose.Objects.Capability_Identifier (Drive.Index));
-
-      end if;
-
-      --  An ATAPI drive is read-only, so its Flush has nothing to do, but
-      --  it is still a Block_Array.
-
-      Drive.Flush_Cap :=
-        Rose.System_Calls.Server.Create_Endpoint
-          (Create_Cap  => Create_Endpoint_Cap,
-           Endpoint_Id => Rose.Devices.Block.Flush_Endpoint,
-           Identifier  =>
-             Rose.Objects.Capability_Identifier (Drive.Index));
-
       Drive.Interrupt_Cap :=
         Rose.System_Calls.Server.Create_Receive_Cap
           (Create_Cap   => Create_Endpoint_Cap,
-           Endpoint_Id  => Primary_Endpoint);
+           Endpoint_Id  =>
+             Rose.Interfaces.Devices.Interrupt_Handler
+               .Handle_Interrupt_Endpoint);
 
       return True;
    end Identify;
@@ -355,6 +321,7 @@ package body ATA.Drives is
      (Drive : ATA_Drive)
       return Boolean
    is
+      use type Rose.Objects.Capability_Identifier;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
 
@@ -367,26 +334,21 @@ package body ATA.Drives is
 
       Rose.System_Calls.Invoke_Capability (Params);
 
-      case Params.Endpoint is
-         when Primary_Endpoint =>
-            declare
-               Status : constant ATA_Status :=
-                          ATA_Status
-                            (Rose.Devices.Port_IO.Port_In_8
-                               (Data_8_Port (Drive), 7));
-            begin
-               if (Status and Status_Error) /= 0 then
-                  Log (Drive, "interrupt: error status");
-                  return False;
-               end if;
-            end;
-
-         when Secondary_Endpoint =>
-            Log (Drive, "received secondary interrupt");
-
-         when others =>
-            Log (Drive, "ignoring message while waiting for interrupt");
-      end case;
+      if Params.Identifier = Primary_Interrupt then
+         declare
+            Status : constant ATA_Status :=
+                       ATA_Status
+                         (Rose.Devices.Port_IO.Port_In_8
+                            (Data_8_Port (Drive), 7));
+         begin
+            if (Status and Status_Error) /= 0 then
+               Log (Drive, "interrupt: error status");
+               return False;
+            end if;
+         end;
+      else
+         Log (Drive, "received secondary interrupt");
+      end if;
 
       return True;
    end Wait_For_Interrupt;

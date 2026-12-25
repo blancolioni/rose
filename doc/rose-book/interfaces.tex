@@ -298,9 +298,9 @@ end Writable_Directory;
 \code{Removable\_Block\_Array} & \code{Block\_Array}, \code{Resource} &  & \code{usb-storage} \\
 \code{Block\_Devices} &  & \code{Register} & \code{usb-storage} \\
 \code{Block\_Device\_Events} &  & \code{Next\_Event}, \code{Get\_Block\_Array} & \code{usb-storage} \\
-\code{ATA} &  & \code{Get\_Device} & \code{ata} \\
+\code{ATA} &  & \code{Get\_Device} & retired (\issue{2126}) \\
 \code{Partitions} & \code{Resource} & \code{Partition\_Count}, \code{Get\_Partition} & \code{scan} \\
-\code{Interrupt\_Handler} &  & \code{Handle\_Interrupt} & \code{ps2} \\
+\code{Interrupt\_Handler} &  & \code{Handle\_Interrupt} & \code{ata}, \code{ps2} \\
 \code{Event\_Source} &  & \code{Add\_Listener} & \code{ps2}, \code{input} \\
 \code{Pointer\_Source} &  & \code{Add\_Pointer\_Listener} & \code{ps2}, \code{input} \\
 \code{Input\_Controller} & \code{Event\_Source}, \code{Pointer\_Source} &  & \code{ps2}, \code{input} \\
