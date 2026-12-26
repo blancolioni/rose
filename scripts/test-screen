@@ -292,7 +292,10 @@ type_text "clear
 sleep 5
 type_text "run_self_tests
 "
-wait_for "Test result:" 120 || fail "the self tests did not finish"
+# As long as test-boot waits for the same tests: they take minutes
+# without KVM or under load, partly because of #2261, and the wait ends
+# as soon as they do.
+wait_for "Test result:" 600 || fail "the self tests did not finish"
 result=$(screen | grep "Test result:" | tail -1)
 echo "$result"
 passed "$result" || fail "not every self test passed"
