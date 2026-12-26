@@ -193,7 +193,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-tls test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -464,6 +464,13 @@ test-host: host-commands host-hac host-raven host-dcf host-zip host-fat \
 test-crypto:
 	cd src/tests/crypto && gprbuild -q -P crypto_test.gpr \
 	    && ./obj/crypto_test vectors
+
+# The tests of Rose.TLS (#1863): RFC 8448's handshake, secret by secret,
+# the key schedule of every suite, and the framing of records, handshake
+# messages and alerts, built and run on the host.  CI runs them.
+test-tls:
+	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
+	    && ./obj/tls_test vectors
 
 # The tests of the random driver's pool and generator (#1873, ADR 0016),
 # with fixed input, built and run on the host. CI runs them.
