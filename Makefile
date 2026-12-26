@@ -132,11 +132,6 @@ PACKAGE_OTHER_KEY=build/package-keys/other
 # petal, which reads a command's package and version from its metadata,
 # finds its major.
 idl_version = $(shell sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' $(1))
-# aragain's package, Games.Aragain (ADR 0077, section 8; #2079): the first
-# that the install media installs, with the command aragain alone. Zork I
-# stays in the base library (stories/zork1.z3).
-ARAGAIN_VERSION := $(call idl_version,interfaces/games-aragain.idl)
-ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
 # A package that keeps its sources in a directory of its own (#2239),
 # src/packages/NAME, has its package's IDL there, NAME.idl, rather than in
 # interfaces/, so that the userland library never has it, and each of its
@@ -145,13 +140,20 @@ ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
 # PACKAGE_COMMANDS, which reach a system only in their package's archive,
 # and so are neither UTILITIES nor in the install list. (The test
 # package's command, in src/packages/package_test, is package-probe's.)
+# Each package's archive has the version that its IDL gives.
 PACKAGE_COMMAND_DIRS := $(sort $(patsubst %/Makefile,%,\
     $(wildcard src/packages/*/*/Makefile)))
 PACKAGE_COMMANDS := $(notdir $(PACKAGE_COMMAND_DIRS))
 package_command_dir = $(filter %/$(1),$(PACKAGE_COMMAND_DIRS))
+# aragain's package, Games.Aragain (ADR 0077, section 8; #2079, #2271):
+# the first that the install media installs, with the command aragain
+# alone. Zork I stays in the base library (stories/zork1.z3).
+ARAGAIN_DIR=src/packages/games-aragain
+ARAGAIN_VERSION := $(call idl_version,$(ARAGAIN_DIR)/games-aragain.idl)
+ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
 # delve's package, Games.Delve (ADR 0077, section 8; #2239): the second
 # that the install media installs, and the first with two commands, delve
-# and delve_map, and the first in src/packages.
+# and delve_map.
 DELVE_DIR=src/packages/games-delve
 DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/games-delve.idl)
 DELVE_PACKAGE=build/packages/$(ARCH)/games-delve-$(DELVE_VERSION).zip
@@ -162,13 +164,10 @@ PACKAGED_DIR=build/$(ARCH)/packaged
 # #2079), each NAME=ARCHIVE: install-packages copies ARCHIVE to
 # build/ARCH/install/packages/NAME.zip, which the install list's line
 # "NAME package install" installs. MEDIA_PACKAGE_TARGETS are the targets
-# that make the archives, and PACKAGED_UTILITIES the UTILITIES that are
-# the packages' commands, which reach a system in an archive, so the
-# install list doesn't name them.
+# that make the archives.
 MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
     games-delve=$(DELVE_PACKAGE)
 MEDIA_PACKAGE_TARGETS=aragain-package delve-package
-PACKAGED_UTILITIES=aragain
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
@@ -177,10 +176,6 @@ PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
     $(wildcard src/utilities/*/Makefile)))
-# The utilities that the install list installs from /rose/install/bin: all
-# but the packages' commands.
-BASE_UTILITIES=$(filter-out $(PACKAGED_UTILITIES),$(UTILITIES))
-
 # The boot modules are the ones boot.yaml lists (#374), which is also where
 # the GRUB menus' module2 lines come from.
 BOOT_MODULES := $(shell python3 scripts/make-init --list-modules src/servers/init/boot.yaml)
@@ -260,7 +255,7 @@ INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
 check-install-list:
 	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
 	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)" \
-	    "$(MEDIA_PACKAGE_NAMES)" "$(PACKAGED_UTILITIES)"
+	    "$(MEDIA_PACKAGE_NAMES)"
 
 install-list: $(INSTALL_DIR)/list
 
@@ -536,8 +531,9 @@ test-http:
 # host with a script of commands, and what it prints is compared with a
 # transcript, in a few seconds.  CI runs them.
 test-aragain:
-	cd src/utilities/aragain/tests && gprbuild -q -P aragain_tests.gpr \
-	    && ./build/test_aragain ../../../../stories/zork1.z3 \
+	cd src/packages/games-aragain/aragain/tests \
+	    && gprbuild -q -P aragain_tests.gpr \
+	    && ./build/test_aragain ../../../../../stories/zork1.z3 \
 	        zork1.commands | diff -u zork1.expected -
 
 # The tests of where the scheme command finds the end of each form that
@@ -716,7 +712,7 @@ package-probe: config interfaces version user-library
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
-$(BASE_UTILITIES): %:
+$(UTILITIES): %:
 	mkdir -p $(INSTALL_DIR)/bin/
 	$(MAKE) -C src/utilities/$@
 	strip -o $(INSTALL_DIR)/bin/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
@@ -726,26 +722,11 @@ $(BASE_UTILITIES): %:
 	  rm -f $(INSTALL_DIR)/bin/$@.caps; \
 	fi
 
-# A package's command (#2079) is built with its own Makefile's target,
-# which doesn't copy it to build/ARCH/drivers as "all" does, and stripped
-# into PACKAGED_DIR, with its caps file, if it has one, for its archive.
-# A copy that an earlier build left in the install, or in the drivers that
-# go to the ISO, is removed: it reaches a system only in its package.
-
-$(PACKAGED_UTILITIES): %:
-	mkdir -p $(PACKAGED_DIR)
-	$(MAKE) -C src/utilities/$@ $@
-	strip -o $(PACKAGED_DIR)/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
-	if [ -f src/utilities/$@/$@.caps ]; then \
-	  cp src/utilities/$@/$@.caps $(PACKAGED_DIR)/$@.caps; \
-	else \
-	  rm -f $(PACKAGED_DIR)/$@.caps; \
-	fi
-	rm -f $(INSTALL_DIR)/bin/$@ $(INSTALL_DIR)/bin/$@.caps \
-	    $(INSTALL_DIR)/drivers/$@ $(DRIVERDIR)/$@ images/$(ARCH)/drivers/$@
-
-# A command of a package in src/packages (#2239) is the same, from its
-# directory there.
+# A command of a package in src/packages (#2079, #2239, #2271) is built
+# with its own Makefile's target, and stripped into PACKAGED_DIR, with its
+# caps file, if it has one, for its archive. A copy that an earlier build
+# left in the install, or in the drivers that go to the ISO, is removed:
+# it reaches a system only in its package.
 
 $(PACKAGE_COMMANDS): %:
 	mkdir -p $(PACKAGED_DIR)
@@ -926,7 +907,7 @@ install-packages: $(MEDIA_PACKAGE_TARGETS)
 
 aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	test -n "$(ARAGAIN_VERSION)" || { \
-	    echo "aragain-package: interfaces/games-aragain.idl has no" \
+	    echo "aragain-package: $(ARAGAIN_DIR)/games-aragain.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
 	    --package Games.Aragain --version $(ARAGAIN_VERSION) \

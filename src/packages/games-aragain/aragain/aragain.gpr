@@ -1,7 +1,7 @@
-with "../../../projects/arch.gpr";
-with "../../../projects/checks.gpr";
-with "../../../rts/user/rose_rts.gpr";
-with "../../../projects/user_library.gpr";
+with "../../../../projects/arch.gpr";
+with "../../../../projects/checks.gpr";
+with "../../../../rts/user/rose_rts.gpr";
+with "../../../../projects/user_library.gpr";
 
 project Aragain is
 
@@ -21,7 +21,7 @@ project Aragain is
    package Builder is
       for Global_Configuration_Pragmas use "aragain-pragmas.config";
       for Executable ("games-aragain-aragain_main.adb") use "aragain-driver";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    package Compiler is
@@ -34,7 +34,7 @@ project Aragain is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is

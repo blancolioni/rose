@@ -1199,8 +1199,9 @@ in_section "^library  *directory " \
 in_section "^packages  *directory " \
     || fail "list //system does not show the packages server's archives"
 # aragain's package, which the install media installed (#2079): its
-# archive. It has no library files, so nothing is linked in //library.
-in_section "^games-aragain-1-1.0.0.zip " \
+# archive, version 0.3.0, whose major is 0.3 (#2271). It has no library
+# files, so nothing is linked in //library.
+in_section "^games-aragain-0\.3-0\.3\.0\.zip " \
     || fail "list //system/packages does not show aragain's archive"
 in_section "^games-delve-0\.1-0\.1\.0\.zip " \
     || fail "list //system/packages does not show delve's archive"
