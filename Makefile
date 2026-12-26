@@ -17,7 +17,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock random caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net e1000 net dns http zones packages observe usb usb-hid usb-storage media block_probe usb-uhci mmio_probe
+DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock random caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net e1000 net dns ntp http zones packages observe usb usb-hid usb-storage media block_probe usb-uhci mmio_probe
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
@@ -273,6 +273,7 @@ all:
     test-store \
     test-ps2 \
     test-net \
+    test-clock \
     test-dns \
     test-ntp \
     test-http \
@@ -636,6 +637,12 @@ test-net:
 # The tests of the resolver's protocol code: DNS messages, and the
 # queries and cache of a resolver (#300), built and run on the host, in
 # a few seconds.  CI runs them.
+# The clock's calendar arithmetic and the rules of its corrections from
+# the network (ADR 0072, section 4), on the host.
+
+test-clock:
+	$(MAKE) -C src/drivers/clock test
+
 test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns

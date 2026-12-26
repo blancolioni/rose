@@ -24,12 +24,14 @@ package Clock.Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability;
-      Control         : out Rose.Capabilities.Capability);
+      Control         : out Rose.Capabilities.Capability;
+      Sync            : out Rose.Capabilities.Capability);
    --  Take the install caps, and attach the clock's object, which serves
-   --  Clock_Admin, whose ancestor is Clock. One that took over attaches
-   --  it with the identifiers that clients' caps name. Return the
-   --  Clock_Admin cap, and the Replaceable cap, Control. Cap_Set_Service
-   --  is the cap set server's Constructor, for the handover.
+   --  Clock_Admin and Clock_Sync, whose ancestor is Clock. One that took
+   --  over attaches it with the identifiers that clients' caps name.
+   --  Return the Clock_Admin cap, the Replaceable cap, Control, and the
+   --  Clock_Sync cap (ADR 0072, section 3). Cap_Set_Service is the cap
+   --  set server's Constructor, for the handover.
 
    procedure Start_Server;
    --  Read the RTC, unless this version took over, and serve, and never

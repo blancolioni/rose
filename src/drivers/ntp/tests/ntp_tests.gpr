@@ -1,6 +1,6 @@
 project NTP_Tests is
 
-   --  The tests of the NTP client's protocol code (#1881), built and run
+   --  The tests of the NTP client's protocol code (#1881, #1883), built and run
    --  on the host with its own GNAT and run-time system:
    --
    --     gprbuild -P ntp_tests.gpr && ./build/test_ntp
@@ -13,6 +13,7 @@ project NTP_Tests is
      ("test_ntp.adb",
       "ntp.ads",
       "ntp-packets.ads", "ntp-packets.adb",
+      "ntp-polling.ads", "ntp-polling.adb",
       "ntp-selection.ads", "ntp-selection.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";

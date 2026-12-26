@@ -173,6 +173,9 @@ jobs:
       - name: Test the NTP client's protocol code
         run: make test-ntp
 
+      - name: Test the clock's calendar and the rules of its corrections
+        run: make test-clock
+
       - name: Test the random driver's pool and generator
         run: make test-random
 

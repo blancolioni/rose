@@ -6,7 +6,9 @@ command Rose.Core.Clock : Caps.Cap_Set_Service
           starts and which an administrator can set (ADR 0020, ADR 0021).
           The install launches it once, as a persistent process, so that
           a restore carries its time on, and gives its Clock_Admin to
-          what needs the time.
+          what needs the time. Its third result, Clock_Sync, is the
+          narrower right to correct the time from the network, which is
+          for ntp (ADR 0072, section 3).
 
           Its install caps are in fixed slots (src/drivers/clock/src/
           clock.ads): those of clock.driver, the tick count and the RTC's
@@ -17,8 +19,9 @@ command Rose.Core.Clock : Caps.Cap_Set_Service
           A new version of the program can take over from a running one
           (ADR 0032, #1094). Its state is the time: the tick count and
           the monotonic time that it counts from, the real time's offset
-          from the monotonic time, the latest readings, and whether the
-          real time is trusted. The handover is within one boot, whose
+          from the monotonic time, the latest readings, whether the real
+          time is trusted, and the real time at the last restore, below
+          which Clock_Sync can't move it. The handover is within one boot, whose
           tick count both versions read, so the new version carries on
           from that state, and doesn't read the RTC again.
           Cap_Set_Service is its argument, which the handover passes on
@@ -31,4 +34,6 @@ is
      with Help => "the clock, with the right to set it";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface";
+   Sync    : out Time.Clock_Sync
+     with Help => "the clock, with the right to correct it from the network";
 end Rose.Core.Clock;

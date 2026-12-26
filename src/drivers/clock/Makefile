@@ -18,7 +18,9 @@ clock:
 	$(USER_IDLE) rose-core-clock.idl
 	gprbuild $(GPRBUILD_CARGS)
 
-# The calendar arithmetic is plain Ada, so it is tested on the host.
+# The calendar arithmetic and the rules for Clock_Sync's corrections
+# (ADR 0072, section 4) are plain Ada, so they are tested on the host
+# ("make test-clock" at the top).
 
 .PHONY: test
 
@@ -27,3 +29,6 @@ test:
 	cd build/test && gnatmake -gnata -I../../src -I../../../../base \
 	    -I../../../../library/capabilities \
 	    ../../test/clock_calendar_test.adb && ./clock_calendar_test
+	cd build/test && gnatmake -gnata -gnatwae -I../../src \
+	    -I../../../../base -I../../../../library/capabilities \
+	    ../../test/clock_sync_rules_test.adb && ./clock_sync_rules_test

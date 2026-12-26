@@ -1,3 +1,4 @@
+with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Invocation;
@@ -6,22 +7,27 @@ with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Time.Clock_Admin.Server;
+with Rose.Interfaces.Time.Clock_Sync.Server;
 with Rose.Interfaces.Processes.Restorable.Server;
 
 with Clock.Calendar;
 with Clock.RTC;
+with Clock.Sync_Rules;
 
 package body Clock.Server is
 
    use Rose.Words;
 
-   --  One object serves Clock_Admin, and Clock as its ancestor, and
-   --  takes the restore notice (ADR 0004). Its state is the package's,
-   --  so that a checkpoint holds it with the process's memory.
+   --  One object serves Clock_Admin and Clock_Sync, and Clock as their
+   --  ancestor, and takes the restore notice (ADR 0004). Its state is
+   --  the package's, so that a checkpoint holds it with the process's
+   --  memory.
 
    type Clock_Object is
      new Rose.Interfaces.Time.Clock_Admin.Server.Clock_Admin_Interface
+     and Rose.Interfaces.Time.Clock_Sync.Server.Clock_Sync_Interface
      and Rose.Interfaces.Processes.Restorable.Server.Restorable_Interface
      with null record;
 
@@ -30,6 +36,10 @@ package body Clock.Server is
       return Rose.Capabilities.Capability;
 
    overriding function Clock_Admin_Cap
+     (Item : in out Clock_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Clock_Sync_Cap
      (Item : in out Clock_Object)
       return Rose.Capabilities.Capability;
 
@@ -53,6 +63,10 @@ package body Clock.Server is
      (Item        : in out Clock_Object;
       Nanoseconds : Rose.Words.Word_64);
 
+   overriding procedure Correct_Realtime
+     (Item   : in out Clock_Object;
+      Offset : Rose.Interfaces.Core.Units.Duration);
+
    overriding procedure Restored (Item : in out Clock_Object);
 
    Context   : aliased Rose.Server.Server_Context;
@@ -62,8 +76,11 @@ package body Clock.Server is
      with Alignment => 4096;
    --  For the calls with buffers that the handover makes.
 
-   Format : constant Word_32 := 1;
-   --  The version of this server's part of the state (#1094).
+   Format : constant Word_32 := 2;
+   --  The version of this server's part of the state (#1094). Version 2
+   --  added Clock_Sync's identifier and the restore floor (#1883). A
+   --  version 1 state has neither: the clock had no Clock_Sync, and its
+   --  floor is 0.
 
    Taken_Over : Boolean := False;
    --  Read_State has read the state of the version that this one takes
@@ -72,6 +89,7 @@ package body Clock.Server is
    --  the RTC again.
 
    Clock_Admin_Id : Rose.Objects.Capability_Identifier := 0;
+   Clock_Sync_Id  : Rose.Objects.Capability_Identifier := 0;
    Restorable_Id  : Rose.Objects.Capability_Identifier := 0;
 
    Tick_Nanoseconds : constant Word_64 := 10_000_150;
@@ -94,6 +112,11 @@ package body Clock.Server is
    Last_Mono       : Word_64 := 0;
    Last_Real       : Word_64 := 0;
    Trusted         : Boolean := False;
+
+   Floor : Word_64 := 0;
+   --  Last_Real when the clock was last restored, or 0 if it hasn't
+   --  been: the earliest time that Correct_Realtime can set (ADR 0072,
+   --  section 4). Only Set_Realtime goes below it.
 
    function Ticks return Word_64;
    --  The kernel's tick count since this boot.
@@ -120,6 +143,12 @@ package body Clock.Server is
    procedure Initialize;
    --  The first start: there is no earlier time to continue from.
 
+   procedure Set_Time (Mono : Word_64; Real : Word_64);
+   --  Make the real time Real at the monotonic time Mono, which is now or
+   --  just before, write it to the RTC at its next whole second, and
+   --  trust it. Raises Constraint_Error, changing nothing, if the RTC
+   --  can't hold it.
+
    ---------------------
    -- Clock_Admin_Cap --
    ---------------------
@@ -139,6 +168,47 @@ package body Clock.Server is
    is (Rose.Interfaces.Time.Clock_Admin.Server.Cap_Of
          (Context, Item, Rose.Interfaces.Time.Clock_Admin.Clock_Interface));
 
+   --------------------
+   -- Clock_Sync_Cap --
+   --------------------
+
+   overriding function Clock_Sync_Cap
+     (Item : in out Clock_Object)
+      return Rose.Capabilities.Capability
+   is (Rose.Interfaces.Time.Clock_Sync.Server.Cap_Of (Context, Item));
+
+   ----------------------
+   -- Correct_Realtime --
+   ----------------------
+
+   overriding procedure Correct_Realtime
+     (Item   : in out Clock_Object;
+      Offset : Rose.Interfaces.Core.Units.Duration)
+   is
+      pragma Unreferenced (Item);
+      Mono     : constant Word_64 := Raw_Monotonic;
+      Target   : Word_64;
+      Accepted : Boolean;
+   begin
+
+      --  The offset is from the clock as it reads now, so that the time
+      --  the call took to get here isn't an error.
+
+      Clock.Sync_Rules.Check
+        (Current  => Mono + Realtime_Offset,
+         Offset   => Interfaces.Integer_64 (Offset),
+         Floor    => Floor,
+         Trusted  => Trusted,
+         Target   => Target,
+         Accepted => Accepted);
+
+      if not Accepted then
+         raise Constraint_Error with "clock: correction refused";
+      end if;
+
+      Set_Time (Mono, Target);
+   end Correct_Realtime;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -146,7 +216,8 @@ package body Clock.Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability;
-      Control         : out Rose.Capabilities.Capability)
+      Control         : out Rose.Capabilities.Capability;
+      Sync            : out Rose.Capabilities.Capability)
    is
    begin
       Rose.System_Calls.Use_Buffer
@@ -171,12 +242,20 @@ package body Clock.Server is
            .Attach (Context, The_Clock'Access);
       end if;
 
+      --  A version that took over from one without Clock_Sync (format 1)
+      --  has no identifier for it, and attaches it afresh.
+
+      Rose.Interfaces.Time.Clock_Sync.Server.Attach
+        (Context, The_Clock'Access, Clock_Sync_Id);
+
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Cap_Set_Service);
 
       Admin :=
         Rose.Interfaces.Time.Clock_Admin.Server.Cap_Of (Context, The_Clock);
       Control := Rose.Replacement.Replaceable_Cap;
+      Sync :=
+        Rose.Interfaces.Time.Clock_Sync.Server.Cap_Of (Context, The_Clock);
    end Create_Server;
 
    ------------
@@ -288,12 +367,15 @@ package body Clock.Server is
       Version : Word_32;
    begin
       Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 .. Format then
          raise Rose.Replacement.Bad_State with "clock: unknown format";
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, Clock_Admin_Id);
       Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+      if Version >= 2 then
+         Rose.Objects.Capability_Identifier'Read (Stream, Clock_Sync_Id);
+      end if;
 
       --  The handover is within one boot, and the tick count is the
       --  kernel's, so the old version's base is this version's too.
@@ -304,6 +386,9 @@ package body Clock.Server is
       Word_64'Read (Stream, Last_Mono);
       Word_64'Read (Stream, Last_Real);
       Boolean'Read (Stream, Trusted);
+      if Version >= 2 then
+         Word_64'Read (Stream, Floor);
+      end if;
 
       Taken_Over := True;
    end Read_State;
@@ -366,6 +451,7 @@ package body Clock.Server is
       --  readings are the latest that anything restored can hold. Carry
       --  on from them, whatever the RTC says (ADR 0020 section 4).
 
+      Floor      := Last_Real;
       Base_Ticks := Ticks;
       Base_Mono  := Last_Mono;
       Find_Second_Edge (Real, Mono, Valid);
@@ -391,10 +477,19 @@ package body Clock.Server is
       Nanoseconds : Rose.Words.Word_64)
    is
       pragma Unreferenced (Item);
+   begin
+      Set_Time (Raw_Monotonic, Nanoseconds);
+   end Set_Realtime;
+
+   --------------
+   -- Set_Time --
+   --------------
+
+   procedure Set_Time (Mono : Word_64; Real : Word_64) is
       Seconds : Word_64;
       Rest    : Word_64;
    begin
-      Divide (Nanoseconds, Seconds, Rest);
+      Divide (Real, Seconds, Rest);
 
       if Seconds < Word_64 (Clock.Calendar.First_Second)
         or else Seconds >= Word_64 (Clock.Calendar.Last_Second)
@@ -406,10 +501,9 @@ package body Clock.Server is
       --  next one, and write that.
 
       declare
-         Now      : constant Word_64 := Raw_Monotonic;
          Wait     : constant Word_64 :=
                       (if Rest = 0 then 0 else Second - Rest);
-         Boundary : constant Word_64 := Now + Wait;
+         Boundary : constant Word_64 := Mono + Wait;
          Written  : constant Word_32 :=
                       Word_32 (if Rest = 0 then Seconds else Seconds + 1);
       begin
@@ -418,11 +512,11 @@ package body Clock.Server is
          end loop;
 
          Clock.RTC.Write (Clock.Calendar.To_Date_Time (Written));
-         Realtime_Offset := Nanoseconds - Now;
-         Last_Real := Nanoseconds;
+         Realtime_Offset := Real - Mono;
+         Last_Real := Real;
          Trusted := True;
       end;
-   end Set_Realtime;
+   end Set_Time;
 
    ------------------
    -- Start_Server --
@@ -479,6 +573,10 @@ package body Clock.Server is
         (Stream,
          Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
            (Context, The_Clock'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Time.Clock_Sync.Server.Identifier_Of
+           (Context, The_Clock'Access));
 
       Word_64'Write (Stream, Base_Ticks);
       Word_64'Write (Stream, Base_Mono);
@@ -486,6 +584,7 @@ package body Clock.Server is
       Word_64'Write (Stream, Last_Mono);
       Word_64'Write (Stream, Last_Real);
       Boolean'Write (Stream, Trusted);
+      Word_64'Write (Stream, Floor);
    end Write_State;
 
 end Clock.Server;
