@@ -21,6 +21,8 @@ with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Time.Clock_Admin.Client;
 with Rose.Interfaces.Time.Clock_Admin.Server;
+with Rose.Interfaces.Time.Time_Servers_Admin.Client;
+with Rose.Interfaces.Time.Time_Servers_Admin.Server;
 with Rose.Interfaces.Time.Zones_Admin.Client;
 with Rose.Interfaces.Time.Zones_Admin.Server;
 with Rose.Interfaces.Users.Rights.Server;
@@ -41,6 +43,8 @@ package body Rights_Server is
    package Ports_Server renames Rose.Interfaces.Network.Local_Ports.Server;
    package Maintenance renames Rose.Interfaces.Packages.Maintenance;
    package Packages_Server renames Maintenance.Server;
+   package Servers_Admin renames Rose.Interfaces.Time.Time_Servers_Admin;
+   package Servers_Admin_Server renames Servers_Admin.Server;
    package Zones_Admin renames Rose.Interfaces.Time.Zones_Admin;
    package Zones_Admin_Server renames Zones_Admin.Server;
 
@@ -58,7 +62,7 @@ package body Rights_Server is
 
    type Role_Kind is
      (No_Role, Clock_Role, Observer_Role, Ports_Role, Packages_Role,
-      Zones_Role);
+      Zones_Role, Ntp_Role);
 
    function Role_Of (Name : String) return Role_Kind
    is (if Name = "Clock_Admin_Service" then Clock_Role
@@ -66,6 +70,7 @@ package body Rights_Server is
        elsif Name = "Local_Ports_Service" then Ports_Role
        elsif Name = "System_Packages_Service" then Packages_Role
        elsif Name = "Zones_Admin_Service" then Zones_Role
+       elsif Name = "Time_Servers_Admin_Service" then Ntp_Role
        else No_Role);
 
    function Category_Of (Role : Role_Kind) return String
@@ -75,7 +80,8 @@ package body Rights_Server is
           when Observer_Role => "observe",
           when Ports_Role    => "network",
           when Packages_Role => "packages",
-          when Zones_Role    => "time");
+          when Zones_Role    => "time",
+          when Ntp_Role      => "time");
 
    --  The broker serves Rights, and takes the restore notice, through one
    --  object, and Rights_Admin through another.
@@ -377,6 +383,29 @@ package body Rights_Server is
 
    type Zones_Grant_Access is access all Zones_Grant;
 
+   --  A grant of Time_Servers_Admin_Service (ADR 0072, section 5; #1885): the
+   --  servers that ntp asks, under sudo time, as the clock is.
+
+   type Ntp_Grant is
+     new Servers_Admin_Server.Time_Servers_Admin_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Time_Servers_Admin_Cap
+     (Item : in out Ntp_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Set_Servers
+     (Item : in out Ntp_Grant;
+      List : String);
+
+   overriding function Servers
+     (Item : in out Ntp_Grant)
+      return String;
+
+   type Ntp_Grant_Access is access all Ntp_Grant;
+
    Context       : Rose.Server.Server_Context;
    The_Broker    : aliased Broker_Object;
    The_Admin     : aliased Admin_Object;
@@ -403,6 +432,10 @@ package body Rights_Server is
    Have_Zones    : Boolean := False;
    --  zones's Zones_Admin, which init gives the broker, or none if zones
    --  isn't running.
+   Real_Ntp      : Servers_Admin.Client.Time_Servers_Admin_Client;
+   Have_Ntp      : Boolean := False;
+   --  ntp's Time_Servers_Admin, which init gives the broker, or none if
+   --  ntp isn't running.
    Last_Found    : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
    Last_Library  : Rose.Capabilities.Capability :=
@@ -519,7 +552,8 @@ package body Rights_Server is
       Observer    : Rose.Capabilities.Capability;
       Local_Ports : Rose.Capabilities.Capability;
       Packages    : Rose.Capabilities.Capability;
-      Zones       : Rose.Capabilities.Capability)
+      Zones       : Rose.Capabilities.Capability;
+      Ntp         : Rose.Capabilities.Capability)
    is
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
@@ -540,6 +574,10 @@ package body Rights_Server is
       if Zones /= Rose.Capabilities.Null_Capability then
          Zones_Admin.Client.Open (Real_Zones, Zones);
          Have_Zones := True;
+      end if;
+      if Ntp /= Rose.Capabilities.Null_Capability then
+         Servers_Admin.Client.Open (Real_Ntp, Ntp);
+         Have_Ntp := True;
       end if;
       Rose.Interfaces.Users.Rights.Server.Publish (Context, The_Broker'Access);
       Rose.Interfaces.Users.Rights_Admin.Server
@@ -1066,10 +1104,12 @@ package body Rights_Server is
                    or else (Kind = Observer_Role and then Have_Observer)
                    or else (Kind = Ports_Role and then Have_Ports)
                    or else (Kind = Packages_Role and then Have_Packages)
-                   or else (Kind = Zones_Role and then Have_Zones);
+                   or else (Kind = Zones_Role and then Have_Zones)
+                   or else (Kind = Ntp_Role and then Have_Ntp);
       --  The broker holds the role's cap: the observer only if observe
       --  is running, the ports only if net is, the system's packages
-      --  only if packages is, and the system's zone only if zones is.
+      --  only if packages is, the system's zone only if zones is, and
+      --  the time servers only if ntp is.
       Allowed  : Boolean := False;
       Slot     : Natural := 0;
 
@@ -1182,6 +1222,14 @@ package body Rights_Server is
                Zones_Admin_Server.Attach (Context, Proxy);
                Granted := Zones_Admin_Server.Cap_Of (Context, Proxy.all);
             end;
+         when Ntp_Role =>
+            declare
+               Proxy : constant Ntp_Grant_Access :=
+                         new Ntp_Grant'(Number => Next_Number);
+            begin
+               Servers_Admin_Server.Attach (Context, Proxy);
+               Granted := Servers_Admin_Server.Cap_Of (Context, Proxy.all);
+            end;
          when No_Role =>
             null;
       end case;
@@ -1266,6 +1314,19 @@ package body Rights_Server is
       return Rose.Capabilities.Capability
    is (Rose.Interfaces.Users.Rights.Server.Cap_Of (Context, Item));
 
+   -------------
+   -- Servers --
+   -------------
+
+   overriding function Servers
+     (Item : in out Ntp_Grant)
+      return String
+   is
+   begin
+      Check (Item.Number);
+      return Real_Ntp.Servers;
+   end Servers;
+
    ------------------
    -- Set_Realtime --
    ------------------
@@ -1278,6 +1339,22 @@ package body Rights_Server is
       Check (Item.Number);
       Real_Clock.Set_Realtime (Nanoseconds);
    end Set_Realtime;
+
+   -----------------
+   -- Set_Servers --
+   -----------------
+
+   overriding procedure Set_Servers
+     (Item : in out Ntp_Grant;
+      List : String)
+   is
+      --  List is the request's buffer, so copy it before the call to ntp.
+
+      Copy : constant String (1 .. List'Length) := List;
+   begin
+      Check (Item.Number);
+      Real_Ntp.Set_Servers (Copy);
+   end Set_Servers;
 
    ---------------------
    -- Set_System_Zone --
@@ -1304,6 +1381,15 @@ package body Rights_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ----------------------------
+   -- Time_Servers_Admin_Cap --
+   ----------------------------
+
+   overriding function Time_Servers_Admin_Cap
+     (Item : in out Ntp_Grant)
+      return Rose.Capabilities.Capability
+   is (Servers_Admin_Server.Cap_Of (Context, Item));
 
    ---------------------
    -- Zones_Admin_Cap --

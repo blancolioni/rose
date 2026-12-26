@@ -1,0 +1,23 @@
+--  Setting the time servers that ntp asks (ADR 0072, section 5; #1885).
+--  ntp serves it. Init gives it to the rights broker, which gives it out
+--  for the Time.Time_Servers_Admin_Service role, under sudo time.
+
+interface Time.Time_Servers_Admin is
+
+   procedure Set_Servers (List : String);
+   --  Make List the servers that ntp asks after the network's, in place
+   --  of the default list, by writing
+   --  //library/rose-core/settings/ntp-servers. List is a list as that
+   --  file holds one: a server a line, each a name or address, which a
+   --  colon and a port may follow, as 10.0.2.2:41231. An empty List
+   --  removes the setting, and the default list is asked again. ntp
+   --  then starts again, as after a restore: a server that a
+   --  Kiss-o'-Death dropped is asked again, and a round starts at once.
+   --  Raises if a line of List is neither blank, nor a comment, nor a
+   --  server, or the setting can't be written.
+
+   function Servers return String;
+   --  The servers that ntp asks now, a line each: the network's, and then
+   --  the setting's or the default list's.
+
+end Time.Time_Servers_Admin;

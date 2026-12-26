@@ -275,6 +275,7 @@ all:
     test-x509 \
     test-random \
     test-random-boot \
+    test-ntp-boot \
     test-store \
     test-ps2 \
     test-net \
@@ -637,6 +638,11 @@ test-random:
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
+
+# The NTP client against two servers on the host (#1885), which the guest
+# reaches through QEMU's user-mode network (scripts/ntp-fixture.py).
+test-ntp-boot:
+	sh ./scripts/test-ntp-boot
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \

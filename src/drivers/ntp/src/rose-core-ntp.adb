@@ -16,6 +16,9 @@ procedure Rose.Core.NTP
      Rose.Interfaces.Time.Clock_Sync.Clock_Sync_Object'Class;
    Library              : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class;
+   Settings             : in out
+     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
+   Admin                : out Rose.Capabilities.Capability;
    Control              : out Rose.Capabilities.Capability)
 is
 begin
@@ -35,5 +38,7 @@ begin
       Resolver_Cap    => Resolver_Service.Resolver_Cap,
       Clock_Sync_Cap  => Clock_Sync_Service.Clock_Sync_Cap,
       Library_Cap     => Library.Directory_Cap,
+      Settings_Cap    => Settings.Writable_Directory_Cap,
+      Admin           => Admin,
       Control         => Control);
 end Rose.Core.NTP;

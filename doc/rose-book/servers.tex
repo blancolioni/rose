@@ -699,9 +699,9 @@ It refuses a process that has ended, as it does one that doesn't exist.
 Serves the system's time (\adr{0020}, \issue{494}).
 
 \begin{description}
-\item[{Provides}] \code{Clock\_Admin}, whose ancestor \code{Clock} has \code{Monotonic}, \code{Realtime} and \code{Realtime\_Is\_Trusted}, and which adds \code{Set\_Realtime}; and \code{Restorable}.
+\item[{Provides}] \code{Clock\_Admin}, whose ancestor \code{Clock} has \code{Monotonic}, \code{Realtime} and \code{Realtime\_Is\_Trusted}, and which adds \code{Set\_Realtime}; \code{Clock\_Sync}, which adds \code{Correct\_Realtime} to \code{Clock} (\adr{0072}, section 3); and \code{Restorable}.
 \item[{Requests}] \code{create-endpoint}, \code{get-ticks}, the kernel's 64-bit tick count, and the ports \code{112} and \code{113} (\code{70} and \code{71} hexadecimal) of the CMOS clock.
-\item[{Used by}] \code{init}, which gets both interfaces from the installer; \code{login}, \code{petal} and every command with the \code{Clock\_Service} role (\code{date}, \code{uptime} and \code{run\_self\_tests}), which get \code{Clock} through each other; and \code{rights}, which holds \code{Clock\_Admin}.
+\item[{Used by}] \code{init}, which gets both interfaces from the installer; \code{login}, \code{petal} and every command with the \code{Clock\_Service} role (\code{date}, \code{uptime} and \code{run\_self\_tests}), which get \code{Clock} through each other; \code{rights}, which holds \code{Clock\_Admin}; and \code{ntp}, which alone holds \code{Clock\_Sync} (see Section~\ref{_ntp}).
 \end{description}
 
 \begin{itemize}
@@ -719,11 +719,51 @@ The wait for the edge takes up to a second.
 The real time is the later of the CMOS clock and the last value.
 If the CMOS clock is more than a second behind that value, the real time is held at the checkpoint's time and \code{Realtime\_Is\_Trusted} is false.
 \item \textbf{\code{Realtime\_Is\_Trusted} is false} when the CMOS clock's battery bit is clear, its fields are out of range, or the clock is held at the checkpoint's time.
-It is true again after \code{Set\_Realtime}.
+It is true again after \code{Set\_Realtime}, or after a correction from \code{ntp} that the clock accepts.
 \item \textbf{\code{Set\_Realtime} writes the CMOS clock at the next whole second,} and fails for a time before 2000 or from 2100.
-It is the only way that the real time goes backwards.
-Only \code{init} and the rights broker hold \code{Clock\_Admin}, and nothing calls \code{Set\_Realtime} yet (\issue{552}).
+It is the only way that the real time goes back more than a minute, or below the restore floor.
+Only \code{init} and the rights broker hold \code{Clock\_Admin}, and the broker grants it under \code{sudo time}, to \code{set\_date} (\issue{552}).
+\item \textbf{\code{Correct\_Realtime} adds an offset,} and keeps the rules of what a correction from the network may do (\adr{0072}, section 4).
+It refuses a time earlier than the restore floor, the clock's last reading before the checkpoint that it was restored from, and a step back of more than 60 seconds while the time is trusted; it accepts any step forward.
+A correction that it accepts makes the time trusted.
 \end{itemize}
+
+\subsection{\code{ntp}}
+\label{_ntp}
+
+The NTP client, which keeps the real time set from the network's time servers (\adr{0072}, \issue{1879}).
+
+\begin{description}
+\item[{Provides}] \code{Time.Time\_Servers\_Admin}, whose \code{Set\_Servers} sets the administrator's list of servers and \code{Servers} gives the servers that it asks; \code{Restorable}; and \code{Replaceable}.
+\item[{Requests}] \code{create-endpoint}, \code{create-signal} and the timer; the roles \code{Caps.Cap\_Set\_Service}, \code{Entropy.Random\_Service}, \code{Network.Remote\_Hosts\_Service}, \code{Network.Status\_Service}, \code{Network.Resolver\_Service} and \code{Time.Clock\_Sync\_Service}; and the arguments \code{Library}, the library's \code{rose-core} directory, read-only, and \code{Settings}, its \code{rose-core/settings}, writable.
+\item[{Used by}] \code{init}, which launches it once, at the install, after \code{media}, and gives its \code{Time.Time\_Servers\_Admin} to the rights broker; and \code{time\_servers}, through the broker, under \code{sudo time}.
+\end{description}
+
+The real time comes from three places:
+
+\begin{enumerate}
+\item \textbf{the CMOS clock,} which \code{clock} reads when it starts and at each restore (see Section~\ref{_clock});
+\item \textbf{an administrator,} with \code{sudo time set\_date}, which calls \code{Set\_Realtime};
+\item \textbf{the network,} through \code{ntp}, which calls \code{Correct\_Realtime} with an offset when two servers agree.
+\end{enumerate}
+
+So \code{Realtime\_Is\_Trusted} says that the time is what the CMOS clock gave, with sane fields and its battery bit set, and not held at a checkpoint's time; or what an administrator gave; or what at least two time servers agreed on, within the clock's rules.
+It doesn't mean that the time is right to the tick: \code{ntp} corrects the clock only when it is more than half a second off, and the clock reads in ticks of 10 ms.
+TLS refuses every certificate chain while it is false (\adr{0071}, section 5), so the restore that leaves the clock held at the checkpoint's time breaks https until \code{ntp}'s first round, a few seconds after the network is back.
+
+\begin{itemize}
+\item \textbf{Which servers.} The network's, from DHCP option 42, through \code{net}'s \code{Network.Status}; and then the administrator's list, \code{//library/rose-core/settings/ntp-servers}, or if there is none, the default list, \code{//library/rose-core/ntp-servers}, which the install copies, with \code{0.pool.ntp.org} to \code{3.pool.ntp.org}. Without either, \code{ntp} asks those four; with a list that has no servers, only the network's.
+A list has a server a line, a name or an address, with a colon and a port after it if it isn't 123, as \code{10.0.2.2:41231}, and \code{\#} comments.
+\code{ntp} reads the lists when it starts, after a restore, and when the administrator sets the servers.
+\item \textbf{\code{time\_servers}} writes the servers that \code{ntp} asks now. \code{sudo time time\_servers NAME...} makes NAME... the administrator's list, and \code{sudo time time\_servers -{}-default} removes it.
+\item \textbf{When it asks.} At its start and at every restore, at once; then every 2 seconds, backing off to 64, until the clock is set; then every 1,024 seconds, and, while the clock is set, never a server twice in 64. A round asks up to four servers, each a different address and port, and takes their replies for 2 seconds. Setting the servers starts it again, as a restore does.
+\item \textbf{What it takes.} A reply in server mode, whose origin timestamp is the 64 random bits that the request sent, with a stratum from 1 to 15, a leap indicator other than 3, a transmit time, and a round trip of a second at most. A Kiss-o'-Death \code{RATE} doubles that server's interval, and \code{DENY} or \code{RSTR} drop it until the next restore.
+\item \textbf{When it corrects the clock.} When at least two replies agree, within 100 ms plus half their delays, it takes the median of the largest set that agrees. It corrects the clock if the time isn't trusted, or the offset is more than half a second. An offset that the clock refuses isn't tried again until a later round disagrees with it.
+\item \textbf{It never waits in \code{net}:} each server's datagram endpoint signals \code{ntp} when replies come, and the timer signals the end of a round. It waits in \code{dns}, to resolve a name.
+\end{itemize}
+
+\code{make test-ntp} tests the packets, the agreement, the schedule and the lists on the host.
+\code{make test-ntp-boot} boots Rose under QEMU against two servers on the host's loopback, \code{scripts/ntp-fixture.py}, which the guest reaches as \code{10.0.2.2}: it checks that answers at stratum 16 and Kiss-o'-Death leave the clock where it is, that the servers' time corrects it, that it doesn't step back while it is trusted, that it is trusted again at once after a restore, and that it doesn't go below the restore floor.
 
 \subsection{\code{random}}
 \label{_random}
@@ -1018,12 +1058,12 @@ The rights broker (\adr{0021}, \issue{549}): it holds the caps that grant author
 
 \begin{description}
 \item[{Provides}] \code{Rights}, whose \code{Request} asks for the authority of a role and \code{Finish} ends a grant; and \code{Rights\_Admin}, whose \code{Allow} sets the policy.
-\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service}, \code{Local\_Ports\_Service}, \code{System\_Packages\_Service} and \code{Zones\_Admin\_Service}, so far), as roles of its command declaration.
-\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), \code{net}'s \code{Local\_Ports} (\issue{1441}), the system's packages, from \code{packages} (\issue{2192}), and the system's zone, through \code{zones}'s \code{Time.Zones\_Admin}, in the category \code{time} (\issue{2161}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
+\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service}, \code{Local\_Ports\_Service}, \code{System\_Packages\_Service}, \code{Zones\_Admin\_Service} and \code{Time\_Servers\_Admin\_Service}, so far), as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), \code{net}'s \code{Local\_Ports} (\issue{1441}), the system's packages, from \code{packages} (\issue{2192}), the system's zone, through \code{zones}'s \code{Time.Zones\_Admin}, in the category \code{time} (\issue{2161}), and the time servers, through \code{ntp}'s \code{Time.Time\_Servers\_Admin}, in the category \code{time} too (\issue{1885}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
 \end{description}
 
 \begin{itemize}
-\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer, \code{Local\_Ports} and the system's packages once the broker has them, of \code{Time.Zones\_Admin} once the person installing has named the system's zone, and of \code{Rights\_Admin} once the first user's policy is set.
+\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer, \code{Local\_Ports}, the system's packages and \code{Time.Time\_Servers\_Admin} once the broker has them, of \code{Time.Zones\_Admin} once the person installing has named the system's zone, and of \code{Rights\_Admin} once the first user's policy is set.
 Before that it checks the policy, through the first user's \code{User} cap: an ordinary request for the clock's admin role, or for the system's packages, is refused, and one under \code{sudo} is granted (\code{rights: policy checked} on the console).
 \item \textbf{A policy is a mode for a user and a category:} \code{none} (the default), \code{elevate}, which is for a launch under \code{sudo}, and \code{granted}, for any launch.
 A policy for a category covers the categories below it (\code{hardware} covers \code{hardware.ports}), \code{*} covers all of them, and the most specific policy wins.
