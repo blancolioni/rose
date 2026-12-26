@@ -1,6 +1,6 @@
 # 81. Accounting for what a command causes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 - **Related:** #1837 (`time`), #1836 (the call profiler), #2139 (their tracker), #1442 (run-time trace flags), #193 (fine time), #194 (per-process accounting), #1834 (the page cache, whose measurements started this), [ADR 0054](0054-observing-the-system.md) (observing the system), [ADR 0055](0055-pipes.md) (pipelines), [ADR 0015](0015-process-ownership.md) (process ownership)
 
