@@ -24,6 +24,7 @@ project NTP is
       "ntp_server.ads",
       "ntp-packets.ads", "ntp-packets.adb",
       "ntp-polling.ads", "ntp-polling.adb",
+      "ntp-server_lists.ads", "ntp-server_lists.adb",
       "ntp-selection.ads", "ntp-selection.adb",
       "ntp-server.ads", "ntp-server.adb",
       "rose-core-ntp.ads", "rose-core-ntp.adb",

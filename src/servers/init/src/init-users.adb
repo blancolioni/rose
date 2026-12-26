@@ -1222,6 +1222,98 @@ package body Init.Users is
       Root := Params.Caps (0);
    end Start_Media;
 
+   ---------------
+   -- Start_NTP --
+   ---------------
+
+   procedure Start_NTP
+     (Find_Cap   : Rose.Capabilities.Capability;
+      Cap_Sets   : Rose.Capabilities.Capability;
+      Random     : Rose.Capabilities.Capability;
+      Hosts      : Rose.Capabilities.Capability;
+      Status     : Rose.Capabilities.Capability;
+      Resolver   : Rose.Capabilities.Capability;
+      Clock_Sync : Rose.Capabilities.Capability;
+      Started    : out Boolean)
+   is
+      use type Rose.Words.Word;
+      Null_Cap   : constant Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+      NTP_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "ntp");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Library    : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Started := False;
+
+      if NTP_Launch = Null_Cap or else Cap_Sets = Null_Cap
+        or else Random = Null_Cap or else Hosts = Null_Cap
+        or else Status = Null_Cap or else Resolver = Null_Cap
+        or else Clock_Sync = Null_Cap
+      then
+         return;
+      end if;
+
+      Library := Init.Library.Package_Directory ("rose-core");
+      if Library = Null_Cap then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, NTP_Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Null_Cap);
+      if Endpoint = Null_Cap then
+         Rose.System_Calls.Delete_Cap (Library);
+         return;
+      end if;
+
+      --  Its roles' caps, each named (ADR 0052), and its argument
+      --  Library: more than four, so they are named with Add_Name and
+      --  sent together (#234).
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Entropy.Random_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Network.Remote_Hosts_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Network.Status_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Network.Resolver_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Time.Clock_Sync_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Library");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Cap_Sets, Random, Hosts, Status, Resolver, Clock_Sync, Library));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      Rose.System_Calls.Delete_Cap (Library);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+      then
+         return;
+      end if;
+
+      if Params.Control.Flags (Rose.Invocation.Send_Caps)
+        and then Params.Caps (0) /= Null_Cap
+      then
+         Rose.System_Calls.Delete_Cap (Params.Caps (0));
+      end if;
+      Started := True;
+   end Start_NTP;
+
    -------------------
    -- Start_Observe --
    -------------------

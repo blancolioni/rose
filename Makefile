@@ -101,6 +101,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose-core-demos/notes.css \
     rose-core/login.html \
     rose-core/login.css \
+    rose-core/ntp-servers \
     time-zones
 GENERATED_LIBRARY_DIR=build/library-generated
 # The tz database (ADR 0079, section 2; #2155): the source release that
@@ -970,6 +971,14 @@ $(GENERATED_LIBRARY_DIR)/rose-core-demos/%: src/utilities/notes/library/%
 # binds.
 
 $(GENERATED_LIBRARY_DIR)/rose-core/%: src/utilities/login/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+# ntp's default time servers (ADR 0072, section 5; #1884), in the same
+# directory, so that the install makes no directory for them.
+
+$(GENERATED_LIBRARY_DIR)/rose-core/ntp-servers: \
+    src/drivers/ntp/library/ntp-servers
 	mkdir -p $(dir $@)
 	cp $< $@
 

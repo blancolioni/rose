@@ -7,6 +7,7 @@ with NTP;                        use NTP;
 with NTP.Packets;                use NTP.Packets;
 with NTP.Polling;
 with NTP.Selection;              use NTP.Selection;
+with NTP.Server_Lists;
 
 procedure Test_NTP is
 
@@ -71,6 +72,8 @@ procedure Test_NTP is
    procedure Test_Round_Trips;
 
    procedure Test_Selection;
+
+   procedure Test_Server_Lists;
 
    procedure Test_Captured;
 
@@ -707,6 +710,47 @@ procedure Test_NTP is
       end;
    end Test_Selection;
 
+   -----------------------
+   -- Test_Server_Lists --
+   -----------------------
+
+   procedure Test_Server_Lists is
+      use NTP.Polling;
+      LF    : constant Character := ASCII.LF;
+      Names : Name_Array (1 .. 3);
+      Count : Natural;
+      Long  : constant String (1 .. Max_Name_Length + 1) := (others => 'a');
+      Most  : constant String (1 .. Max_Name_Length) := (others => 'b');
+   begin
+      NTP.Server_Lists.Parse ("", Names, Count);
+      Check ("server list: an empty file has no names", Count = 0);
+
+      NTP.Server_Lists.Parse
+        ("# The default servers" & LF & LF & "  0.pool.ntp.org  " & LF
+         & ASCII.HT & "1.pool.ntp.org # the second" & ASCII.CR & LF
+         & "time.example",
+         Names, Count);
+      Check ("server list: names, comments and blanks",
+             Count = 3
+             and then Image (Names (1)) = "0.pool.ntp.org"
+             and then Image (Names (2)) = "1.pool.ntp.org"
+             and then Image (Names (3)) = "time.example");
+
+      NTP.Server_Lists.Parse
+        ("a b" & LF & "#c" & LF & Long & LF & Most & LF, Names, Count);
+      Check ("server list: two words, or too long, aren't a name",
+             Count = 1 and then Image (Names (1)) = Most);
+
+      NTP.Server_Lists.Parse
+        ("w" & LF & "x" & LF & "y" & LF & "z" & LF, Names, Count);
+      Check ("server list: as many as there is room for",
+             Count = 3 and then Image (Names (3)) = "y");
+
+      NTP.Server_Lists.Parse ("only" & ASCII.CR & LF, Names, Count);
+      Check ("server list: a CRLF line",
+             Count = 1 and then Image (Names (1)) = "only");
+   end Test_Server_Lists;
+
 begin
    Test_Request;
    Test_Captured;
@@ -716,6 +760,7 @@ begin
    Test_Era;
    Test_Selection;
    Test_Polling;
+   Test_Server_Lists;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

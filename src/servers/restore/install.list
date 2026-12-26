@@ -192,9 +192,10 @@ net                drivers  launch  requires_network_device is_command provides_
 dns                drivers  launch  requires_network is_command provides_resolver
 
 # The NTP client (ADR 0072, #1883), which keeps the clock set from the
-# network. Saved, not launched, until the install gives it net's
-# Remote_Hosts and Status, dns's Resolver and the clock's Clock_Sync
-# (#1884).
+# network. Saved, not launched: init launches it once, after media, with
+# net's Remote_Hosts and Status, dns's Resolver, the clock's Clock_Sync,
+# which it gives no one else, and the library's rose-core directory,
+# whose ntp-servers file is the default list (#1884). It writes nothing.
 
 ntp                drivers  save
 
@@ -398,6 +399,12 @@ petal              bin      save    requires_input_stream
 # base library though aragain is a package (#2079).
 
 stories/zork1.z3   library  copy
+
+# The time servers that ntp asks after the network's, always (ADR 0072,
+# section 5; #1884), in the base package's directory, which the install
+# makes for login's page already.
+
+rose-core/ntp-servers  library  copy
 
 # The display's default settings (ADR 0051, section 4), which init gives
 # the console, and the console trellis. The image is built from GRUB's

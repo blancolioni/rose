@@ -20,18 +20,13 @@ package NTP.Server is
    --  schedule.
 
    --  The caps of ntp.driver, in its order, after the command's own two
-   --  (1 is its Process, 2 its endpoint), and then the four that the
-   --  install gives it (#1884): net's Remote_Hosts and Status, dns's
-   --  Resolver, and the clock's Clock_Sync. An update keeps them in these
-   --  slots.
+   --  (1 is its Process, 2 its endpoint). An update keeps them in these
+   --  slots. The rest are roles of the launch call that init makes
+   --  (#1884), which the handover passes on to a new version (#901).
 
    Create_Endpoint_Cap : constant Rose.Capabilities.Capability := 3;
    Create_Signal_Cap   : constant Rose.Capabilities.Capability := 4;
    Timer_Cap           : constant Rose.Capabilities.Capability := 5;
-   Hosts_Cap           : constant Rose.Capabilities.Capability := 6;
-   Status_Cap          : constant Rose.Capabilities.Capability := 7;
-   Resolver_Cap        : constant Rose.Capabilities.Capability := 8;
-   Clock_Sync_Cap      : constant Rose.Capabilities.Capability := 9;
 
    procedure Write_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
@@ -49,12 +44,20 @@ package NTP.Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Hosts_Cap       : Rose.Capabilities.Capability;
+      Status_Cap      : Rose.Capabilities.Capability;
+      Resolver_Cap    : Rose.Capabilities.Capability;
+      Clock_Sync_Cap  : Rose.Capabilities.Capability;
+      Library_Cap     : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
-   --  Open the install caps and the timer, attach the restore notice,
-   --  and set a timer, at whose signal the first round starts, or a new
+   --  Open the roles' caps and the timer, attach the restore notice, and
+   --  set a timer, at whose signal the first round starts, or a new
    --  version carries on with the schedule it took over. Return the
    --  Replaceable cap, Control. Cap_Set_Service is the cap set server's
-   --  Constructor, for the handover.
+   --  Constructor, for the handover; Hosts_Cap and Status_Cap are net's
+   --  Remote_Hosts and Status, Resolver_Cap dns's Resolver, Clock_Sync_Cap
+   --  the clock's Clock_Sync, and Library_Cap the library's rose-core
+   --  directory, read-only, whose ntp-servers file is the default list.
 
    procedure Start_Server;
    --  Serve, and never return.
