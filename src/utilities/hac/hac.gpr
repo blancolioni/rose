@@ -1,6 +1,7 @@
 --  HAC, the HAC Ada Compiler (#1332). Its sources are the git submodule
 --  in hac/, pinned to a commit on the rose branch of blancolioni/hac,
---  which fixes StMax for Rose and adds hat-non_standard_rose.adb.
+--  whose stack grows and whose compiler tables are trimmed after a build
+--  (#1429, #1480), and which adds hat-non_standard_rose.adb.
 --
 --  This project chooses HAC's sources for Rose: HAT.Non_Standard is the
 --  Rose body (no C system, '/' as the directory separator), and
