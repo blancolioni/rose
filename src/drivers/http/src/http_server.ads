@@ -27,10 +27,13 @@ package Http_Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Create_Signal   : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Reader_Launch   : Rose.Capabilities.Capability;
       Service         : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
-   --  Keep Create_Signal and Reader_Launch, which each transfer needs,
+   --  Keep Create_Signal, Random, Clock and Reader_Launch, which each
+   --  transfer needs (Random and Clock for https, ADR 0071),
    --  and return the Network.HTTP cap, and the Replaceable cap, Control.
    --  One that took over attaches Network.HTTP, and the schemes and URLs
    --  that the old version made, with the identifiers that holders' caps

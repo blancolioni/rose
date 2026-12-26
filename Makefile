@@ -123,10 +123,12 @@ LEANDER_VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' \
 LEANDER_PACKAGE=build/packages/$(ARCH)/language-leander-$(LEANDER_VERSION).zip
 PACKAGE_TEST_KEY=build/package-keys/test
 # The packages that init's packages test installs, the first, and refuses,
-# the others (#2193), and the key that the packages server doesn't trust,
-# which signs one of them.
+# the others (#2193), the two that test-boot gives florist (#2082), and
+# the key that the packages server doesn't trust, which signs one of them.
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
-    package-test-other-key.zip package-test-other-target.zip
+    package-test-other-key.zip package-test-other-target.zip \
+    rose-core-package-needs-test-1.0.0.zip \
+    rose-core-package-missing-test-1.0.0.zip
 PACKAGE_OTHER_KEY=build/package-keys/other
 # $(call idl_version,FILE) is the Version that the package in the IDL
 # file FILE gives. A package's archive has its package's version, so that
@@ -682,11 +684,14 @@ test-ntp:
 	    && ./build/test_ntp
 
 # The tests of the http scheme's code (#1382): http_reader's request
-# and the head of a response, and http's URLs, and serve's requests and
-# responses (#1441), built and run on the host, in a few seconds.  CI
-# runs them.
+# and the head of a response, its TLS against the sessions with openssl
+# s_server that the TLS tests replay (#1865), and http's URLs, and
+# serve's requests and responses (#1441), built and run on the host, in
+# a few seconds.  CI runs them.
 test-http:
 	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
+	cd src/utilities/http_reader/tests && gprbuild -q -P https_tests.gpr \
+	    && ./build/test_https ../../../tests/tls/vectors
 	cd src/drivers/http/tests && gprbuild -q -P http_url_tests.gpr 	    && ./build/test_urls
 	cd src/utilities/serve/tests && gprbuild -q -P serve_tests.gpr \
 	    && ./build/test_serve
@@ -1089,7 +1094,7 @@ $(PACKAGE_TEST_KEY).key:
 # Rose.Core.Package_Test, whose commands are a copy of echo and
 # package_probe, which petal binds the package's roles for (#2078), and
 # copies of it that are changed, signed by another key, and for the other
-# target.
+# target; and the two that florist's checks install (#2082).
 $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(PACKAGE_TESTS)) &: \
     echo package-probe $(PACKAGE_TEST_KEY).key scripts/make-test-packages \
     scripts/make-package scripts/package-format.py
@@ -1191,6 +1196,7 @@ scheme: raven-library
 zip: zip-library trees-library
 zip_view: zip-library trees-library
 zones: zip-library
+florist: zip-library
 media: fat-library trees-library
 notes: ui-library
 login: ui-library

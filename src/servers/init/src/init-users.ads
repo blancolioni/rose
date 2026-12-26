@@ -29,8 +29,11 @@ package Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Http            : out Rose.Capabilities.Capability);
    --  Launch the http command, with the launch interface of http_reader,
+   --  Random and Clock, which it gives each transfer for https (#1865),
    --  and return its Network.HTTP (ADR 0057, section 3; #1382), or the
    --  null cap if it can't be launched. Init gives it out for the public
    --  HTTP_Service role. It needs nothing from the network: each scheme

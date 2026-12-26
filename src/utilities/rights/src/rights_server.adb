@@ -342,6 +342,11 @@ package body Rights_Server is
       Position : Positive)
       return String;
 
+   overriding function Need_At
+     (Item     : in out Packages_Grant;
+      Position : Positive)
+      return String;
+
    overriding function Library
      (Item  : in out Packages_Grant;
       Name  : String;
@@ -938,6 +943,20 @@ package body Rights_Server is
       Check (Item.Number);
       return Real_Packages.Name_At (Position);
    end Name_At;
+
+   -------------
+   -- Need_At --
+   -------------
+
+   overriding function Need_At
+     (Item     : in out Packages_Grant;
+      Position : Positive)
+      return String
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.Need_At (Position);
+   end Need_At;
 
    --------------
    -- Next_Cap --

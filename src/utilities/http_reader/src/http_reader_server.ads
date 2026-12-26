@@ -10,6 +10,7 @@ package Http_Reader_Server is
       Service       : Rose.Capabilities.Capability;
       Host          : String;
       Path          : String;
+      Anchors       : Rose.Capabilities.Capability;
       Output        : out Rose.Capabilities.Capability);
    --  Keep Service, Host and Path for the request, which the first read
    --  sends, and return the reader's cap. Raises if Host or Path can't be

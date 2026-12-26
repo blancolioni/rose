@@ -1,16 +1,27 @@
+with Ada.Exceptions;
 with Ada.Streams;
 with Ada.Strings.Unbounded;
+with Ada.Unchecked_Deallocation;
 
+with System.Storage_Elements;
+
+with Rose.Clock;
+with Rose.DER;
 with Rose.Invocation;
+with Rose.Random;
 with Rose.Server;
 with Rose.System_Calls;
+with Rose.TLS.Client;
+with Rose.Words;
 
 with Rose.Interfaces.Network.Connection.Client;
 with Rose.Interfaces.Network.Service.Client;
+with Rose.Interfaces.Streams.Readable.Client;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Reader.Server;
 
 with Http.Messages;
+with Http.Secure;
 
 package body Http_Reader_Server is
 
@@ -33,6 +44,31 @@ package body Http_Reader_Server is
 
    Host_Field : Unbounded_String;
    Target     : Unbounded_String;
+
+   Anchors_Cap : Rose.Capabilities.Capability :=
+                   Rose.Capabilities.Null_Capability;
+   --  The PEM certificates of https's trust anchors, or null for http.
+
+   function Is_Secure return Boolean
+   is (Rose.Capabilities."/=" (Anchors_Cap,
+                                Rose.Capabilities.Null_Capability));
+
+   type Connection_Channel is new Http.Secure.Channel with null record;
+   --  The connection, for TLS.
+
+   overriding procedure Read
+     (Item   : in out Connection_Channel;
+      Buffer : out Stream_Element_Array;
+      Last   : out Stream_Element_Offset);
+
+   overriding procedure Write
+     (Item : in out Connection_Channel;
+      Data : Stream_Element_Array);
+
+   The_Channel : aliased Connection_Channel;
+   Session     : Http.Secure.Session;
+   --  The TLS session over the connection, for https (ADR 0071, section
+   --  2). Its keys are in this process alone, and end with it.
 
    type Phase_Kind is (Waiting, Reading_Body, Ended, Failed);
    --  Waiting: the first read hasn't come. Reading_Body: the head was
@@ -71,6 +107,21 @@ package body Http_Reader_Server is
 
    procedure On_Exit_Signal;
    --  The reader was released: end.
+
+   procedure Receive
+     (Buffer : out Stream_Element_Array;
+      Last   : out Stream_Element_Offset);
+   --  Some of the response, or none at its end: through TLS for https.
+   --  Fails the transfer if TLS fails, and raises if the connection does.
+
+   procedure Send (Data : Stream_Element_Array);
+   --  Send Data: through TLS for https.
+
+   procedure Start_TLS;
+   --  Make the TLS handshake on the connection, with the trust anchors,
+   --  random values for secrets (ADR 0016) and the clock (ADR 0071,
+   --  sections 3 to 5). Fails the transfer if any is missing, or if the
+   --  handshake fails.
 
    procedure Start;
    --  Connect, send the request, and read the head of the response, past
@@ -120,6 +171,7 @@ package body Http_Reader_Server is
       Service       : Rose.Capabilities.Capability;
       Host          : String;
       Path          : String;
+      Anchors       : Rose.Capabilities.Capability;
       Output        : out Rose.Capabilities.Capability)
    is
    begin
@@ -131,6 +183,7 @@ package body Http_Reader_Server is
 
       Host_Field := To_Unbounded_String (Host);
       Target := To_Unbounded_String (Path);
+      Anchors_Cap := Anchors;
       Rose.Interfaces.Network.Service.Client.Open (Remote, Service);
 
       Rose.Server.Set_Signal_Handler
@@ -150,6 +203,9 @@ package body Http_Reader_Server is
    begin
       if Connected then
          Connected := False;
+         if Is_Secure and then Http.Secure.Is_Started (Session) then
+            Session.Close;
+         end if;
          begin
             Connection.Close;
          exception
@@ -203,6 +259,8 @@ package body Http_Reader_Server is
             begin
                Start;
             exception
+               when E : Http.Secure.TLS_Error =>
+                  Fail (Ada.Exceptions.Exception_Message (E));
                when others =>
                   if Phase = Failed then
                      raise;
@@ -245,9 +303,10 @@ package body Http_Reader_Server is
          else Buffer'Length);
 
       begin
-         Connection.Read (Buffer (Buffer'First .. Buffer'First + Want - 1),
-                          Last);
+         Receive (Buffer (Buffer'First .. Buffer'First + Want - 1), Last);
       exception
+         when E : Http.Secure.TLS_Error =>
+            Fail (Ada.Exceptions.Exception_Message (E));
          when others =>
             Fail ("the connection failed");
       end;
@@ -268,6 +327,36 @@ package body Http_Reader_Server is
       end if;
    end Read;
 
+   ----------
+   -- Read --
+   ----------
+
+   overriding procedure Read
+     (Item   : in out Connection_Channel;
+      Buffer : out Stream_Element_Array;
+      Last   : out Stream_Element_Offset)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Connection.Read (Buffer, Last);
+   end Read;
+
+   -------------
+   -- Receive --
+   -------------
+
+   procedure Receive
+     (Buffer : out Stream_Element_Array;
+      Last   : out Stream_Element_Offset)
+   is
+   begin
+      if Is_Secure then
+         Session.Read (Buffer, Last);
+      else
+         Connection.Read (Buffer, Last);
+      end if;
+   end Receive;
+
    -------------
    -- Release --
    -------------
@@ -280,6 +369,19 @@ package body Http_Reader_Server is
       Rose.System_Calls.Initialize_Send (Params, Exit_Signal);
       Rose.System_Calls.Invoke_Capability (Params);
    end Release;
+
+   ----------
+   -- Send --
+   ----------
+
+   procedure Send (Data : Stream_Element_Array) is
+   begin
+      if Is_Secure then
+         Session.Write (Data);
+      else
+         Connection.Write (Data);
+      end if;
+   end Send;
 
    -----------
    -- Start --
@@ -309,7 +411,11 @@ package body Http_Reader_Server is
          Connected := True;
       end;
 
-      Connection.Write (Data);
+      if Is_Secure then
+         Start_TLS;
+      end if;
+
+      Send (Data);
 
       loop
          Ends := Head_End (Head_Buffer (1 .. Count));
@@ -318,7 +424,7 @@ package body Http_Reader_Server is
                Fail ("the response's head is too long");
             end if;
 
-            Connection.Read (Head_Buffer (Count + 1 .. Head_Buffer'Last), Got);
+            Receive (Head_Buffer (Count + 1 .. Head_Buffer'Last), Got);
             if Got <= Count then
                Fail ("the connection closed before the head ended");
             end if;
@@ -372,5 +478,94 @@ package body Http_Reader_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ---------------
+   -- Start_TLS --
+   ---------------
+
+   procedure Start_TLS is
+      use System.Storage_Elements;
+      use type Rose.Words.Word_64;
+      type Text_Access is access Storage_Array;
+      procedure Free is
+        new Ada.Unchecked_Deallocation (Storage_Array, Text_Access);
+      Anchors  : Rose.Interfaces.Streams.Readable.Client.Readable_Client;
+      Text     : Text_Access :=
+                   new Storage_Array (1 .. Http.Secure.Max_Anchors_Length);
+      Length   : Storage_Count := 0;
+      Random   : Rose.TLS.Client.Randomness;
+      Secret   : Storage_Array (1 .. 64);
+      Seeded   : Boolean;
+   begin
+      if not Rose.Random.Has_Service then
+         Fail ("https needs random numbers, and there is no service");
+      end if;
+      Rose.Random.Fill_Secret (Secret, Seeded);
+      if not Seeded then
+         Fail ("random numbers for https aren't ready yet");
+      end if;
+      Random := (Client_Random => Secret (1 .. 32),
+                 Private_Key   => Secret (33 .. 64));
+      Secret := (others => 0);
+
+      if not Rose.Clock.Is_Open then
+         Fail ("https needs the clock, and there is none");
+      end if;
+
+      --  The trust anchors, read to their end.
+
+      Rose.Interfaces.Streams.Readable.Client.Open (Anchors, Anchors_Cap);
+      declare
+         Reader : Rose.Interfaces.Streams.Releasable_Reader
+                    .Releasable_Reader_Object'Class :=
+                      Anchors.Open_Reader;
+         Buffer : Stream_Element_Array (1 .. 4_096);
+         Last   : Stream_Element_Offset;
+      begin
+         loop
+            Reader.Read (Buffer, Last);
+            exit when Last < Buffer'First;
+            if Length + Storage_Count (Last) > Text'Length then
+               Reader.Release;
+               Fail ("the trust anchors are too long");
+            end if;
+            for I in 1 .. Last loop
+               Text (Length + Storage_Offset (I)) :=
+                 Storage_Element (Buffer (I));
+            end loop;
+            Length := Length + Storage_Count (Last);
+         end loop;
+         Reader.Release;
+      exception
+         when others =>
+            if Phase = Failed then
+               raise;
+            end if;
+            Fail ("the trust anchors can't be read");
+      end;
+
+      Session.Start
+        (Over    => The_Channel'Access,
+         Host    => Http.Secure.Server_Name (To_String (Host_Field)),
+         Anchors => Text (1 .. Length),
+         Random  => Random,
+         Now     => Rose.DER.Seconds (Rose.Clock.Realtime / 1_000_000_000),
+         Trusted => Rose.Clock.Realtime_Is_Trusted);
+      Random.Private_Key := (others => 0);
+      Free (Text);
+   end Start_TLS;
+
+   -----------
+   -- Write --
+   -----------
+
+   overriding procedure Write
+     (Item : in out Connection_Channel;
+      Data : Stream_Element_Array)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Connection.Write (Data);
+   end Write;
 
 end Http_Reader_Server;

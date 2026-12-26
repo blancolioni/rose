@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """make-test-packages DIRECTORY --command PATH --probe PATH --key KEY
 --other-key KEY --target TARGET: make, in DIRECTORY, the packages that
-init's packages test installs (ADR 0077, section 2; #2193):
+init's packages test installs (ADR 0077, section 2; #2193), and the two
+that test-boot gives florist (#2082):
 
     rose-core-package-test-1.0.0.zip
         Rose.Core.Package_Test 1.0.0, for TARGET, signed by the key KEY,
@@ -16,6 +17,14 @@ init's packages test installs (ADR 0077, section 2; #2193):
         server doesn't trust
     package-test-other-target.zip
         the same package, for the other target
+    rose-core-package-needs-test-1.0.0.zip
+        Rose.Core.Package_Needs_Test 1.0.0, which needs
+        Rose.Core.Package_Test 1, at least 1.0.0, with the command
+        needs-echo, from --command, for florist's checks (#2082)
+    rose-core-package-missing-test-1.0.0.zip
+        Rose.Core.Package_Missing_Test 1.0.0, which needs
+        Rose.Core.No_Such_Package 1, which is never installed, and has
+        only the file library/hello.txt
 
 The other key is made, as a test key, if it isn't there. KEY and the
 other key are private keys, as make-package-key makes them. Run it from
@@ -109,6 +118,35 @@ def main():
 
     change_entry(os.path.join(WORK, "good", ARCHIVE),
                  os.path.join(args.directory, "package-test-changed.zip"))
+
+    # The two that florist's checks install (#2082). Each archive's name
+    # is the one that its package's name and version give.
+    needs = "rose-core-package-needs-test-1.0.0.zip"
+    os.makedirs(os.path.join(WORK, "needs"))
+    subprocess.run(
+        [sys.executable, "./scripts/make-package",
+         os.path.join(WORK, "needs", needs),
+         "--package", "Rose.Core.Package_Needs_Test", "--version", VERSION,
+         "--key", args.key, "--target", args.target,
+         "--command", "needs-echo=" + args.command,
+         "--needs", PACKAGE + ":1:" + VERSION],
+        check=True)
+    shutil.copyfile(os.path.join(WORK, "needs", needs),
+                    os.path.join(args.directory, needs))
+
+    missing = "rose-core-package-missing-test-1.0.0.zip"
+    os.makedirs(os.path.join(WORK, "missing"))
+    subprocess.run(
+        [sys.executable, "./scripts/make-package",
+         os.path.join(WORK, "missing", missing),
+         "--package", "Rose.Core.Package_Missing_Test",
+         "--version", VERSION,
+         "--key", args.key, "--target", args.target,
+         "--file", "hello.txt=" + hello,
+         "--needs", "Rose.Core.No_Such_Package:1:1.0.0"],
+        check=True)
+    shutil.copyfile(os.path.join(WORK, "missing", missing),
+                    os.path.join(args.directory, missing))
 
 
 if __name__ == "__main__":

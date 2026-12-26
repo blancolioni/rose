@@ -237,6 +237,11 @@ package body Packages_Server is
       Major : String)
       return Directories.Directory_Object'Class;
 
+   overriding function Need_At
+     (Item     : in out Layer_Object;
+      Position : Positive)
+      return String;
+
    overriding procedure Install
      (Item    : in out Layer_Object;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class);
@@ -1414,6 +1419,62 @@ package body Packages_Server is
 
       return Commands.Name_At (Position - Before);
    end Name_At;
+
+   -------------
+   -- Need_At --
+   -------------
+
+   overriding function Need_At
+     (Item     : in out Layer_Object;
+      Position : Positive)
+      return String
+   is
+      pragma Unreferenced (Item);
+
+      function Before (Left, Right : Positive) return Boolean;
+      --  Package Left comes before package Right: by name, then major.
+
+      package Index_Vectors is
+        new Ada.Containers.Vectors (Positive, Positive);
+      package Index_Sorting is new Index_Vectors.Generic_Sorting (Before);
+
+      ------------
+      -- Before --
+      ------------
+
+      function Before (Left, Right : Positive) return Boolean is
+         Left_Name  : constant String := To_String (Table (Left).Name);
+         Right_Name : constant String := To_String (Table (Right).Name);
+      begin
+         return Left_Name < Right_Name
+           or else (Left_Name = Right_Name
+                    and then Major_Less
+                      (To_String (Table (Left).Major),
+                       To_String (Table (Right).Major)));
+      end Before;
+
+      Order : Index_Vectors.Vector;
+      Count : Natural := 0;
+   begin
+      for P in 1 .. Table.Last_Index loop
+         Order.Append (P);
+      end loop;
+      Index_Sorting.Sort (Order);
+
+      for P of Order loop
+         for Need of Table (P).Needs loop
+            Count := Count + 1;
+            if Count = Position then
+               return To_String (Table (P).Name) & " "
+                 & To_String (Table (P).Major) & " "
+                 & To_String (Need.Name) & " "
+                 & To_String (Need.Major);
+            end if;
+         end loop;
+      end loop;
+
+      return "";
+   end Need_At;
 
    ----------------
    -- Read_Bytes --

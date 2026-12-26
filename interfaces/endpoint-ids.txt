@@ -268,6 +268,7 @@
 16#30F1_43C5_5115_4D50#  interface rose.interfaces.packages.installed
 16#06E5_BB8C_CD2A_5FEA#  rose.interfaces.packages.installed.installed_at(in positive) return string
 16#CE90_71AE_1169_8111#  rose.interfaces.packages.installed.library(in string; in string) return interface rose.interfaces.files.directory
+16#410D_FBED_3C90_FCB4#  rose.interfaces.packages.installed.need_at(in positive) return string
 16#1D1B_BD59_BBE6_3D70#  interface rose.interfaces.packages.maintenance
 16#CE62_97D6_C467_7339#  rose.interfaces.packages.maintenance.install(in interface rose.interfaces.files.file)
 16#4C30_9832_868B_5D7A#  rose.interfaces.packages.maintenance.remove(in string; in string)
