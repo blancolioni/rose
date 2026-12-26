@@ -1,0 +1,26 @@
+rfc8448.txt holds the simple 1-RTT handshake of RFC 8448, section 3
+(#1863): its handshake messages, records, and every secret, traffic key
+and Finished, which rfc8448.py converts from the RFC's text,
+https://www.rfc-editor.org/rfc/rfc8448.txt, fetched on 2026-12-26.
+From src/tests/tls,
+
+    python3 rfc8448.py rfc8448.txt > vectors/rfc8448.txt
+
+rfc8448-5.txt and rfc8448-7.txt are sections 5, a HelloRetryRequest,
+and 7, compatibility mode, converted the same way, for their protected
+records:
+
+    python3 rfc8448.py rfc8448.txt 5 > vectors/rfc8448-5.txt
+    python3 rfc8448.py rfc8448.txt 7 > vectors/rfc8448-7.txt
+
+RFC 8448 is Copyright (c) 2019 IETF Trust and the persons identified
+as the document authors, and its code components are licensed under
+the Simplified BSD License.
+
+RFC 8448 uses only TLS_AES_128_GCM_SHA256, and never updates its keys.
+schedule.txt holds the key schedule of every suite, KeyUpdate, and the
+transcript hash after a HelloRetryRequest, which schedule.py computes
+with Python's hashlib and hmac from fixed inputs, after checking itself
+against every line of rfc8448.txt:
+
+    python3 schedule.py vectors/rfc8448.txt > vectors/schedule.txt
