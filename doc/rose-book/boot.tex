@@ -439,7 +439,7 @@ Any other install does none of this, so a user's system holds no test processes,
 A text-only install is one with \code{text-only} on the kernel's command line, which two of the install media's entries have, both in text mode with the serial console: one plain and one a test install (\issue{1941}).
 \code{restore-install} leaves out what the install list marks \code{display\_only}: the display server, \code{trellis}, and \code{window-terminal}, the commands that only draw on a surface, such as \code{dial} and \code{notes}, and the display's settings in the library.
 Without a framebuffer nothing launches the display server, so a text-mode system never uses them, and a smaller system needs less memory.
-On a text-only test install the self tests that need the display, which run \code{trellis} on \code{memory\_surface}, are skipped.
+On a text-only test install the self test of \code{memory\_surface} is skipped. The self tests of the display server itself left the core with the display (\issue{2294}).
 The update boot leaves the display out of a system whose command registry has no \code{trellis}, so a text-only system stays text-only without a word on the update's command line.
 
 \code{supervisor} is a persistent command (\issue{526}).

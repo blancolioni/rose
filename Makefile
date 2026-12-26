@@ -267,6 +267,7 @@ all:
     test-time-zones \
     test-crypto \
     test-tls \
+    test-tls-live \
     test-x509 \
     test-random \
     test-random-boot \
@@ -285,7 +286,6 @@ all:
     test-heap-blocks \
     test-elf \
     test-surfaces \
-    test-trellis-host \
     trellis-host-binding \
     prove \
     rts \
@@ -585,13 +585,31 @@ test-crypto:
 	cd src/tests/crypto && gprbuild -q -P crypto_test.gpr \
 	    && ./obj/crypto_test vectors
 
-# The tests of Rose.TLS (#1863): RFC 8448's handshake, secret by secret,
-# the key schedule of every suite, the framing of records, handshake
-# messages and alerts, and the protection of records, with RFC 8448's
-# protected records, built and run on the host.  CI runs them.
+# The tests of Rose.TLS (#1863, #1864): RFC 8448's handshake, secret by
+# secret, the key schedule of every suite, the framing of records,
+# handshake messages and alerts, the protection of records, with RFC
+# 8448's protected records, the ClientHello and ServerHello, and the
+# client, against RFC 8448 and sessions with openssl s_server, replayed
+# as recorded and changed, built and run on the host.  CI runs them.
 test-tls:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
 	    && ./obj/tls_test vectors
+
+# Rose.TLS.Client against real servers (#1864), over the host's network
+# and with its own CA bundle, asking each for /.  CI doesn't run it, as
+# it needs the network; a server that won't speak TLS 1.3 with X25519
+# fails with handshake_failure (alert 40) received.
+TLS_LIVE_HOSTS ?= www.google.com example.com github.com rose-os.org \
+    letsencrypt.org www.kernel.org cloudflare.com
+TLS_CA_BUNDLE ?= $(firstword $(wildcard \
+    /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+    /etc/ssl/certs/ca-certificates.crt))
+
+test-tls-live:
+	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
+	    && for host in $(TLS_LIVE_HOSTS); do \
+	        ./obj/tls_live $$host 443 $(TLS_CA_BUNDLE) || exit 1; \
+	    done
 
 # The tests of Rose.DER and Rose.X509 (#1861, #1862): DER made by hand,
 # real and made certificates field by field and signature by signature,
@@ -733,42 +751,13 @@ test-elf:
 	    && gprbuild -q -P elf_tests.gpr \
 	    && sh run-tests.sh
 
-# The tests of the surfaces' event queue, of the display server's
-# layout (#583) and workspaces (#1474), of where it draws a
-# background image (#705) and the sign-in surface (#1700), built
-# and run on the host, in a few seconds.  CI runs them.
+# The tests of the surfaces' event queue, built and run on the host, in
+# a few seconds.  CI runs them.  The display server's own tests left the
+# core with the display (#2294, #2081).
 test-surfaces:
 	cd src/library/surface_events_tests \
 	    && gprbuild -q -P surface_events_tests.gpr \
 	    && ./build/test_surface_events
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_layout_tests.gpr \
-	    && ./build/test_trellis_layout
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_workspaces_tests.gpr \
-	    && ./build/test_trellis_workspaces
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_toolbar_tests.gpr \
-	    && ./build/test_trellis_toolbar
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_sign_in_tests.gpr \
-	    && ./build/test_trellis_sign_in
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_background_tests.gpr \
-	    && ./build/test_trellis_background
-
-# The tests of trellis's scripts and its boundary with them (ADR 0065):
-# the installed scripts, and scripts given to Leander as text, called
-# through the binding of Trellis.Host, with Leander built for the host.
-# CI runs them after the build, which has made the library's images.
-
-test-trellis-host: trellis-host-binding
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -p -P trellis_host_tests.gpr \
-	    && ./build/test_trellis_host ../../../../$(LEANDER_IMAGE_DIR)
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
-	    && ./build/test_trellis_scripts ../../../../$(LEANDER_IMAGE_DIR)
 
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle

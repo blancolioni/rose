@@ -1,17 +1,24 @@
 project TLS_Test is
 
-   --  Rose.TLS against RFC 8448's traces and schedule.py's vectors
-   --  (#1863), built and run on the host: make test-tls, or from this
-   --  directory gprbuild -P tls_test.gpr && obj/tls_test
+   --  Rose.TLS against RFC 8448's traces, schedule.py's vectors and
+   --  sessions with openssl s_server (#1863, #1864), built and run on the
+   --  host: make test-tls, or from this directory gprbuild -P tls_test.gpr
+   --  && obj/tls_test. tls_live is the client over a host socket, for make
+   --  test-tls-live and record.py.
 
    for Source_Dirs use
      ("src", "../crypto/src", "../../library/rose", "../../base");
    for Source_Files use
      ("tls_test.adb",
+      "tls_live.adb",
       "checks.ads",
       "checks.adb",
+      "client_tests.ads",
+      "client_tests.adb",
       "framing_tests.ads",
       "framing_tests.adb",
+      "hello_tests.ads",
+      "hello_tests.adb",
       "records_tests.ads",
       "records_tests.adb",
       "rfc8448_records_tests.ads",
@@ -20,6 +27,8 @@ project TLS_Test is
       "rfc8448_tests.adb",
       "schedule_tests.ads",
       "schedule_tests.adb",
+      "session_tests.ads",
+      "session_tests.adb",
       "vector_files.ads",
       "vector_files.adb",
       "rose.ads",
@@ -58,9 +67,33 @@ project TLS_Test is
       "rose-tls-records.ads",
       "rose-tls-records.adb",
       "rose-tls-transcripts.ads",
-      "rose-tls-transcripts.adb");
+      "rose-tls-transcripts.adb",
+      "rose-crypto-x25519.ads",
+      "rose-crypto-x25519.adb",
+      "rose-tls-hello.ads",
+      "rose-tls-hello.adb",
+      "rose-der.ads",
+      "rose-der.adb",
+      "rose-x509.ads",
+      "rose-x509.adb",
+      "rose-x509-names.ads",
+      "rose-x509-names.adb",
+      "rose-crypto-big_numbers.ads",
+      "rose-crypto-big_numbers.adb",
+      "rose-crypto-ecdsa.ads",
+      "rose-crypto-ecdsa.adb",
+      "rose-crypto-rsa.ads",
+      "rose-crypto-rsa.adb",
+      "rose-crypto-sha_512.ads",
+      "rose-crypto-sha_512.adb",
+      "rose-x509-pem.ads",
+      "rose-x509-pem.adb",
+      "rose-x509-paths.ads",
+      "rose-x509-paths.adb",
+      "rose-tls-client.ads",
+      "rose-tls-client.adb");
    for Object_Dir use "obj";
-   for Main use ("tls_test.adb");
+   for Main use ("tls_test.adb", "tls_live.adb");
 
    package Compiler is
       for Switches ("ada") use

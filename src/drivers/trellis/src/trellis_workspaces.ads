@@ -10,7 +10,8 @@ package Trellis_Workspaces with Pure is
    --  workspaces, one of them shown, each an ordered list of windows with
    --  one focused, a layout and named parameters; the actions that change
    --  them; and the built-in layouts and key bindings. It does no I/O, so
-   --  that it is tested on the host ("make test-surfaces").
+   --  that it can be tested on the host; its tests left the core with
+   --  #2294.
 
    subtype Rectangle is Trellis_Layout.Rectangle;
    subtype Window_Count is Trellis_Layout.Window_Count;

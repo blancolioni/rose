@@ -11,8 +11,8 @@ package Trellis_Toolbar with Pure is
    --  holds a surface. Its surfaces are on no workspace. They are packed
    --  from its left end rightwards and from its right end leftwards, each
    --  the strip's height and the width it asked for, with a gutter
-   --  between neighbours. It does no I/O, so that it is tested on the
-   --  host ("make test-surfaces").
+   --  between neighbours. It does no I/O, so that it can be tested on
+   --  the host; its tests left the core with #2294.
 
    subtype Rectangle is Trellis_Layout.Rectangle;
    subtype Window_Count is Trellis_Layout.Window_Count;

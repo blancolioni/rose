@@ -13,11 +13,11 @@ command Rose.Core.Run_Self_Tests
           A test that needs a bank, the screen, the Create_Signal cap,
           the cap set server, mem's Replacer, the timer or the
           network is skipped without it, as when it is run from petal.
-          Leander's library, which the library role
-          Language.Leander_Library gives, is passed on to trellis, as
-          the console passes it (ADR 0065). The contract test reads
-          its zip archive from the tests' library, which the library
-          role Core.Tests_Library gives (ADR 0074; #1932).
+          The library role test reads Leander's library, which the
+          library role Language.Leander_Library gives (ADR 0062).
+          The contract test reads its zip archive from the tests'
+          library, which the library role Core.Tests_Library gives
+          (ADR 0074; #1932).
           """
 is
 end Rose.Core.Run_Self_Tests;

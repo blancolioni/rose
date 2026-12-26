@@ -7,8 +7,8 @@ package Trellis_Scripts is
    --  Trellis's layouts and key bindings as Haskell modules, run by
    --  Leander in one handle (ADR 0065; ADR 0059, sections 3, 4 and 6). It
    --  reads no settings and draws nothing: the server hands it the
-   --  scripts' text and the state, and applies what it answers. So it is
-   --  tested on the host ("make test-trellis-host").
+   --  scripts' text and the state, and applies what it answers. So it can be
+   --  tested on the host; its tests left the core with #2294.
    --
    --  Each script is a module, which names itself, and is given to
    --  Leander as that module's source: the scripts import each other by
