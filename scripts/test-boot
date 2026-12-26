@@ -1833,11 +1833,14 @@ if [ "$NETWORK_CARD" != none ]; then
     # speaks no TLS, but http_reader refuses an address as an https host
     # before the handshake, and only once it has connected, read the
     # bundle, and has random numbers and the clock, so the refusal shows
-    # that the transfer was launched with all of them.
+    # that the transfer was launched with all of them. The message,
+    # "https needs a host name, not 10.0.2.100" after copy's and
+    # http_reader's names, is wider than the console, so only the part on
+    # its first line is matched.
     check_section url-https 60
     in_section "names something to read, not a file" \
         || { show_section; fail "petal has no https scheme"; }
-    in_section "https needs a host name, not 10.0.2.100" \
+    in_section "http_reader: https needs a host" \
         || { show_section; fail "an https transfer did not get as far as its host"; }
 
     # serve (#1441) is the first command that listens. It runs as a job
