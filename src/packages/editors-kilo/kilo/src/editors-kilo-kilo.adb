@@ -49,7 +49,7 @@ with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Keys;
 with Rose.Words;
 
-procedure Rose.Core.Editors.Kilo
+procedure Editors.Kilo.Kilo
   (Console : in out Rose.Interfaces.Screens.Terminal.Terminal_Object'Class;
    File    : in out Rose.Interfaces.Files.File.File_Object'Class)
 is
@@ -803,4 +803,4 @@ begin
 
    Console.Clear;
    Console.Enable_Line_Editing;
-end Rose.Core.Editors.Kilo;
+end Editors.Kilo.Kilo;

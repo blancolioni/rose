@@ -348,7 +348,6 @@ random_test        bin      save    test_only
 fixed_random       bin      save    test_only
 argv               bin      save
 keytest            bin      save
-kilo               bin      save
 
 # The terminal front end (ADR 0063, #1554), which a session launches with
 # an interpreter (#1576).
@@ -567,7 +566,9 @@ language-leander/modules/Trellis/Host.skix   library  copy
 # and the library: init gives each archive, NAME.zip in
 # /rose/install/packages, to the packages server for the system's layer.
 # Games.Aragain has the aragain command, and Games.Delve the commands
-# delve and delve_map (#2239), which have no lines of their own.
+# delve and delve_map (#2239), and Editors.Kilo the command kilo (#2247),
+# which have no lines of their own.
 
 games-aragain      package  install
 games-delve        package  install
+editors-kilo       package  install
