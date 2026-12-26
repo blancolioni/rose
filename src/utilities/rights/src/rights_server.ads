@@ -12,17 +12,19 @@ package Rights_Server is
       Observer    : Rose.Capabilities.Capability;
       Local_Ports : Rose.Capabilities.Capability;
       Packages    : Rose.Capabilities.Capability;
-      Zones       : Rose.Capabilities.Capability);
+      Zones       : Rose.Capabilities.Capability;
+      Ntp         : Rose.Capabilities.Capability);
    --  Serve Rights and Rights_Admin. Clock_Admin is the cap of the clock's
    --  admin interface, which the role Clock_Admin_Service grants, and
    --  Observer an observer of the root bank, which the role
    --  System_Observer_Service grants, or the null cap if there is none.
    --  Local_Ports is net's, which the role Local_Ports_Service grants,
    --  and Packages the system's Packages.Maintenance, which the role
-   --  System_Packages_Service grants (ADR 0077, section 2), and Zones
-   --  zones's Zones_Admin, which the role Zones_Admin_Service grants (ADR
-   --  0079, section 8); each of the last three is the null cap if its
-   --  server isn't running.
+   --  System_Packages_Service grants (ADR 0077, section 2), Zones zones's
+   --  Zones_Admin, which the role Zones_Admin_Service grants (ADR 0079,
+   --  section 8), and Ntp ntp's Time_Servers_Admin, which the role
+   --  Time_Servers_Admin_Service grants (ADR 0072, section 5); each of
+   --  the last four is the null cap if its server isn't running.
 
    function Rights_Cap return Rose.Capabilities.Capability;
    function Admin_Cap return Rose.Capabilities.Capability;

@@ -11,6 +11,8 @@ procedure Rose.Core.Rights
      Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class;
    Zones_Admin_Service     : in out
      Rose.Interfaces.Time.Zones_Admin.Zones_Admin_Object'Class;
+   Time_Servers_Admin_Service : in out
+     Rose.Interfaces.Time.Time_Servers_Admin.Time_Servers_Admin_Object'Class;
    Rights                  : out Rose.Capabilities.Capability;
    Admin                   : out Rose.Capabilities.Capability)
 is
@@ -20,7 +22,9 @@ begin
       Observer    => System_Observer_Service.Observer_Cap,
       Local_Ports => Local_Ports_Service.Local_Ports_Cap,
       Packages    => System_Packages_Service.Maintenance_Cap,
-      Zones       => Zones_Admin_Service.Zones_Admin_Cap);
+      Zones       => Zones_Admin_Service.Zones_Admin_Cap,
+      Ntp         =>
+        Time_Servers_Admin_Service.Time_Servers_Admin_Cap);
    Rights := Rights_Server.Rights_Cap;
    Admin := Rights_Server.Admin_Cap;
 end Rose.Core.Rights;

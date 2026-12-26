@@ -93,6 +93,10 @@ package body Init.Run is
    --  zones's Time.Zones_Admin (ADR 0079, section 8; #2161), which init
    --  gives to the rights broker, keeps until the install has asked for
    --  the system's zone, and then deletes.
+   Servers_Admin_Cap : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+   --  ntp's Time.Time_Servers_Admin (ADR 0072, section 5; #1885), which
+   --  init gives to the rights broker, and then deletes.
    Random_Cap       : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  The random driver's Entropy.Random, which init gives the
@@ -1691,29 +1695,33 @@ package body Init.Run is
 
       --  The NTP client (ADR 0072, #1884), which keeps the clock set from
       --  the network. It alone gets the clock's Clock_Sync, and init
-      --  keeps no copy (section 3).
+      --  keeps no copy (section 3). It keeps the administrator's list of
+      --  servers in the library's rose-core/settings, as zones keeps the
+      --  system's zone (#1885).
 
-      declare
-         Started : Boolean;
-      begin
-         Init.Users.Start_NTP
-           (Find_Cap   => Find_Cap,
-            Cap_Sets   => Cap_Sets_Cap,
-            Random     => Random_Cap,
-            Hosts      => Network_Hosts_Cap,
-            Status     => Network_Status_Cap,
-            Resolver   => Network_Resolver_Cap,
-            Clock_Sync => Clock_Sync_Cap,
-            Started    => Started);
-         if Clock_Sync_Cap /= Null_Capability then
-            Rose.System_Calls.Delete_Cap (Clock_Sync_Cap);
-            Clock_Sync_Cap := Null_Capability;
-         end if;
-         if not Started then
-            Init.Calls.Send_String
-              (Console_Stream_Cap, "init: unable to start ntp" & NL);
-         end if;
-      end;
+      Init.Users.Start_NTP
+        (Find_Cap   => Find_Cap,
+         Cap_Sets   => Cap_Sets_Cap,
+         Random     => Random_Cap,
+         Hosts      => Network_Hosts_Cap,
+         Status     => Network_Status_Cap,
+         Resolver   => Network_Resolver_Cap,
+         Clock_Sync => Clock_Sync_Cap,
+         Settings   =>
+           Init.Library.Writable_Package_Directory
+             (Find_Cap        => Find_Cap,
+              Create_Endpoint => Create_Endpoint_Cap,
+              Cap_Sets        => Cap_Sets_Cap,
+              Path            => "rose-core/settings"),
+         Admin      => Servers_Admin_Cap);
+      if Clock_Sync_Cap /= Null_Capability then
+         Rose.System_Calls.Delete_Cap (Clock_Sync_Cap);
+         Clock_Sync_Cap := Null_Capability;
+      end if;
+      if Servers_Admin_Cap = Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start ntp" & NL);
+      end if;
 
       --  The table of the kinds of file, which the packages server's
       --  archives, the system directory and every home directory are
@@ -1794,9 +1802,10 @@ package body Init.Run is
       end if;
 
       --  The rights broker, which holds the clock's Clock_Admin
-      --  interface, an observer of every process, net's Local_Ports and
-      --  the system's packages and zones's Zones_Admin, and decides who
-      --  may have them (ADR 0021, ADR 0054, #1441, ADR 0077, ADR 0079).
+      --  interface, an observer of every process, net's Local_Ports, the
+      --  system's packages, zones's Zones_Admin and ntp's
+      --  Time_Servers_Admin, and decides who may have them (ADR 0021, ADR
+      --  0054, #1441, ADR 0077, ADR 0079, ADR 0072).
       --  Init hands them over, and keeps no copy, but for Zones_Admin,
       --  which it keeps until it has asked for the system's zone.
 
@@ -1810,6 +1819,7 @@ package body Init.Run is
          Local_Ports     => Network_Ports_Cap,
          Packages        => Packages_Cap,
          Zones_Admin     => Zones_Admin_Cap,
+         Servers_Admin   => Servers_Admin_Cap,
          Rights          => Rights_Cap,
          Admin           => Rights_Admin_Cap);
       if Rights_Cap = Null_Capability
@@ -1820,6 +1830,10 @@ package body Init.Run is
       end if;
       Rose.System_Calls.Delete_Cap (Clock_Admin_Cap);
       Clock_Admin_Cap := Null_Capability;
+      if Servers_Admin_Cap /= Null_Capability then
+         Rose.System_Calls.Delete_Cap (Servers_Admin_Cap);
+         Servers_Admin_Cap := Null_Capability;
+      end if;
       if Network_Ports_Cap /= Null_Capability then
          Rose.System_Calls.Delete_Cap (Network_Ports_Cap);
          Network_Ports_Cap := Null_Capability;

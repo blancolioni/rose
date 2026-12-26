@@ -1234,7 +1234,8 @@ package body Init.Users is
       Status     : Rose.Capabilities.Capability;
       Resolver   : Rose.Capabilities.Capability;
       Clock_Sync : Rose.Capabilities.Capability;
-      Started    : out Boolean)
+      Settings   : Rose.Capabilities.Capability;
+      Admin      : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
       Null_Cap   : constant Rose.Capabilities.Capability :=
@@ -1246,12 +1247,12 @@ package body Init.Users is
       Library    : Rose.Capabilities.Capability;
       Params     : aliased Rose.Invocation.Invocation_Record;
    begin
-      Started := False;
+      Admin := Null_Cap;
 
       if NTP_Launch = Null_Cap or else Cap_Sets = Null_Cap
         or else Random = Null_Cap or else Hosts = Null_Cap
         or else Status = Null_Cap or else Resolver = Null_Cap
-        or else Clock_Sync = Null_Cap
+        or else Clock_Sync = Null_Cap or else Settings = Null_Cap
       then
          return;
       end if;
@@ -1270,9 +1271,9 @@ package body Init.Users is
          return;
       end if;
 
-      --  Its roles' caps, each named (ADR 0052), and its argument
-      --  Library: more than four, so they are named with Add_Name and
-      --  sent together (#234).
+      --  Its roles' caps, each named (ADR 0052), and its arguments
+      --  Library and Settings: more than four, so they are named with
+      --  Add_Name and sent together (#234).
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
@@ -1290,12 +1291,15 @@ package body Init.Users is
         (Rose.Launch_Manifests.Cap_Entry, "Time.Clock_Sync_Service");
       Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry, "Library");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Settings");
       Rose.System_Calls.Send_Caps
         (Params,
-         (Cap_Sets, Random, Hosts, Status, Resolver, Clock_Sync, Library));
+         (Cap_Sets, Random, Hosts, Status, Resolver, Clock_Sync, Library,
+          Settings));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
       Rose.System_Calls.Delete_Cap (Library);
 
@@ -1306,12 +1310,14 @@ package body Init.Users is
          return;
       end if;
 
-      if Params.Control.Flags (Rose.Invocation.Send_Caps)
-        and then Params.Caps (0) /= Null_Cap
-      then
-         Rose.System_Calls.Delete_Cap (Params.Caps (0));
+      --  Its results: Admin, then the Replaceable.
+
+      if Params.Control.Flags (Rose.Invocation.Send_Caps) then
+         Admin := Params.Caps (0);
+         if Params.Caps (1) /= Null_Cap then
+            Rose.System_Calls.Delete_Cap (Params.Caps (1));
+         end if;
       end if;
-      Started := True;
    end Start_NTP;
 
    -------------------
@@ -1569,6 +1575,7 @@ package body Init.Users is
       Local_Ports     : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
       Zones_Admin     : Rose.Capabilities.Capability;
+      Servers_Admin   : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability)
    is
@@ -1624,10 +1631,12 @@ package body Init.Users is
          "Packages.System_Packages_Service");
       Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry, "Time.Zones_Admin_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Time.Time_Servers_Admin_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint, Console, Clock_Admin, Observer, Local_Ports,
-          Packages, Zones_Admin));
+          Packages, Zones_Admin, Servers_Admin));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);

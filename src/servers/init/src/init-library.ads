@@ -122,7 +122,9 @@ package Init.Library is
    --  or the null cap if it can't be. The cap stays init's: a caller
    --  sends it and doesn't delete it. Init gives zones rose-core/settings
    --  this way, for the system's zone (ADR 0079, section 8; #2161), and
-   --  nothing else that it launches gets a writable library directory.
+   --  ntp, for the administrator's list of time servers (ADR 0072,
+   --  section 5; #1885); nothing else that it launches gets a writable
+   --  library directory.
 
    procedure Give_System_Directory
      (Surface_Console : Rose.Capabilities.Capability;
