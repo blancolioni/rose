@@ -1,7 +1,8 @@
 project X509_Test is
 
    --  Rose.DER and Rose.X509 against certificates and the vectors that
-   --  x509_vectors.py makes from them (#1861), built and run on the host:
+   --  x509_vectors.py and make_paths.py make (#1861, #1862), built and run
+   --  on the host:
    --  make test-x509, or from this directory
    --  gprbuild -P x509_test.gpr && obj/x509_test
 
@@ -19,6 +20,10 @@ project X509_Test is
       "der_tests.adb",
       "files.ads",
       "files.adb",
+      "names_tests.ads",
+      "names_tests.adb",
+      "path_tests.ads",
+      "path_tests.adb",
       "pem_tests.ads",
       "pem_tests.adb",
       "vector_files.ads",
@@ -45,7 +50,11 @@ project X509_Test is
       "rose-x509.ads",
       "rose-x509.adb",
       "rose-x509-pem.ads",
-      "rose-x509-pem.adb");
+      "rose-x509-pem.adb",
+      "rose-x509-names.ads",
+      "rose-x509-names.adb",
+      "rose-x509-paths.ads",
+      "rose-x509-paths.adb");
    for Object_Dir use "obj";
    for Main use ("x509_test.adb");
 

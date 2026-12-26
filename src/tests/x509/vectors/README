@@ -1,4 +1,4 @@
-The vectors of Rose.DER and Rose.X509's tests (#1861).
+The vectors of Rose.DER and Rose.X509's tests (#1861, #1862).
 
 certs/ holds the certificates, one PEM file each:
 
@@ -31,6 +31,16 @@ certificates that sign each other, and certificates made wrong on purpose
 with the Status that Decode should give them; x509_vectors.py says how.
 bundle.pem holds the same certificates as a root bundle does, with
 comments between them and line ends of both kinds.
+
+paths/ and paths.txt are Rose.X509.Paths's: a small PKI with fixed dates,
+a root, intermediates and leaves each wrong one way, and the cases that
+use them, each a chain, its anchors, a host and a time, and the Outcome
+that Validate should give. make_paths.py made them, and says what each
+certificate is; it too makes new keys each time:
+
+    python3 make_paths.py vectors
+
+The cases also use rose-os.org's chain from certs/.
 
 x509_test also reads the host's own root bundle, Fedora's or Debian's,
 whichever is there, and checks that every certificate in it decodes.

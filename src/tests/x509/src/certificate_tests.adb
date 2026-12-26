@@ -398,6 +398,11 @@ begin
                Checks.Check (Name & ": unknown critical extension",
                              Cert.Unknown_Critical = (Field (2) = "1"));
 
+            elsif Key = "unsupported_constraint" then
+               Checks.Check (Name & ": name or policy constraints",
+                             Cert.Has_Unsupported_Constraint
+                             = (Field (2) = "1"));
+
             elsif Key = "end" then
                declare
                   Kind  : Alt_Name_Kind;

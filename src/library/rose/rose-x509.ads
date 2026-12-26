@@ -23,6 +23,12 @@ is
    --  extension that it doesn't read sets Unknown_Critical, so that path
    --  validation can refuse the certificate; one that isn't critical is
    --  skipped. The same extension twice is an error.
+   --
+   --  Name constraints and the policy extensions that constrain a path
+   --  (nameConstraints, policyConstraints, policyMappings and
+   --  inhibitAnyPolicy) set Has_Unsupported_Constraint, critical or not:
+   --  path validation doesn't apply them (ADR 0071), so a chain with one
+   --  fails rather than passing unchecked.
 
    use System.Storage_Elements;
 
@@ -57,36 +63,37 @@ is
 
    type Certificate is
       record
-         Version                : Positive range 1 .. 3 := 1;
-         Serial                 : Slice;
-         To_Be_Signed           : Slice;
-         Algorithm              : Signature_Algorithm := Unknown;
-         Signature              : Slice;
-         Issuer                 : Slice;
-         Subject                : Slice;
-         Not_Before             : Rose.DER.Seconds := 0;
-         Not_After              : Rose.DER.Seconds := 0;
-         Public_Key_Info        : Slice;
-         Public_Key             : Key_Kind := Unknown;
-         Modulus                : Slice;
-         Exponent               : Slice;
-         Point                  : Slice;
-         Has_Basic_Constraints  : Boolean := False;
-         Is_CA                  : Boolean := False;
-         Has_Path_Length        : Boolean := False;
-         Path_Length            : Natural := 0;
-         Has_Key_Usage          : Boolean := False;
-         Key_Usage              : Key_Usages := (others => False);
-         Has_Extended_Key_Usage : Boolean := False;
-         Server_Auth            : Boolean := False;
-         Any_Extended_Key_Usage : Boolean := False;
-         Has_Alt_Names          : Boolean := False;
-         Alt_Names              : Slice;
-         Has_Subject_Key_Id     : Boolean := False;
-         Subject_Key_Id         : Slice;
-         Has_Authority_Key_Id   : Boolean := False;
-         Authority_Key_Id       : Slice;
-         Unknown_Critical       : Boolean := False;
+         Version                    : Positive range 1 .. 3 := 1;
+         Serial                     : Slice;
+         To_Be_Signed               : Slice;
+         Algorithm                  : Signature_Algorithm := Unknown;
+         Signature                  : Slice;
+         Issuer                     : Slice;
+         Subject                    : Slice;
+         Not_Before                 : Rose.DER.Seconds := 0;
+         Not_After                  : Rose.DER.Seconds := 0;
+         Public_Key_Info            : Slice;
+         Public_Key                 : Key_Kind := Unknown;
+         Modulus                    : Slice;
+         Exponent                   : Slice;
+         Point                      : Slice;
+         Has_Basic_Constraints      : Boolean := False;
+         Is_CA                      : Boolean := False;
+         Has_Path_Length            : Boolean := False;
+         Path_Length                : Natural := 0;
+         Has_Key_Usage              : Boolean := False;
+         Key_Usage                  : Key_Usages := (others => False);
+         Has_Extended_Key_Usage     : Boolean := False;
+         Server_Auth                : Boolean := False;
+         Any_Extended_Key_Usage     : Boolean := False;
+         Has_Alt_Names              : Boolean := False;
+         Alt_Names                  : Slice;
+         Has_Subject_Key_Id         : Boolean := False;
+         Subject_Key_Id             : Slice;
+         Has_Authority_Key_Id       : Boolean := False;
+         Authority_Key_Id           : Slice;
+         Unknown_Critical           : Boolean := False;
+         Has_Unsupported_Constraint : Boolean := False;
       end record;
    --  To_Be_Signed is the bytes that Signature signs, tag and length
    --  included. Signature is the signature's bytes, in the form its

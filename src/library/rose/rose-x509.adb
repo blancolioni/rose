@@ -59,6 +59,14 @@ is
                          (16#55#, 16#1D#, 16#23#);
    Extended_Usage_Ext : constant Storage_Array (1 .. 3) :=
                           (16#55#, 16#1D#, 16#25#);
+   Name_Constraints_Ext : constant Storage_Array (1 .. 3) :=
+                            (16#55#, 16#1D#, 16#1E#);
+   Policy_Mappings_Ext  : constant Storage_Array (1 .. 3) :=
+                            (16#55#, 16#1D#, 16#21#);
+   Policy_Constraints_Ext : constant Storage_Array (1 .. 3) :=
+                              (16#55#, 16#1D#, 16#24#);
+   Inhibit_Any_Policy_Ext : constant Storage_Array (1 .. 3) :=
+                              (16#55#, 16#1D#, 16#36#);
    Server_Auth_Usage : constant Storage_Array (1 .. 8) :=
                          (16#2B#, 16#06#, 16#01#, 16#05#, 16#05#, 16#07#,
                           16#03#, 16#01#);
@@ -712,6 +720,13 @@ is
                Position := Inner.Last + 1;
             end loop;
          end;
+
+      elsif Is_Object_Id (Data, Id, Name_Constraints_Ext)
+        or else Is_Object_Id (Data, Id, Policy_Mappings_Ext)
+        or else Is_Object_Id (Data, Id, Policy_Constraints_Ext)
+        or else Is_Object_Id (Data, Id, Inhibit_Any_Policy_Ext)
+      then
+         Cert.Has_Unsupported_Constraint := True;
 
       elsif Critical then
          Cert.Unknown_Critical := True;
