@@ -5,6 +5,8 @@
 # build/ARCH/install.  Each architecture has its own (#2205).
 . ./scripts/build-env.sh
 . ./scripts/arch.sh
+INSTALL=./build/$ARCH/install
+STAGED=./build/$ARCH/iso/rose/install
 rm -f ./images/$ARCH/rose.iso
 rm -rf ./build/$ARCH/iso
 mkdir -p ./build/$ARCH/iso/boot ./build/$ARCH/iso/rose ./images/$ARCH
@@ -12,9 +14,38 @@ cp -r boot/iso/grub ./build/$ARCH/iso/boot/grub
 sed -i "s/@VERSION@/$ROSE_VERSION/g" ./build/$ARCH/iso/boot/grub/grub.cfg
 cp -r boot/iso/images ./build/$ARCH/iso/images
 cp images/$ARCH/tmp/* ./build/$ARCH/iso/boot
-mkdir -p ./build/$ARCH/install/drivers
-cp images/$ARCH/drivers/* ./build/$ARCH/install/drivers
-cp -r ./build/$ARCH/install ./build/$ARCH/iso/rose/install
+
+# The install payload is what the build installed, but for its drivers:
+# images/ARCH/drivers holds every program the build made, the commands
+# too, and only the ones that the install list puts in drivers go there,
+# stripped, with their caps files (#2305). A command is in bin, and
+# restore-install reads a program only where the list says it is, so a
+# second copy in drivers would be read by nothing. build/ARCH/install/drivers
+# can hold such copies, which this script put there before #2305, so a
+# binary is taken from it only when images/ARCH/drivers has none: a
+# program from outside Rose, whose line was added to build/ARCH/install/list
+# by hand.
+mkdir -p $STAGED/drivers
+for path in $INSTALL/*; do
+    [ "$(basename "$path")" = drivers ] || cp -r "$path" $STAGED/
+done
+cp $INSTALL/drivers/*.caps $STAGED/drivers/
+for name in $(sed 's/#.*//' $INSTALL/list | awk '$2 == "drivers" { print $1 }')
+do
+    if [ -f images/$ARCH/drivers/$name ]; then
+        cp images/$ARCH/drivers/$name $STAGED/drivers/
+    elif [ -f $INSTALL/drivers/$name ]; then
+        cp $INSTALL/drivers/$name $STAGED/drivers/
+    else
+        echo "rose-iso-install: no driver $name in images/$ARCH/drivers" >&2
+        exit 1
+    fi
+    if [ -e $STAGED/bin/$name ]; then
+        echo "rose-iso-install: $name is in both bin and drivers" >&2
+        exit 1
+    fi
+done
+
 # Only the BIOS platform, GRUB_DIR. Without -d, grub2-mkrescue adds every
 # platform installed on the build machine, so a machine with the EFI
 # modules made a different, bigger ISO than CI does, and its install failed.
