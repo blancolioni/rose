@@ -1,4 +1,4 @@
-command Rose.Core.Games.Delve : Screens.Console, Time.Clock_Service
+command Games.Delve.Delve : Screens.Console, Time.Clock_Service
   with Summary     => "Play delve, a roguelike.",
        Description => """
           Delve is a small roguelike (#1040): a level of rooms joined by
@@ -15,4 +15,4 @@ is
    Seed : Natural := 0
      with Help => "the number the level is made from, for a test; 0, the"
                   & " default, picks one from the clock";
-end Rose.Core.Games.Delve;
+end Games.Delve.Delve;

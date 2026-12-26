@@ -1,4 +1,4 @@
-command Rose.Core.Games.Delve_Map : Streams.Standard_Output
+command Games.Delve.Delve_Map : Streams.Standard_Output
   with Summary     => "Write a level of delve as text.",
        Description => """
           Delve_map makes the level of delve, the roguelike (#1040), that
@@ -25,4 +25,4 @@ is
    Monsters : Boolean := False
      with Short_Name => 'm',
           Help       => "draw the monsters on the map";
-end Rose.Core.Games.Delve_Map;
+end Games.Delve.Delve_Map;

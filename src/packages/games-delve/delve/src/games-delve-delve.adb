@@ -19,7 +19,7 @@ with Rose.Clock;
 with Rose.Keys;
 with Rose.Words;
 
-procedure Rose.Core.Games.Delve
+procedure Games.Delve.Delve
   (Console       : in out
      Rose.Interfaces.Screens.Terminal.Terminal_Object'Class;
    Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
@@ -805,4 +805,4 @@ begin
    Console.Set_Attributes (Bold => False, Reverse_Video => False);
    Console.Clear;
    Console.Enable_Line_Editing;
-end Rose.Core.Games.Delve;
+end Games.Delve.Delve;

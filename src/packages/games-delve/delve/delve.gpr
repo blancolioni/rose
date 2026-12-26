@@ -1,7 +1,7 @@
-with "../../../projects/arch.gpr";
-with "../../../projects/checks.gpr";
-with "../../../rts/user/rose_rts.gpr";
-with "../../../projects/user_library.gpr";
+with "../../../../projects/arch.gpr";
+with "../../../../projects/checks.gpr";
+with "../../../../rts/user/rose_rts.gpr";
+with "../../../../projects/user_library.gpr";
 
 project Delve is
 
@@ -15,15 +15,15 @@ project Delve is
       ("src",
        "../delve_map/src",
        "build/generated");
-   for Excluded_Source_Files use ("rose-core-games-delve_map.adb");
+   for Excluded_Source_Files use ("games-delve-delve_map.adb");
    for Object_Dir use "build/" & Arch.Name & "/obj";
    for Exec_Dir use "build/" & Arch.Name & "/bin";
-   for Main use ("rose-core-games-delve_main.adb");
+   for Main use ("games-delve-delve_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "delve-pragmas.config";
-      for Executable ("rose-core-games-delve_main.adb") use "delve-driver";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+      for Executable ("games-delve-delve_main.adb") use "delve-driver";
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    package Compiler is
@@ -36,7 +36,7 @@ project Delve is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is

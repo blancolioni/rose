@@ -127,14 +127,34 @@ PACKAGE_TEST_KEY=build/package-keys/test
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     package-test-other-key.zip package-test-other-target.zip
 PACKAGE_OTHER_KEY=build/package-keys/other
+# $(call idl_version,FILE) is the Version that the package in the IDL
+# file FILE gives. A package's archive has its package's version, so that
+# petal, which reads a command's package and version from its metadata,
+# finds its major.
+idl_version = $(shell sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' $(1))
 # aragain's package, Games.Aragain (ADR 0077, section 8; #2079): the first
-# that the install media installs, with the command aragain alone. Its
-# version is the one that its package's IDL gives, so that petal, which
-# reads a command's package and version from its metadata, finds its
-# major. Zork I stays in the base library (stories/zork1.z3).
-ARAGAIN_VERSION := $(shell sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' \
-    interfaces/games-aragain.idl)
+# that the install media installs, with the command aragain alone. Zork I
+# stays in the base library (stories/zork1.z3).
+ARAGAIN_VERSION := $(call idl_version,interfaces/games-aragain.idl)
 ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
+# A package that keeps its sources in a directory of its own (#2239),
+# src/packages/NAME, has its package's IDL there, NAME.idl, rather than in
+# interfaces/, so that the userland library never has it, and each of its
+# commands in a directory of that one, src/packages/NAME/COMMAND, whose
+# Makefile generates the package's spec with the command's. These are
+# PACKAGE_COMMANDS, which reach a system only in their package's archive,
+# and so are neither UTILITIES nor in the install list. (The test
+# package's command, in src/packages/package_test, is package-probe's.)
+PACKAGE_COMMAND_DIRS := $(sort $(patsubst %/Makefile,%,\
+    $(wildcard src/packages/*/*/Makefile)))
+PACKAGE_COMMANDS := $(notdir $(PACKAGE_COMMAND_DIRS))
+package_command_dir = $(filter %/$(1),$(PACKAGE_COMMAND_DIRS))
+# delve's package, Games.Delve (ADR 0077, section 8; #2239): the second
+# that the install media installs, and the first with two commands, delve
+# and delve_map, and the first in src/packages.
+DELVE_DIR=src/packages/games-delve
+DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/games-delve.idl)
+DELVE_PACKAGE=build/packages/$(ARCH)/games-delve-$(DELVE_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
@@ -145,8 +165,9 @@ PACKAGED_DIR=build/$(ARCH)/packaged
 # that make the archives, and PACKAGED_UTILITIES the UTILITIES that are
 # the packages' commands, which reach a system in an archive, so the
 # install list doesn't name them.
-MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE)
-MEDIA_PACKAGE_TARGETS=aragain-package
+MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
+    games-delve=$(DELVE_PACKAGE)
+MEDIA_PACKAGE_TARGETS=aragain-package delve-package
 PACKAGED_UTILITIES=aragain
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
 # The command of the test package, which is built for it alone, and never
@@ -193,9 +214,9 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package delve-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
-    $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
+    $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) $(PACKAGE_COMMANDS)
 
 # Check the tools before building anything; clean-build.sh does this first.
 check-env:
@@ -367,8 +388,10 @@ test-time-zones: $(GENERATED_LIBRARY_DIR)/time-zones
 # and idle --target host. They need idle, and nothing else that Rose
 # builds. test-host runs them (scripts/test-host).
 # A command is built for the host when its Makefile includes mk/host.mk
-# (#1295).
+# (#1295), and a package's command in src/packages too (#2239).
 HOST_MAKEFILES = $(shell grep -l '^include .*/mk/host\.mk' $(1)/*/Makefile)
+HOST_PACKAGE_COMMAND_DIRS := $(sort $(patsubst %/Makefile,%,\
+    $(call HOST_MAKEFILES,src/packages/*)))
 HOST_COMMANDS := $(sort $(patsubst src/utilities/%/Makefile,%,\
     $(call HOST_MAKEFILES,src/utilities)))
 HOST_TEST_COMMANDS := $(sort $(patsubst src/tests/%/Makefile,%,\
@@ -380,6 +403,9 @@ host-commands:
 	done
 	for command in $(HOST_TEST_COMMANDS); do \
 	    $(MAKE) -C src/tests/$$command host || exit 1; \
+	done
+	for dir in $(HOST_PACKAGE_COMMAND_DIRS); do \
+	    $(MAKE) -C $$dir host || exit 1; \
 	done
 
 # HAC, the HAC Ada Compiler (#1332), built for the host from the git
@@ -718,6 +744,22 @@ $(PACKAGED_UTILITIES): %:
 	rm -f $(INSTALL_DIR)/bin/$@ $(INSTALL_DIR)/bin/$@.caps \
 	    $(INSTALL_DIR)/drivers/$@ $(DRIVERDIR)/$@ images/$(ARCH)/drivers/$@
 
+# A command of a package in src/packages (#2239) is the same, from its
+# directory there.
+
+$(PACKAGE_COMMANDS): %:
+	mkdir -p $(PACKAGED_DIR)
+	$(MAKE) -C $(call package_command_dir,$@) $@
+	strip -o $(PACKAGED_DIR)/$@ \
+	    $(call package_command_dir,$@)/build/$(ARCH)/bin/$@-driver
+	if [ -f $(call package_command_dir,$@)/$@.caps ]; then \
+	  cp $(call package_command_dir,$@)/$@.caps $(PACKAGED_DIR)/$@.caps; \
+	else \
+	  rm -f $(PACKAGED_DIR)/$@.caps; \
+	fi
+	rm -f $(INSTALL_DIR)/bin/$@ $(INSTALL_DIR)/bin/$@.caps \
+	    $(INSTALL_DIR)/drivers/$@ $(DRIVERDIR)/$@ images/$(ARCH)/drivers/$@
+
 # The images of init's test of exec's Update copying an installed image's
 # matching pages (#1110), made from replaceable_test's. They are not in the
 # install list.
@@ -893,6 +935,18 @@ aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(ARAGAIN_PACKAGE)
 
+delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
+	test -n "$(DELVE_VERSION)" || { \
+	    echo "delve-package: $(DELVE_DIR)/games-delve.idl has no" \
+	        "Version"; exit 1; }
+	python3 ./scripts/make-package $(DELVE_PACKAGE) \
+	    --package Games.Delve --version $(DELVE_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --command delve=$(PACKAGED_DIR)/delve \
+	    --command delve_map=$(PACKAGED_DIR)/delve_map
+	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
+	    $(DELVE_PACKAGE)
+
 $(PACKAGE_TEST_KEY).key:
 	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)
 
@@ -981,7 +1035,8 @@ $(RELOC): kernel boot
 # built from IDL needs the generated interfaces.
 
 $(BOOT_MODULES): config interfaces version $(KERNEL_RTS_LIB) $(ROSE)
-$(DRIVERS) $(UTILITIES): config interfaces version user-library
+$(DRIVERS) $(UTILITIES) $(PACKAGE_COMMANDS): config interfaces version \
+    user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
@@ -1175,6 +1230,7 @@ clean:
 	rm -f rts/user/start/start.o rts/user/support/*.o \
 	    rts/user/support/librose-util.a
 	rm -rf src/servers/*/build src/drivers/*/build src/utilities/*/build
+	rm -rf src/packages/*/build src/packages/*/*/build
 	rm -rf src/library/host/build
 	rm -rf images/*/tmp images/*/drivers images/*/rose.iso
 	rm -rf images/tmp images/drivers images/rose.iso build/arch

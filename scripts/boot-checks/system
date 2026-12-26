@@ -8,6 +8,8 @@ echo changed > //system/version
 cat //system/version
 echo == aragain
 aragain //system/version
+echo == delve
+delve_map 7
 echo == library
 list //system
 list //system/packages

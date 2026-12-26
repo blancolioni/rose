@@ -241,6 +241,10 @@ The list is in the order of the install, which matters for the programs that are
 A program that comes in a package (\adr{0077}) has no line of its own: the package's line installs it.
 The category \code{package}, with the action \code{install} and no flags, names a package's archive, \code{NAME.zip} in \code{/rose/install/packages}, after the base commands; init gives it to the packages server, which installs its commands and links its library (\issue{2079}).
 The first is aragain's, \code{games-aragain}, whose command the top-level \code{Makefile} lists in \code{PACKAGED\_UTILITIES}, strips into \code{build/ARCH/packaged} rather than \code{install/bin}, and builds into an archive in \code{aragain-package}; \code{MEDIA\_PACKAGES} puts the archive on the media.
+The second is delve's, \code{games-delve}, with two commands, \code{delve} and \code{delve\_map}, and the version 0.1.0, whose major is 0.1 (\issue{2239}).
+Its sources are in a directory of its own, \code{src/packages/games-delve}, rather than in \code{src/utilities}: the package's IDL, \code{games-delve.idl}, is there and not in \code{interfaces}, so the userland library never has it, and each command is in a directory of that one, whose \code{Makefile} gives idle the package's IDL with the command's, \code{-I ..}, so that the command's metadata names its package and version.
+The top-level \code{Makefile} builds every command in \code{src/packages/NAME/COMMAND} as one of \code{PACKAGE\_COMMANDS}, which are never in the install list, and \code{delve-package} builds the archive.
+A package kept this way can leave the core without changing it (\adr{0076}).
 \item Build with \code{./clean-build.sh} or \code{make}.
 \code{scripts/check-targets} fails the build if the program isn't built for the user-mode target, and \code{scripts/check-install-list} fails it if the install list and the \code{Makefile} don't name the same programs.
 \end{enumerate}
