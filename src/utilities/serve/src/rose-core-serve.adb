@@ -17,6 +17,7 @@ with Http.Messages;
 with Http.Requests;
 with Http.Responses;
 
+with Serve_Packages;
 with Serve_Status;
 
 procedure Rose.Core.Serve
@@ -27,6 +28,8 @@ procedure Rose.Core.Serve
        .System_Statistics_Object'Class;
    User_Observer_Service     : in out
      Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+   Installed_Service         : in out
+     Rose.Interfaces.Packages.Installed.Installed_Object'Class;
    Directory                 : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class;
    Port                      : Natural := 80)
@@ -63,8 +66,9 @@ is
    --  (ADR 0007, section 6), and the listener goes on: more than a few
    --  in a row means that it is no use.
 
-   Status_Path : constant String := "/status";
-   --  The page that serve builds, which never comes from Directory.
+   Status_Path   : constant String := "/status";
+   Packages_Path : constant String := "/packages";
+   --  The pages that serve builds, which never come from Directory.
 
    Index_Name : constant String := "index.html";
 
@@ -79,6 +83,21 @@ is
 
    procedure Send (Connection : in out Connection_Class; Text : String);
    --  Write Text to Connection, in pieces of at most Chunk_Size.
+
+   procedure Send_Page
+     (Connection : in out Connection_Class;
+      Page       : String;
+      Is_Head    : Boolean);
+   --  Send Page, a page that serve builds, as HTML that is not to be
+   --  cached, unless Is_Head.
+
+   function Installed_At (Position : Positive) return String;
+   function Need_At (Position : Positive) return String;
+   --  Installed_Service's, with Serve_Packages.Read_Error for a call that
+   --  fails.
+
+   function Packages_Page is
+     new Serve_Packages.Page (Installed_At, Need_At);
 
    procedure Send_Error
      (Connection : in out Connection_Class;
@@ -167,21 +186,13 @@ is
                Is_Head => False,
                Fields  => Http.Responses.Field ("Allow", "GET, HEAD"));
          elsif Path = Status_Path then
-            declare
-               Page : constant String :=
-                 Serve_Status.Page
-                   (System_Statistics_Service, User_Observer_Service);
-            begin
-               Send
-                 (Connection,
-                  Http.Responses.Head
-                    (200, "text/html; charset=utf-8",
-                     Stream_Element_Count (Page'Length),
-                     Http.Responses.Field ("Cache-Control", "no-store")));
-               if not Is_Head then
-                  Send (Connection, Page);
-               end if;
-            end;
+            Send_Page
+              (Connection,
+               Serve_Status.Page
+                 (System_Statistics_Service, User_Observer_Service),
+               Is_Head);
+         elsif Path = Packages_Path then
+            Send_Page (Connection, Packages_Page, Is_Head);
          else
             Serve_Path
               (Connection, Directory, Path (Path'First + 1 .. Path'Last),
@@ -215,6 +226,30 @@ is
       Connection_Clients.Forget
         (Connection_Clients.Connection_Client (Connection));
    end Close_Connection;
+
+   ------------------
+   -- Installed_At --
+   ------------------
+
+   function Installed_At (Position : Positive) return String is
+   begin
+      return Installed_Service.Installed_At (Position);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         raise Serve_Packages.Read_Error;
+   end Installed_At;
+
+   -------------
+   -- Need_At --
+   -------------
+
+   function Need_At (Position : Positive) return String is
+   begin
+      return Installed_Service.Need_At (Position);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         raise Serve_Packages.Read_Error;
+   end Need_At;
 
    ----------
    -- Send --
@@ -352,6 +387,27 @@ is
             raise;
       end;
    end Send_File;
+
+   ---------------
+   -- Send_Page --
+   ---------------
+
+   procedure Send_Page
+     (Connection : in out Connection_Class;
+      Page       : String;
+      Is_Head    : Boolean)
+   is
+   begin
+      Send
+        (Connection,
+         Http.Responses.Head
+           (200, "text/html; charset=utf-8",
+            Stream_Element_Count (Page'Length),
+            Http.Responses.Field ("Cache-Control", "no-store")));
+      if not Is_Head then
+         Send (Connection, Page);
+      end if;
+   end Send_Page;
 
    ----------------
    -- Serve_Path --
