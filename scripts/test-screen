@@ -269,31 +269,26 @@ mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: off\$" 30 "$mark" \
     || fail "the console didn't move off the display server"
-type_text "echo on-scr""een
-"
+type_line "echo on-scr""een"
 wait_for "^on-screen" 20 || fail "the console on the screen"
 
 # The console decodes what is written as UTF-8 (#742), and Spleen has
 # glyphs for all four: é in Latin-1, and €, ł and Ω past it.
 echo "Writing UTF-8 to the console on the screen"
-type_text "cat //library/rose-core-tests/boot-checks/utf8
-"
+type_line "cat //library/rose-core-tests/boot-checks/utf8"
 wait_for "^utf8: é € ł Ω" 20 \
     || { screen | grep "utf8"; fail "the screen did not show é € ł Ω"; }
 
 # The same line, written as a stream of Code_Point (#1724).
 echo "Writing a stream of Code_Point to the console on the screen"
-type_text "code_point_test
-"
+type_line "code_point_test"
 wait_for_count "^utf8: é € ł Ω" 2 20 \
     || { screen | grep "utf8"; fail "the screen did not show é € ł Ω from code_point_test"; }
 
 echo "Running the self tests"
-type_text "clear
-"
+type_line "clear"
 sleep 5
-type_text "run_self_tests
-"
+type_line "run_self_tests"
 # As long as test-boot waits for the same tests: they take minutes
 # without KVM or under load, partly because of #2261, and the wait ends
 # as soon as they do.
@@ -329,18 +324,15 @@ wait_for "^typed" 20 || fail "the keys were lost while the mouse moved"
 # The terminal command opens a window through the console (#1270), which
 # refuses while it isn't on the display server.
 echo "Asking for a window off the display server"
-type_text "terminal
-"
+type_line "terminal"
 wait_for "no window opened" 20 \
     || fail "the terminal command didn't fail off the display server"
 
 # Dial asks petal for a surface of its own (#1330), which the console
 # refuses off the display server too.
-type_text "clear
-"
+type_line "clear"
 sleep 2
-type_text "dial
-"
+type_line "dial"
 wait_for "no window opened" 20 \
     || fail "dial didn't fail off the display server"
 
@@ -353,8 +345,7 @@ mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: on\$" 30 "$mark" \
     || fail "the console didn't move onto the display server"
-type_text "echo on-dis""play
-"
+type_line "echo on-dis""play"
 wait_for "^on-display" 20 || fail "the console on the display server"
 
 # The pointer through trellis (#589). The console's surface is the whole
@@ -383,8 +374,7 @@ pointer "wheel: -1" "the wheel, through trellis" \
 # until the unlock.
 echo "Running dial, for a restore on the display server"
 mark=$(console_mark)
-type_text "dial
-"
+type_line "dial"
 wait_for_console "^window: surface open\$" 30 "$mark" \
     || fail "dial didn't get a surface"
 sleep 5
@@ -515,8 +505,7 @@ sleep 5
 face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
     || fail "dial's face is still on the screen (${face:-no} pixels)"
-type_text "clear
-"
+type_line "clear"
 sleep 2
 
 # A terminal in a window (#586). Ctrl+Alt+Return on the display server
@@ -570,8 +559,7 @@ sleep 5
 
 echo "Opening a second window with the terminal command"
 mark=$(console_mark)
-type_text "terminal
-"
+type_line "terminal"
 wait_for_console "^window: open\$" 30 "$mark" \
     || fail "the terminal command didn't open a second window"
 
@@ -586,8 +574,7 @@ sleep 5
 # the surface, and the console's petal is back.
 echo "Running dial in a window of its own"
 mark=$(console_mark)
-type_text "dial
-"
+type_line "dial"
 wait_for_console "^window: surface open\$" 30 "$mark" \
     || fail "dial didn't get a surface"
 sleep 5
@@ -601,8 +588,7 @@ sleep 5
 face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
     || fail "dial's face is still on the screen (${face:-no} pixels)"
-type_text "echo after-di""al
-"
+type_line "echo after-di""al"
 wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
 
 # dial in the toolbar (ADR 0058, #1462). Petal's toolbar prefix gives
@@ -614,8 +600,7 @@ wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
 # petal releases the surface: the face, and the strip, go.
 echo "Running dial in the toolbar"
 mark=$(console_mark)
-type_text "toolbar right 48 dial &clock
-"
+type_line "toolbar right 48 dial &clock"
 wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
     || fail "dial didn't get a toolbar surface"
 sleep 5
@@ -629,8 +614,7 @@ echo "dial's face in the toolbar: ${face:-no} pixels, centred at ${column:-?},${
     || fail "dial's face isn't at the right end of the toolbar"
 
 echo "Cancelling dial in the toolbar"
-type_text "cancel clock
-"
+type_line "cancel clock"
 sleep 5
 face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
@@ -646,8 +630,7 @@ wait_for "^clock: cancelled" 20 || fail "petal didn't cancel the toolbar's dial"
 # releases label's surface.
 echo "Running tick | label in the toolbar"
 mark=$(console_mark)
-type_text "tick | toolbar right 80 label &time
-"
+type_line "tick | toolbar right 80 label &time"
 wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
     || fail "label didn't get a toolbar surface"
 sleep 3
@@ -666,8 +649,7 @@ EOF
     || fail "label's text didn't change with the time"
 
 echo "Cancelling tick | label"
-type_text "cancel time
-"
+type_line "cancel time"
 sleep 5
 read -r text column row digest <<EOF
 $(label_text)
@@ -684,15 +666,13 @@ wait_for "^time: cancelled" 20 || fail "petal didn't cancel tick | label"
 # there. Petal refuses to run button itself in the foreground, since it
 # would then wait for button, and not answer its line.
 echo "Refusing a button in the foreground"
-type_text "button Never \"echo never &\"
-"
+type_line "button Never \"echo never &\""
 wait_for "button: sends petal lines" 20 \
     || fail "petal ran a button in the foreground"
 
 echo "Running a button in the toolbar"
 mark=$(console_mark)
-type_text "toolbar left 96 button Clock \"toolbar right 48 dial &bclock\" &clock-button
-"
+type_line "toolbar left 96 button Clock \"toolbar right 48 dial &bclock\" &clock-button"
 wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
     || fail "button didn't get a toolbar surface"
 sleep 3
@@ -749,11 +729,9 @@ pointer "pointer: 40 [0-9]* 0" "the console's button up" \
     monitor "mouse_button 0"
 
 echo "Cancelling the button and its dial"
-type_text "cancel bclock
-"
+type_line "cancel bclock"
 sleep 2
-type_text "cancel clock-button
-"
+type_line "cancel clock-button"
 sleep 5
 read -r text column row digest <<EOF
 $(label_text)
@@ -774,8 +752,7 @@ wait_for "^clock-button: cancelled" 20 || fail "petal didn't cancel the button"
 # the focus, so a title and Enter add a note, which the list shows chosen.
 echo "Running notes, a page of HTML and CSS"
 mark=$(console_mark)
-type_text "notes
-"
+type_line "notes"
 wait_for_console "^window: surface open\$" 30 "$mark" \
     || fail "notes didn't get a surface"
 sleep 5
@@ -800,8 +777,7 @@ sleep 5
 header=$(notes_header)
 [ "${header:-1}" -eq 0 ] \
     || fail "notes's header is still on the screen (${header:-no} pixels)"
-type_text "echo after-no""tes
-"
+type_line "echo after-no""tes"
 wait_for "^after-notes" 20 || fail "petal didn't come back after notes"
 
 # dial in the background (#142). Petal goes back to the prompt with the
@@ -811,8 +787,7 @@ wait_for "^after-notes" 20 || fail "petal didn't come back after notes"
 # releases its surface, so its window goes.
 echo "Running dial in the background"
 mark=$(console_mark)
-type_text "dial &clock
-"
+type_line "dial &clock"
 wait_for_console "^window: surface open\$" 30 "$mark" \
     || fail "dial & didn't get a surface"
 sleep 5
@@ -824,8 +799,7 @@ sleep 5
 face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
     || fail "the background dial's face is still on the screen (${face:-no} pixels)"
-type_text "echo after-background-di""al
-"
+type_line "echo after-background-di""al"
 wait_for "^after-background-dial" 20 \
     || fail "petal didn't come back after the background dial"
 wait_for "^clock: completed" 20 \
@@ -833,8 +807,7 @@ wait_for "^clock: completed" 20 \
 
 echo "Cancelling dial in the background"
 mark=$(console_mark)
-type_text "dial &
-"
+type_line "dial &"
 wait_for_console "^window: surface open\$" 30 "$mark" \
     || fail "the second dial & didn't get a surface"
 sleep 5
@@ -843,8 +816,7 @@ face=$(face_pixels)
     || fail "the second dial's face isn't on the screen (${face:-no} pixels)"
 monitor "sendkey ctrl-alt-up"
 sleep 1
-type_text "cancel dial
-"
+type_line "cancel dial"
 sleep 5
 face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
@@ -862,8 +834,7 @@ echo "Opening and closing more windows than a session's slots"
 opened=0
 while [ $opened -lt 9 ]; do
     mark=$(console_mark)
-    type_text "terminal
-"
+    type_line "terminal"
     wait_for_console "^window: open\$" 30 "$mark" \
         || fail "window $((opened + 1)) of 9 didn't open"
     sleep 5
@@ -914,11 +885,9 @@ mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: off\$" 30 "$mark" \
     || fail "the console didn't move back onto the screen"
-type_text "echo on-con""sole
-"
+type_line "echo on-con""sole"
 wait_for "^on-console" 20 || fail "the console back on the screen"
-type_text "list
-"
+type_line "list"
 wait_for "made-in-a-window" 20 \
     || fail "the window's session didn't make its file"
 
@@ -927,13 +896,10 @@ wait_for "made-in-a-window" 20 \
 # screen again, so its text is read from there; a record's name is near
 # its start, so a wrapped line doesn't split it.
 count_petals () {
-    type_text "clear
-"
+    type_line "clear"
     sleep 2
-    type_text "cat $1
-"
-    type_text "echo end-""$1
-"
+    type_line "cat $1"
+    type_line "echo end-""$1"
     wait_for "^end-$1" 30 || fail "cat $1 didn't finish"
     petals=$(screen | grep -o '"name": *"petal"' | wc -l)
 }
@@ -948,11 +914,9 @@ count_petals ps-user
 
 # The restore below looks for on-console on the session's screen, which
 # the clears above took away.
-type_text "clear
-"
+type_line "clear"
 sleep 2
-type_text "echo on-con""sole
-"
+type_line "echo on-con""sole"
 wait_for "^on-console" 20 || fail "the console didn't come back after ps"
 
 echo "Waiting for a checkpoint, then stopping the machine"
@@ -989,8 +953,7 @@ type_text "$first_password
 # The unlock drops whatever was typed before it (#523), so the command
 # waits for the session's screen, which the console shows at the unlock.
 wait_for "^on-console" 60 || fail "the password did not unlock the console"
-type_text "echo restored-af""ter-windows
-"
+type_line "echo restored-af""ter-windows"
 wait_for "^restored-after-windows" 30 \
     || fail "the restored session does not run commands"
 
@@ -1007,24 +970,19 @@ wait_for "^restored-after-windows" 30 \
 # open. Closing them ends clock, so the script's petal reports it and
 # ends, and the console can leave.
 echo "Writing a display start script"
-type_text "mkdir package-state
-"
+type_line "mkdir package-state"
 sleep 2
-type_text "mkdir display package-state
-"
+type_line "mkdir display package-state"
 sleep 2
-type_text "cat > package-state/display/start
-"
+type_line "cat > package-state/display/start"
 sleep 2
-type_text "terminal
-terminal
-dial &clock
-"
+type_line "terminal"
+type_line "terminal"
+type_line "dial &clock"
 sleep 2
 press ctrl-d
 sleep 3
-type_text "echo script-writ""ten
-"
+type_line "echo script-writ""ten"
 wait_for "^script-written" 20 || fail "petal didn't write the start script"
 
 # The user's own display settings (ADR 0068, #1326), beside the start
@@ -1033,30 +991,23 @@ wait_for "^script-written" 20 || fail "petal didn't write the start script"
 # no image. The console finds them at Ctrl+Alt+D and gives them to
 # trellis, in front of the installed settings.
 echo "Writing the user's own display settings"
-type_text "mkdir settings package-state/display
-"
+type_line "mkdir settings package-state/display"
 sleep 2
-type_text "mkdir background package-state/display/settings
-"
+type_line "mkdir background package-state/display/settings"
 sleep 2
-type_text "cat > package-state/display/settings/background/colour
-"
+type_line "cat > package-state/display/settings/background/colour"
 sleep 2
-type_text "#00ff00
-"
+type_line "#00ff00"
 sleep 2
 press ctrl-d
 sleep 3
-type_text "cat > package-state/display/settings/background/image
-"
+type_line "cat > package-state/display/settings/background/image"
 sleep 2
-type_text "not an image
-"
+type_line "not an image"
 sleep 2
 press ctrl-d
 sleep 3
-type_text "echo settings-writ""ten
-"
+type_line "echo settings-writ""ten"
 wait_for "^settings-written" 20 || fail "petal didn't write the display settings"
 
 echo "Running the start script on the display server"
@@ -1109,11 +1060,9 @@ wait_for "other windows are open" 20 \
 # A change to the user's settings shows at once with Ctrl+Alt+Q, which
 # reads them again (ADR 0068, section 4). The console has the focus.
 echo "Changing the user's background, and reloading"
-type_text "cat > package-state/display/settings/background/colour
-"
+type_line "cat > package-state/display/settings/background/colour"
 sleep 2
-type_text "#0000ff
-"
+type_line "#0000ff"
 sleep 2
 press ctrl-d
 sleep 3
@@ -1161,25 +1110,20 @@ wait_for_console "^display: off\$" 30 "$mark" \
 # focused window, to a new terminal, and binds nothing else, so the
 # sign-out below is trellis's own chord (section 5).
 echo "Writing a start script for the toolbar"
-type_text "cat > package-state/display/start
-"
+type_line "cat > package-state/display/start"
 sleep 2
-type_text "toolbar right 48 dial &clock
-"
+type_line "toolbar right 48 dial &clock"
 sleep 2
 press ctrl-d
 sleep 3
-type_text "echo toolbar-scr""ipt
-"
+type_line "echo toolbar-scr""ipt"
 wait_for "^toolbar-script" 20 \
     || fail "petal didn't write the toolbar's start script"
 
 echo "Writing the user's own keys"
-type_text "mkdir scripts package-state/display/settings
-"
+type_line "mkdir scripts package-state/display/settings"
 sleep 2
-type_text "cat > package-state/display/settings/scripts/keys
-"
+type_line "cat > package-state/display/settings/scripts/keys"
 sleep 2
 type_text "module Keys where
 import Trellis
@@ -1193,8 +1137,7 @@ foreign export skit \"onKey\" hostKeys :: Host.OnKey
 sleep 2
 press ctrl-d
 sleep 3
-type_text "echo keys-writ""ten
-"
+type_line "echo keys-writ""ten"
 wait_for "^keys-written" 20 || fail "petal didn't write the user's keys"
 
 echo "The user's background on the display server"
