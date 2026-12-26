@@ -267,6 +267,7 @@ all:
     test-time-zones \
     test-crypto \
     test-tls \
+    test-tls-live \
     test-x509 \
     test-random \
     test-random-boot \
@@ -585,13 +586,31 @@ test-crypto:
 	cd src/tests/crypto && gprbuild -q -P crypto_test.gpr \
 	    && ./obj/crypto_test vectors
 
-# The tests of Rose.TLS (#1863): RFC 8448's handshake, secret by secret,
-# the key schedule of every suite, the framing of records, handshake
-# messages and alerts, and the protection of records, with RFC 8448's
-# protected records, built and run on the host.  CI runs them.
+# The tests of Rose.TLS (#1863, #1864): RFC 8448's handshake, secret by
+# secret, the key schedule of every suite, the framing of records,
+# handshake messages and alerts, the protection of records, with RFC
+# 8448's protected records, the ClientHello and ServerHello, and the
+# client, against RFC 8448 and sessions with openssl s_server, replayed
+# as recorded and changed, built and run on the host.  CI runs them.
 test-tls:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
 	    && ./obj/tls_test vectors
+
+# Rose.TLS.Client against real servers (#1864), over the host's network
+# and with its own CA bundle, asking each for /.  CI doesn't run it, as
+# it needs the network; a server that won't speak TLS 1.3 with X25519
+# fails with handshake_failure (alert 40) received.
+TLS_LIVE_HOSTS ?= www.google.com example.com github.com rose-os.org \
+    letsencrypt.org www.kernel.org cloudflare.com
+TLS_CA_BUNDLE ?= $(firstword $(wildcard \
+    /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+    /etc/ssl/certs/ca-certificates.crt))
+
+test-tls-live:
+	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
+	    && for host in $(TLS_LIVE_HOSTS); do \
+	        ./obj/tls_live $$host 443 $(TLS_CA_BUNDLE) || exit 1; \
+	    done
 
 # The tests of Rose.DER and Rose.X509 (#1861, #1862): DER made by hand,
 # real and made certificates field by field and signature by signature,

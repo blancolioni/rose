@@ -24,3 +24,30 @@ with Python's hashlib and hmac from fixed inputs, after checking itself
 against every line of rfc8448.txt:
 
     python3 schedule.py vectors/rfc8448.txt > vectors/schedule.txt
+
+rfc8448-anchor.pem is the server certificate of section 3, as PEM, for
+the client tests (#1864) to trust. It names no host, so the client
+refuses it with bad_certificate after checking the server's flight up
+to its Certificate, whose alert is sealed with the section's client
+handshake traffic secret.
+
+test-ca.pem and the session-*.txt files are sessions of tls_live, the
+client over a host socket, with openssl s_server, which record.py
+makes: a test CA, an intermediate and server certificates for
+server.test, made afresh, and one session for each s_server setting
+in record.py's SESSIONS: each suite; P-256, P-384 and RSA-2048 keys,
+the RSA one under the intermediate; each RSA-PSS hash; a
+HelloRetryRequest with a cookie (-stateless); a CertificateRequest
+(-verify 1); and a KeyUpdate that asks for one back. A session file
+holds the client's random values, which come from the session's name,
+the host, the time, and then each step: start, send and close for
+what the program did, server for the bytes that came, and client and
+plain for what the client gave to send and the data it gave. From
+src/tests/tls, after gprbuild -P tls_test.gpr,
+
+    python3 record.py ~/scratch/tls-record
+
+session_tests replays each session byte for byte, and some with the
+RFC 8448 certificate as the only anchor, at another time, or with the
+server's flight changed, protected again and given a Finished that
+matches.
