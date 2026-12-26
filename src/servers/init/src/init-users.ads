@@ -70,6 +70,27 @@ package Init.Users is
    --  media, or the null cap if it can't be launched. Its console and
    --  usb-storage's Block_Devices are its install caps.
 
+   procedure Start_NTP
+     (Find_Cap   : Rose.Capabilities.Capability;
+      Cap_Sets   : Rose.Capabilities.Capability;
+      Random     : Rose.Capabilities.Capability;
+      Hosts      : Rose.Capabilities.Capability;
+      Status     : Rose.Capabilities.Capability;
+      Resolver   : Rose.Capabilities.Capability;
+      Clock_Sync : Rose.Capabilities.Capability;
+      Started    : out Boolean);
+   --  Launch ntp, the NTP client (ADR 0072, #1884), with the roles that
+   --  src/drivers/ntp/rose-core-ntp.idl declares: Cap_Sets, the cap set
+   --  server's Constructor, for its handover; Random, random's
+   --  Entropy.Random; Hosts and Status, net's Remote_Hosts and Status;
+   --  Resolver, dns's; and Clock_Sync, the clock's, which no one else is
+   --  given (ADR 0072, section 3). Its argument Library is the library's
+   --  rose-core directory, read-only, whose ntp-servers file is the
+   --  default list.
+   --  Started is False if a cap is missing, or ntp can't be launched.
+   --  Its Replaceable result is deleted, as an update finds it for
+   --  itself.
+
    function Find_Commands
      (Registry : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability;

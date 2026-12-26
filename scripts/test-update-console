@@ -8,10 +8,11 @@
 # the clock with its new version, which carries the time on; dns with its
 # new version, which takes over its name servers' endpoints; virtio_net
 # with its new version, which takes over the network card; net with its
-# new version, which takes over its address and endpoints; and
-# null_stream, observe and http, each with its new version, which takes
-# over its objects: the null stream, the observers it gave out, and the
-# schemes and URLs it made. test-update-persistent is the same test of
+# new version, which takes over its address and endpoints; ntp with its
+# new version, which takes over its schedule and the roles that init
+# launched it with (#1884); and null_stream, observe and http, each with
+# its new version, which takes over its objects: the null stream, the
+# observers it gave out, and the schemes and URLs it made. test-update-persistent is the same test of
 # the framebuffer's processes.
 #
 #   scripts/test-update-console [ISO_A [ISO_B]]
@@ -155,7 +156,7 @@ elif grep -q "text-only" "$WORK/console-update"; then
 fi
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2 input clock dns virtio_net e1000 net null_stream observe http; do
+for name in vga-console ps2 input clock dns virtio_net e1000 net ntp null_stream observe http; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -266,6 +267,6 @@ wait_for "^Hello from the http fixture\." 60 \
     || fail "the new http didn't copy the URL"
 
 stop_qemu
-echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, e1000, net, null_stream, observe and http, which still work"
+echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, e1000, net, ntp, null_stream, observe and http, which still work"
 rm -rf "$WORK"
 exit 0

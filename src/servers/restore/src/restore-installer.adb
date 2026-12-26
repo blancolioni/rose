@@ -392,7 +392,12 @@ package body Restore.Installer is
    --  that it replaces the boot console before anything else is
    --  installed.
 
-   procedure Send_Clock (Admin_Cap : Rose.Capabilities.Capability);
+   procedure Send_Clock
+     (Admin_Cap : Rose.Capabilities.Capability;
+      Sync_Cap  : Rose.Capabilities.Capability);
+   --  Give init the clock's Clock_Admin, its Clock, and, if it isn't
+   --  null, its Clock_Sync, the clock's third result, which init gives
+   --  to ntp alone (ADR 0072, section 3; #1884).
 
    procedure Send_Random (Random : Rose.Capabilities.Capability);
    --  Give init random's Entropy.Random (ADR 0016; #1874) and its
@@ -1600,7 +1605,7 @@ package body Restore.Installer is
                         end if;
 
                         if Flags (Provides_Clock) then
-                           Send_Clock (Public);
+                           Send_Clock (Public, Third_Result);
                         end if;
 
                         --  random's first result is its
@@ -2127,7 +2132,10 @@ package body Restore.Installer is
    -- Send_Clock --
    ----------------
 
-   procedure Send_Clock (Admin_Cap : Rose.Capabilities.Capability) is
+   procedure Send_Clock
+     (Admin_Cap : Rose.Capabilities.Capability;
+      Sync_Cap  : Rose.Capabilities.Capability)
+   is
       use type Rose.Capabilities.Capability;
       Clock_Cap : constant Rose.Capabilities.Capability :=
                     (if Admin_Cap = Rose.Capabilities.Null_Capability
@@ -2145,6 +2153,9 @@ package body Restore.Installer is
       Rose.System_Calls.Initialize_Send (Params, Init_Cap);
       Rose.System_Calls.Send_Cap (Params, Admin_Cap);
       Rose.System_Calls.Send_Cap (Params, Clock_Cap);
+      if Sync_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Send_Cap (Params, Sync_Cap);
+      end if;
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(97));
       Rose.System_Calls.Invoke_Capability (Params);

@@ -35,12 +35,13 @@ Rose gets an SNTP-style client: client mode of NTP version 4 (RFC 5905, RFC 4330
 
 ### 2. A persistent `ntp` driver
 
-A new driver, `src/drivers/ntp`, installed and launched once like `dns`, persistent and replaceable (#1094). It holds:
+A new driver, `src/drivers/ntp`, launched once at the install, persistent and replaceable (#1094). Init launches it, as it launches `zones` and `media`, and gives it its caps as roles of the launch call (#1884). It holds:
 
 - **`Network.Status`,** for the time servers that DHCP gave (section 5).
-- **A `Network.Remote_Hosts` and the `Resolver`,** to reach the servers and resolve their names. It is installed with `requires_network requires_resolver`.
+- **A `Network.Remote_Hosts` and the `Resolver`,** to reach the servers and resolve their names. Init holds net's and dns's, and gives them for the roles `Network.Remote_Hosts_Service` and `Network.Resolver_Service`. An install flag such as `requires_resolver` can't give them: the word of install flags has no bit left, and an install message holds four caps, two of them the standard streams.
 - **A timer,** for polling (section 6).
-- **`Time.Clock_Sync`,** to correct the clock (section 3). It holds no `Clock_Admin`.
+- **`Time.Clock_Sync`,** to correct the clock (section 3), for the role `Time.Clock_Sync_Service`. It holds no `Clock_Admin`.
+- **The library's `rose-core` directory,** read-only, for the default list (section 5).
 
 It writes nothing to the console, except on a test install, as `dns` does.
 
@@ -62,7 +63,7 @@ end Time.Clock_Sync;
 
 - **An offset, not a time.** A server's answer is an offset from the clock at the moment the reply arrived. Adding it in the clock means the time spent getting the call to the clock isn't an error.
 - **The rules are in the clock,** which holds the authority, so that a broken or replaced `ntp` can't move the clock past them.
-- **It is a new interface, and `Clock_Admin` doesn't change.** It extends `Clock`, as `Clock_Admin` does, and one object serves all three. Init gives it only to `ntp`. Its role has the category `time` (ADR 0021).
+- **It is a new interface, and `Clock_Admin` doesn't change.** It extends `Clock`, as `Clock_Admin` does, and one object serves all three. Init gives it only to `ntp`, and keeps no copy. Its role, `Time.Clock_Sync_Service`, has the category `time` (ADR 0021). Petal never holds it, so no command can declare it.
 
 ### 4. Which corrections the clock accepts
 
@@ -78,7 +79,7 @@ It accepts any step forward, and any step at all while the time isn't trusted, d
 ### 5. Which servers
 
 - **The network's, first.** `net` parses DHCP option 42 and asks for it in the parameter list, and `Network.Status` gets two operations, `Time_Server_Count` and `Time_Server`, after `Name_Server`. Released interfaces only grow, and these are added at the end.
-- **A default list, always as well.** A text file of server names in `//library`, installed with the system, as the display's defaults are (ADR 0051). Rose should apply for a vendor zone of the NTP Pool (`rose.pool.ntp.org`), as the Pool asks operating systems to; until then, the list is `0.pool.ntp.org` to `3.pool.ntp.org`.
+- **A default list, always as well.** A text file of server names in `//library`, installed with the system, as the display's defaults are (ADR 0051): `//library/rose-core/ntp-servers`, in the base package's directory (ADR 0060), a name or an address a line, with `#` comments. `ntp` reads it when it starts and after a restore. Without the file it asks the four names below; with a file that has no names, only the network's servers. Rose should apply for a vendor zone of the NTP Pool (`rose.pool.ntp.org`), as the Pool asks operating systems to; until then, the list is `0.pool.ntp.org` to `3.pool.ntp.org`.
 - **Up to four servers a round,** each from a different name or address, resolved again each round through `dns`, which keeps answers for their lifetime.
 
 ### 6. When it asks
@@ -147,6 +148,6 @@ The tracking issue is #1879:
 
 1. The packet, offset and agreement code, as a library tested on the host (#1881).
 2. DHCP option 42 in `net`, and `Network.Status.Time_Server_Count` and `Time_Server` (#1882).
-3. `Time.Clock_Sync` in `clock`, with the rules of section 4, and the `ntp` driver (#1883). The clock's command returns `Clock_Sync` as its third result, after `Clock_Admin` and `Replaceable`, and keeps the restore floor in its handover state. `ntp` takes net's `Remote_Hosts` and `Status`, dns's `Resolver` and `Clock_Sync` as install caps. Its schedule, from section 6, is `NTP.Polling`, tested on the host with the packet and selection code. Until step 4 the install saves `ntp` without launching it, and `ntp` asks `0.pool.ntp.org` to `3.pool.ntp.org` after the network's servers.
-4. Installing `ntp`, its caps and the default list (#1884).
+3. `Time.Clock_Sync` in `clock`, with the rules of section 4, and the `ntp` driver (#1883). The clock's command returns `Clock_Sync` as its third result, after `Clock_Admin` and `Replaceable`, and keeps the restore floor in its handover state. `ntp` was to take net's `Remote_Hosts` and `Status`, dns's `Resolver` and `Clock_Sync` as install caps; step 4 gives them as roles instead. Its schedule, from section 6, is `NTP.Polling`, tested on the host with the packet and selection code. Until step 4 the install saves `ntp` without launching it, and `ntp` asks `0.pool.ntp.org` to `3.pool.ntp.org` after the network's servers.
+4. Installing `ntp`, its caps and the default list (#1884). The install gives init the clock's `Clock_Sync`, as the third cap of the message that gives it the clock. After the install, init launches `ntp` with the roles of section 2 and the library's `rose-core` directory, and deletes its `Clock_Sync`. `ntp`'s install caps are only those of `ntp.driver`. The install copies the list to `rose-core/ntp-servers`, in a directory that it makes already: init has room for 32 library directories, and a test install uses them all (#1504).
 5. A boot test against a responder on the host, and a section in the Rose Book (#1885).

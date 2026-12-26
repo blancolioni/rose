@@ -449,6 +449,11 @@ package body Init.Run is
       Network_Resolver_Cap     : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  dns's Network.Resolver, from the installer (#300).
+      Clock_Sync_Cap           : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  The clock's Time.Clock_Sync, from the installer, which init
+      --  gives to ntp alone, and then deletes (ADR 0072, section 3;
+      --  #1884).
       Media_Cap                : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  media's root directory, from Init.Users.Start_Media, which the
@@ -1348,10 +1353,14 @@ package body Init.Run is
             elsif Params.Data (1) = 97 then
 
                --  The clock is running. Its Clock_Admin interface is cap
-               --  0, and its Clock interface is cap 1.
+               --  0, its Clock interface cap 1, and its Clock_Sync, if
+               --  there is one, cap 2 (#1884).
 
                Clock_Admin_Cap := Params.Caps (0);
                Clock_Cap := Params.Caps (1);
+               if Rose.Invocation.Sent_Cap_Count (Params) > 2 then
+                  Clock_Sync_Cap := Params.Caps (2);
+               end if;
 
                --  Every directory init launches from now on, and auth's
                --  home directories, have the clock for their times (ADR
@@ -1679,6 +1688,32 @@ package body Init.Run is
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start media" & NL);
       end if;
+
+      --  The NTP client (ADR 0072, #1884), which keeps the clock set from
+      --  the network. It alone gets the clock's Clock_Sync, and init
+      --  keeps no copy (section 3).
+
+      declare
+         Started : Boolean;
+      begin
+         Init.Users.Start_NTP
+           (Find_Cap   => Find_Cap,
+            Cap_Sets   => Cap_Sets_Cap,
+            Random     => Random_Cap,
+            Hosts      => Network_Hosts_Cap,
+            Status     => Network_Status_Cap,
+            Resolver   => Network_Resolver_Cap,
+            Clock_Sync => Clock_Sync_Cap,
+            Started    => Started);
+         if Clock_Sync_Cap /= Null_Capability then
+            Rose.System_Calls.Delete_Cap (Clock_Sync_Cap);
+            Clock_Sync_Cap := Null_Capability;
+         end if;
+         if not Started then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: unable to start ntp" & NL);
+         end if;
+      end;
 
       --  The table of the kinds of file, which the packages server's
       --  archives, the system directory and every home directory are

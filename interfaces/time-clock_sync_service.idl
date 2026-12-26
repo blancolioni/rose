@@ -1,0 +1,5 @@
+--  The right to correct the clock from the network (ADR 0072, section
+--  3). Init gives it to ntp alone, when it launches it (#1884), and to no
+--  one else: petal never holds it, so no command can declare it.
+
+role Time.Clock_Sync_Service : Time.Clock_Sync;
