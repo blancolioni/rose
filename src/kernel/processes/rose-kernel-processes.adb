@@ -2441,6 +2441,50 @@ package body Rose.Kernel.Processes is
       end loop;
    end Heap_Answered;
 
+   --------------------------
+   -- Heap_For_Boot_Module --
+   --------------------------
+
+   procedure Heap_For_Boot_Module
+     (Heap_Pages : Natural;
+      Ready      : out Boolean;
+      Would_Wait : out Boolean)
+   is
+      Needed    : constant Rose.Addresses.Physical_Bytes :=
+                    Rose.Addresses.Physical_Bytes (Heap_Pages)
+                    * Physical_Page_Bytes;
+      Cap_Pages : constant := 2;
+      --  The module's capability table takes pages from the heap too:
+      --  the launch fills its first, with the caps that init sends, and
+      --  the module's first endpoints can take a second. At 768 MB, store
+      --  was loaded with the heap one page short, and couldn't have a cap
+      --  page (#2304).
+   begin
+      Ready := Needed <= Rose.Kernel.Heap.Available_Heap;
+      Would_Wait := False;
+
+      --  Mem adds to the heap when the kernel needs it for mem's own
+      --  mappings and for new processes, 128 KB at a time, so the boot
+      --  modules launched after mem can find it nearly used up. How much
+      --  is left depends on the machine's memory, since mem's tables grow
+      --  with it: a boot module didn't fit with 768 MB or 1 GB (#2304).
+
+      --  Before mem runs, there is only the heap that Boot_Module_Pages
+      --  keeps, and a module that doesn't fit in it can't be loaded.
+
+      if Mem_Process /= Null_Process_Id
+        and then Needed + Cap_Pages * Physical_Page_Bytes
+          > Rose.Kernel.Heap.Available_Heap
+      then
+         Expand_Heap
+           (Rose.Addresses.Physical_Bytes'Max (128 * 1024, Needed));
+         if not Heap_Refused then
+            Ready := False;
+            Would_Wait := True;
+         end if;
+      end if;
+   end Heap_For_Boot_Module;
+
    ----------------------
    -- Heap_For_Process --
    ----------------------
