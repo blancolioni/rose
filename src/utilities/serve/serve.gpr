@@ -20,6 +20,7 @@ project Serve is
       "http-messages.ads", "http-messages.adb",
       "http-requests.ads", "http-requests.adb",
       "http-responses.ads", "http-responses.adb",
+      "serve_packages.ads", "serve_packages.adb",
       "serve_status.ads", "serve_status.adb",
       "rose-core-serve.ads", "rose-core-serve.adb",
       "rose-core-serve_main.adb",

@@ -7,7 +7,8 @@ project Serve_Tests is
    --
    --  or "make test-http" at the top. The Http packages need only
    --  Ada.Streams, and Rose.Version for the Server field. Http and
-   --  Http.Messages are http_reader's.
+   --  Http.Messages are http_reader's. Serve_Packages builds /packages
+   --  from functions that it is given, which the tests fake (#2317).
 
    for Source_Dirs use
      (".", "../src", "../../http_reader/src", "../../../base");
@@ -17,7 +18,8 @@ project Serve_Tests is
       "http.ads",
       "http-messages.ads", "http-messages.adb",
       "http-requests.ads", "http-requests.adb",
-      "http-responses.ads", "http-responses.adb");
+      "http-responses.ads", "http-responses.adb",
+      "serve_packages.ads", "serve_packages.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_serve.adb");
