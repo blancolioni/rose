@@ -160,13 +160,38 @@ A restore in the middle of an install comes back to a `packages` whose table eit
 
 ### 7. Sources
 
-A *source* is a place that packages come from: an `http` URL with an index file beside the archives (ADR 0057), and the key that signs them.
+A *source* is a place that packages come from: an `http` URL, an index for each series and target below it, the archives beside each index (ADR 0057), and the key that signs them. A source has a name, such as `rose`, which `florist` shows and which `rose:leander` names.
 
-- **The index is a text file of records,** one for each version of each package: its name, version, series, the archive's path below the source, the archive's SHA-256, and whether the version is withdrawn, with a reason and the version that replaces it (section 9). It is signed by the source's key, in `index.signature`.
+- **A source has an index for each series and target** (amended by #2087), at `<url>/<series>/<target>/index`, with the archives beside it: `http://rose-os.org/packages/0.7/x86_64/index`. A system reads only the index for its own series and target, which stays as small as that one series and target's releases, although nothing is ever taken out of it (section 9).
+- **The index is a text file, one entry to a line,** like the manifest (section 1). A header gives the index's format, the source's name, the series, the target, the index's *sequence number* and the time at which it was published. Then comes one line for each version of each package: its name, its version, the archive's path below the index, the archive's SHA-256, and whether the version is withdrawn, with a reason and the version that replaces it (section 9). The exact syntax is #2085's.
+- **The index is signed** by the source's key, in `index.signature` beside it, which is 96 bytes in the form of a package's `signature` (section 1), over the index's bytes.
+- **An old index is refused** (amended by #2087). A signature shows that the source's key signed an index, not that it is the newest one, and over `http` anyone between the source and the system can hand back an older index that is still signed. An older index would hide a withdrawn version (section 9) and every release since. So each index that a source publishes has a sequence number one higher than the last. `florist` records the highest sequence number that it has read for each source, series and target, in its state (ADR 0040), refuses an index with a lower one, and refuses one with the same number and other bytes, which only a misused key can make.
+- **An index's age is shown, and can be limited.** `florist` says when the index that it read was published, so an index that has stopped changing is seen. A source's entry can give a longest age, and `florist` then refuses an index older than that, when the clock is trusted (`Realtime_Is_Trusted`), and says that it can't check the age when the clock isn't. `rose` gives no longest age, since its index changes only at a release, and `rose-nightly` gives seven days (below).
 - **The keys are data.** A source's key is part of the source's entry, and the system's sources are installed configuration of the florist package (ADR 0042, section 5): its defaults hold the Rose project's source, `rose`, which serves the packages built from Rose's own releases. A user adds sources for their own packages in their settings (ADR 0042, section 7). The system's sources are changed under `sudo packages`.
 - **Signatures, not the transport, make a download safe.** Every archive is checked against its signed index and its own signature, so `http` is enough, and `florist` doesn't wait for TLS. When TLS is done, `https` sources work too, without any change here.
 - **`florist install leander`** searches each source in order and installs the newest version of the newest major for the running series and target. `florist install leander@1` names a major. `florist install rose:leander` names the source. `florist install //home/leander-1.5.0.zip` installs a file that the user already has.
 - **Downloads go in `florist`'s cache** (ADR 0060), and are handed to `packages` as a `Files.File`.
+
+#### The `rose` source (#2087)
+
+The Rose project's own source is `rose`, at `http://rose-os.org/packages/`, and the florist package's defaults name it with the release key.
+
+- **It is served over plain `http`,** on port 80, as `/nightly/` already is, so that a Rose system without TLS can read it. The same files are served over `https` for browsers. An archive never changes once published, so the server can say that it may be cached for ever, and an index may be cached only briefly.
+- **The release key signs it,** and is kept offline, on the maintainer's own machine, with a backup offline too. It is never on the build servers, in CI or in a repository, so neither a build server nor an account that can push to the repository can sign a package that every Rose system trusts. Its public half is in the tree, and a release build puts it among `packages`'s trusted keys and in the `rose` source's entry. A build that isn't a release trusts it too, with its own test key.
+- **Signing is a step that the maintainer takes by hand,** at a release. The build makes each archive and signs it with its test key, as now. The signing step checks each archive against its manifest and replaces its `signature` with one by the release key, which changes nothing else, since the signature signs only the manifest (section 1). It then adds the new versions to the index, with a sequence number one higher, and signs the index. It needs only Python and the archives, as `make-package` does, so it runs on the machine that holds the key. Withdrawing a version is the same step, with no new archive.
+- **Publishing checks before it uploads.** `make publish-packages` refuses an archive whose path is already published with other bytes, and an index that does anything to the published one other than add versions and mark versions withdrawn, with a sequence number one higher.
+- **A program outside the core publishes to `rose` the same way** (section 8). Leander's repository builds its archive with a test key, and the maintainer signs it with the release key when publishing it. A key for each publisher can come later: the signature already names its key.
+- **A next key is trusted before it is used.** Each release trusts the current release key and the next, whose private half is kept offline as well, so a lost or retired key is replaced by one that installed systems already trust. An update boot (ADR 0031) removes a key that is no longer trusted.
+
+#### The `rose-nightly` source (#2087)
+
+Every nightly build publishes its packages to a second source, `rose-nightly`, at `http://rose-os.org/nightly/packages/`, beside the nightly ISOs.
+
+- **It has its own key,** kept on the server that builds the nightlies, outside the build's clone. It is a key that only nightly installs trust: the florist package's defaults on a nightly ISO list `rose-nightly` and then `rose`, and on a release ISO only `rose`. A stolen nightly key reaches only nightly installs.
+- **It publishes `-dev` versions with the build's date** (section 9), such as `0.1.1-dev.20270103`, so each version still names one archive. A night publishes a new version of a package only when its files differ from those of the last version that it published.
+- **Its index has a longest age of seven days** (above), so a nightly install notices when the nightly build stops.
+- **It may drop versions older than thirty days.** A nightly is not a promise, and the source must not grow without end; `rose` never drops anything.
+- **It tests the pipeline every night:** the build, the signing, the index and the publishing, as a release will use them.
 
 ### 8. The install media installs packages
 
@@ -193,7 +218,7 @@ A package's version says what changed in what the package promises. The promise 
 - the format of its state, which the user keeps across updates (ADR 0040);
 - the compiled images among its library files, such as Leander's `.skix`, and their format, where other packages compile against them (amended by #2246).
 
-**A version is MAJOR.MINOR.PATCH,** with an optional `-rcN` for a release candidate, as Rose's own releases have.
+**A version is MAJOR.MINOR.PATCH,** with an optional `-rcN` for a release candidate, as Rose's own releases have. A build that isn't a release is `-dev`, and a nightly build is `-dev.YYYYMMDD`, with the build's date, which `rose-nightly` publishes (section 7; amended by #2087). They come before the release candidates of the same version: `1.6.0-dev` < `1.6.0-dev.20270103` < `1.6.0-rc1` < `1.6.0`. The release key never signs a `-dev` version, and the nightly key signs only `-dev.YYYYMMDD` versions.
 
 | Change | What it may do |
 |---|---|
@@ -231,7 +256,7 @@ A package's version says what changed in what the package promises. The promise 
 
 - **`florist` never chooses a withdrawn version** for an install or an update. In choosing versions (above), the newest version of a major is the newest that isn't withdrawn, and a dependent whose lowest version is withdrawn is met by the next version up that isn't.
 - **Where a withdrawn version is installed,** `florist` says so, with the reason, and `florist update` replaces it with the newest version that isn't withdrawn, even an older one, as long as every dependent's lowest version still allows it. For a user whose state the withdrawn version has already converted, the older version refuses that state (above), and the user waits for the fixed version, which `florist` says.
-- **Withdrawing deletes nothing.** The archive stays published, so a system that has it can still be checked against the index, and a hold (below) can keep it.
+- **Withdrawing deletes nothing.** The archive stays published, so a system that has it can still be checked against the index, and a hold (below) can keep it. Only `rose-nightly` drops old versions (section 7).
 - **It is the only change to a published version.** A version names one archive, and its record never changes otherwise.
 
 **A hold keeps a package where it is.** `florist hold leander@1.5.1` keeps Leander's major 1 at 1.5.1 in the user's own layer, and `sudo packages florist hold leander@1.5.1` does it in the system's. `florist update` skips a held major and says so, and `florist unhold leander@1` ends the hold.
@@ -305,6 +330,7 @@ updated language.leander to 1.5.0
 - A diamond of dependencies never conflicts, and choosing versions needs no solver: majors sit side by side, and within a major the newest version fits every dependent. The price is that a layer can hold several majors of a package, each with its own library directory and each user's own state, until someone removes the ones that nothing needs.
 - Two majors of one package never share state, so a user can run both. A package that wants its users' state to follow it to a new major has to import it (`Previous_Package_State`), and the old major's state is kept until the user forgets it.
 - A release that breaks its dependents is fixed where the problem is known: its publisher withdraws it, once, for everyone, and a user who meets it holds the package in their own layer. No manifest is edited after it is published, and no dependent has to guess in advance which versions will break it.
+- Packages come from rose-os.org without TLS, and a release's key never touches a machine that the network or a repository can reach. The cost is a step by hand at each release, and a refused install for a user whose `florist` once read a newer index than the one it is given.
 - ADR 0040 is amended twice, for state for each major and for uninstalling (its section 7), ADR 0062 once, for a library role that names a major, and ADR 0050 once, since `packages` can now add to `library` after the install (its section 6). ADR 0051 is amended once, for a program's default settings in its package (section 1; #2246).
 
 ## Alternatives considered
@@ -323,12 +349,15 @@ updated language.leander to 1.5.0
 - **A base system that needs packages.** Considered while Leander's library held trellis's modules: Leander would have been a package that the system could never remove. Making trellis a package with a dependency on Leander, and finding the display server by name, removes the case, and the rule that the base never needs a package keeps it removed.
 - **A separate registry for each user, served by the user server.** It would work, but the user server would need `Exec`, and the rules of section 2 would be split between two servers.
 - **`florist` installs directly, holding `Exec` under `sudo`.** Rejected: `florist` runs as the user and talks to the network, and `Exec` lets its holder install anything. `packages` holds it and checks every install itself, and `florist` is a client.
+- **One index for every series and target** (as section 7 first had it). Replaced by #2087: nothing is taken out of an index, so one index for everything grows with every series, and every system would read every other series's releases to find its own.
+- **Indexes that expire, as TUF's timestamp role does.** Rejected for `rose`: an expiring index has to be signed again before it expires, which needs a key that a machine can reach on a schedule, and `rose`'s key is offline. The sequence number stops an older index, and a longest age is a setting of the source, which `rose-nightly`, whose key is on a machine, uses.
+- **Signing releases in CI, with the key in a GitHub secret.** Rejected (#2087): anything that can change a workflow, a third-party action in the job, or whoever takes over the repository's account could read the key, and a copied secret leaves no trace. The key signs what every Rose system installs for everyone, and taking it back needs every system's update boot. Releases are rare, and signing by hand is one step.
 - **Trust the transport instead of signing.** Rejected: it would wait for TLS, and it trusts the server, not the package. A mirror, a cache or a file that a user downloaded is as good as the source when the package is signed.
 - **A package format of Rose's own.** A zip archive is already served as a directory (ADR 0074), and any tool can make one.
 
 ## Open questions
 
-- **Names.** `florist` for the command, as you get roses from a florist; `packages` for the server; `packages` for the category. Should sources have a name of their own?
+- **Names.** `florist` for the command, as you get roses from a florist; `packages` for the server; `packages` for the category. Sources have names of their own, `rose` and `rose-nightly` (section 7).
 - **Trusted keys for the user's own packages.** Is the system's list of keys a default that a user can only add to, or can a user remove the `rose` key for themselves?
 - **Updating across a series.** A series update is a new install for now (0.4 to 0.5 was). When the 0.5 to 0.6 bridge (#1953) carries a system across, what happens to packages built for the old series: refused, kept as they are and marked old, or updated from their sources by the update boot?
 - **An unmet dependency in a user's layer.** Should petal refuse to launch a command of a package whose dependency the system has taken away, rather than letting it fail when it reads its library?
@@ -343,6 +372,6 @@ updated language.leander to 1.5.0
 3. Leander and trellis as packages, together (#2081): init installs Leander from its archive, and the install list loses Leander's lines; trellis's modules move out of Leander's library into its own, the console finds `trellis` by name in the system's layers, a text-only install is one without the package, and `make check-install-list` refuses a base command that needs a package. The base system then needs no package, and never needed one between steps.
 4. `Exec` retires a program by name; `florist install`, `update` and `remove` from a local archive, for the system, under `sudo packages`.
 5. The user layer: the user server's bank for packages, exec's install into a bank, `home/packages`, and petal's binding of a user's library roles.
-6. Sources, the signed index, and the `rose` source on rose-os.org, which a release publishes to. `make-package` checks a release against the previous one (section 9), and `florist` chooses versions by major (section 9). Idle writes a library role's major into the command's metadata, and petal binds `Previous_Package_State`. Withdrawn versions in the index, and holds.
+6. Sources, the signed index for each series and target, with its sequence number, the `rose` source on rose-os.org, which a release publishes to and the maintainer signs by hand, and the `rose-nightly` source, which every nightly build publishes to (amended by #2087). `make-package` checks a release against the previous one (section 9), and `florist` chooses versions by major (section 9). Idle writes a library role's major into the command's metadata, and petal binds `Previous_Package_State`. Withdrawn versions in the index, and holds.
 7. The update boot updates the system's packages from the media.
 8. Leander's own repository builds its archive and publishes it, and the core pins a release of it.
