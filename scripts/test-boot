@@ -217,6 +217,12 @@ grep -q "restore: installing package: games-delve: done" "$CONSOLE" \
     || fail "restore did not install delve's package"
 grep -q "init: installed package games-delve" "$CONSOLE" \
     || fail "init did not install delve's package"
+# kilo's package, Editors.Kilo (#2247), the third. The nightly's check of
+# kilo (check_kilo, #1642) runs kilo from it.
+grep -q "restore: installing package: editors-kilo: done" "$CONSOLE" \
+    || fail "restore did not install kilo's package"
+grep -q "init: installed package editors-kilo" "$CONSOLE" \
+    || fail "init did not install kilo's package"
 
 # Leander's Prelude, in the library directory of its package (#1483).
 grep -q "restore: copying: language-leander/modules/Prelude.hs: done" \
@@ -1216,6 +1222,8 @@ in_section "^games-aragain-0\.3-0\.3\.0\.zip " \
     || fail "list //system/packages does not show aragain's archive"
 in_section "^games-delve-0\.1-0\.1\.0\.zip " \
     || fail "list //system/packages does not show delve's archive"
+in_section "^editors-kilo-0\.1-0\.1\.0\.zip " \
+    || fail "list //system/packages does not show kilo's archive"
 # Hold_packages installed the test package again after its removal.
 in_section "^rose-core-package-test-1-1.0.0.zip " \
     || fail "list //system/packages does not show the test package's archive"

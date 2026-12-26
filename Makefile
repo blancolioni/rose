@@ -157,6 +157,11 @@ ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
 DELVE_DIR=src/packages/games-delve
 DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/games-delve.idl)
 DELVE_PACKAGE=build/packages/$(ARCH)/games-delve-$(DELVE_VERSION).zip
+# kilo's package, Editors.Kilo (ADR 0077, section 8; #2247): the third
+# that the install media installs, with the command kilo alone.
+KILO_DIR=src/packages/editors-kilo
+KILO_VERSION := $(call idl_version,$(KILO_DIR)/editors-kilo.idl)
+KILO_PACKAGE=build/packages/$(ARCH)/editors-kilo-$(KILO_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
@@ -166,8 +171,9 @@ PACKAGED_DIR=build/$(ARCH)/packaged
 # "NAME package install" installs. MEDIA_PACKAGE_TARGETS are the targets
 # that make the archives.
 MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
-    games-delve=$(DELVE_PACKAGE)
-MEDIA_PACKAGE_TARGETS=aragain-package delve-package
+    games-delve=$(DELVE_PACKAGE) \
+    editors-kilo=$(KILO_PACKAGE)
+MEDIA_PACKAGE_TARGETS=aragain-package delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
@@ -226,6 +232,7 @@ all:
     install-packages \
     aragain-package \
     delve-package \
+    kilo-package \
     user-library \
     leander-library \
     leander-package \
@@ -1050,6 +1057,17 @@ delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	    --command delve_map=$(PACKAGED_DIR)/delve_map
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(DELVE_PACKAGE)
+
+kilo-package: kilo $(PACKAGE_TEST_KEY).key
+	test -n "$(KILO_VERSION)" || { \
+	    echo "kilo-package: $(KILO_DIR)/editors-kilo.idl has no" \
+	        "Version"; exit 1; }
+	python3 ./scripts/make-package $(KILO_PACKAGE) \
+	    --package Editors.Kilo --version $(KILO_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --command kilo=$(PACKAGED_DIR)/kilo
+	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
+	    $(KILO_PACKAGE)
 
 $(PACKAGE_TEST_KEY).key:
 	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)

@@ -1,0 +1,16 @@
+--  kilo, the editor (#735): the third package that the install media
+--  installs from its archive (ADR 0077, section 8; #2247), after
+--  Games.Aragain and Games.Delve. The package keeps its IDL here, in its
+--  own directory, with its command, rather than in interfaces/, so that
+--  the user library never generates it, and the package can leave the
+--  core without changing it (ADR 0076). The command is kilo, and its
+--  qualified name is editors.kilo.kilo. Its version is the package's,
+--  which the Makefile's kilo-package reads from here, so that petal,
+--  which reads a command's package and version from its metadata, finds
+--  its major. The other aspects come from Editors.
+
+package Editors.Kilo
+  with Title   => "Kilo",
+       Version => "0.1.0"
+is
+end Editors.Kilo;

@@ -1,7 +1,7 @@
-with "../../../projects/arch.gpr";
-with "../../../projects/checks.gpr";
-with "../../../rts/user/rose_rts.gpr";
-with "../../../projects/user_library.gpr";
+with "../../../../projects/arch.gpr";
+with "../../../../projects/checks.gpr";
+with "../../../../rts/user/rose_rts.gpr";
+with "../../../../projects/user_library.gpr";
 
 project Kilo is
 
@@ -14,12 +14,12 @@ project Kilo is
        "build/generated");
    for Object_Dir use "build/" & Arch.Name & "/obj";
    for Exec_Dir use "build/" & Arch.Name & "/bin";
-   for Main use ("rose-core-editors-kilo_main.adb");
+   for Main use ("editors-kilo-kilo_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "kilo-pragmas.config";
-      for Executable ("rose-core-editors-kilo_main.adb") use "kilo-driver";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+      for Executable ("editors-kilo-kilo_main.adb") use "kilo-driver";
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    package Compiler is
@@ -32,7 +32,7 @@ project Kilo is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is

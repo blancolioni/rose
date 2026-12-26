@@ -1,4 +1,4 @@
-command Rose.Core.Editors.Kilo : Screens.Console, Caps.Handle_Signal
+command Editors.Kilo.Kilo : Screens.Console, Caps.Handle_Signal
   with Summary     => "Edit a text file.",
        Ignores     => Interrupt,
        Description => """
@@ -16,4 +16,4 @@ command Rose.Core.Editors.Kilo : Screens.Console, Caps.Handle_Signal
 is
    File : in Files.File or Files.Transactional_Writable_File
      with Help => "the file to edit, or to view if it can't be written";
-end Rose.Core.Editors.Kilo;
+end Editors.Kilo.Kilo;
