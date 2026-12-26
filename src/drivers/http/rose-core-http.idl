@@ -1,5 +1,6 @@
 command Rose.Core.Http
-  : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Cap_Set_Service
+  : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Cap_Set_Service,
+    Entropy.Random_Service, Time.Clock_Service
   with Summary     => "Serve the http scheme.",
        Description => """
           Http serves the http scheme (ADR 0057, section 3). Init launches
@@ -13,8 +14,9 @@ command Rose.Core.Http
           port. Each reader opened on it is one transfer, in a process of
           the http_reader command, which http launches with
           Reader_Launch, and to which it gives the service, its
-          Create_Signal cap and the request. Http never reads a
-          connection, so a slow server stalls only its own transfer.
+          Create_Signal, Random and Clock caps, which https needs (ADR
+          0071), and the request. Http never reads a connection, so a
+          slow server stalls only its own transfer.
           Scheme and URL objects hold authority, not state, and are kept
           for good: there is no release for them. The same URL from the
           same scheme gives the same object.
