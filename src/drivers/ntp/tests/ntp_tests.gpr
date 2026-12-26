@@ -1,0 +1,27 @@
+project NTP_Tests is
+
+   --  The tests of the NTP client's protocol code (#1881), built and run
+   --  on the host with its own GNAT and run-time system:
+   --
+   --     gprbuild -P ntp_tests.gpr && ./build/test_ntp
+   --
+   --  or "make test-ntp" at the top. The NTP packages need only
+   --  Ada.Streams and Interfaces.
+
+   for Source_Dirs use (".", "../src");
+   for Source_Files use
+     ("test_ntp.adb",
+      "ntp.ads",
+      "ntp-packets.ads", "ntp-packets.adb",
+      "ntp-selection.ads", "ntp-selection.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_ntp.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwae", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end NTP_Tests;
