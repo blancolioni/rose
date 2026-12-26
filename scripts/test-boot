@@ -1828,6 +1828,18 @@ if [ "$NETWORK_CARD" != none ]; then
     in_section "names something to read, not a file" \
         || { show_section; fail "cd to a URL was not refused"; }
 
+    # Petal has an https scheme too (ADR 0071, section 3; #1866), made
+    # with the root bundle in //library/rose-core/roots.pem. The fixture
+    # speaks no TLS, but http_reader refuses an address as an https host
+    # before the handshake, and only once it has connected, read the
+    # bundle, and has random numbers and the clock, so the refusal shows
+    # that the transfer was launched with all of them.
+    check_section url-https 60
+    in_section "names something to read, not a file" \
+        || { show_section; fail "petal has no https scheme"; }
+    in_section "https needs a host name, not 10.0.2.100" \
+        || { show_section; fail "an https transfer did not get as far as its host"; }
+
     # serve (#1441) is the first command that listens. It runs as a job
     # under sudo network, which the rights broker grants with net's
     # Local_Ports, and serves a directory of the library on 127.0.0.1,

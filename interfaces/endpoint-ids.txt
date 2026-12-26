@@ -242,6 +242,7 @@
 16#BA42_7501_27ED_7B25#  rose.interfaces.network.host.echo(in natural) return natural
 16#C14C_77D3_CB14_C056#  interface rose.interfaces.network.http
 16#9062_B2A6_7D9F_BD35#  rose.interfaces.network.http.get_scheme(in interface rose.interfaces.network.remote_hosts; in interface rose.interfaces.network.resolver) return interface rose.interfaces.files.scheme
+16#12DC_6E50_C03B_891D#  rose.interfaces.network.http.get_secure_scheme(in interface rose.interfaces.network.remote_hosts; in interface rose.interfaces.network.resolver; in interface rose.interfaces.streams.readable) return interface rose.interfaces.files.scheme
 16#7035_DEFE_0818_4DB2#  interface rose.interfaces.network.listener
 16#47BD_EC9E_EB50_A149#  rose.interfaces.network.listener.accept_connection return interface rose.interfaces.network.connection
 16#C345_08EC_A2EE_79D4#  interface rose.interfaces.network.local_port

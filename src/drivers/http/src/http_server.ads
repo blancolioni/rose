@@ -6,9 +6,10 @@ with Rose.Replacement;
 package Http_Server is
 
    --  The server of Rose.Core.Http (ADR 0057, section 3): Network.HTTP,
-   --  the scheme objects that Get_Scheme makes, and the URL objects that
-   --  their Get_Readable makes, each a Streams.Readable whose readers are
-   --  transfers in http_reader processes (section 4). A new version of
+   --  the scheme objects that Get_Scheme and Get_Secure_Scheme make (ADR
+   --  0071, section 3), and the URL objects that their Get_Readable
+   --  makes, each a Streams.Readable whose readers are transfers in
+   --  http_reader processes (section 4). A new version of
    --  the program can take over from a running one (ADR 0032, #1094),
    --  with every scheme and URL.
 

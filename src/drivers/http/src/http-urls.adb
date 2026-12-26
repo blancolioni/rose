@@ -10,7 +10,7 @@ package body Http.URLs is
          when None =>
             return "no failure";
          when Not_Http =>
-            return "not an http URL";
+            return "not an http or https URL";
          when Has_User_Info =>
             return "a user name in a URL is never sent";
          when Bad_Host =>
@@ -33,23 +33,31 @@ package body Http.URLs is
           then Character'Val (Character'Pos (Ch) + 32)
           else Ch);
 
-      Prefix : constant String := "http://";
+      function Starts_With (Prefix : String) return Boolean
+      is (Reference'Length >= Prefix'Length
+          and then (for all I in Prefix'Range =>
+                      Lower (Reference (Reference'First + I - Prefix'First))
+                      = Prefix (I)));
+
+      Plain  : constant String := "http://";
+      Secure : constant String := "https://";
       Result : URL;
       Next   : Positive;
       Ends   : Natural;
    begin
-      if Reference'Length < Prefix'Length
-        or else (for some I in Prefix'Range =>
-                   Lower (Reference (Reference'First + I - Prefix'First))
-                   /= Prefix (I))
-      then
+      if Starts_With (Plain) then
+         Next := Reference'First + Plain'Length;
+      elsif Starts_With (Secure) then
+         Result.Secure := True;
+         Result.Port := Default_Port (Secure => True);
+         Next := Reference'First + Secure'Length;
+      else
          Result.Failure := Not_Http;
          return Result;
       end if;
 
       --  The authority runs to the first "/", "?" or "#".
 
-      Next := Reference'First + Prefix'Length;
       Ends := Next - 1;
       while Ends < Reference'Last
         and then Reference (Ends + 1) not in '/' | '?' | '#'
