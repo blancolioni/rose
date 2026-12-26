@@ -102,7 +102,7 @@ Files and the store are the same on both, because their formats spell their widt
 
 `ARCH` defaults to x86_64, so a fresh clone builds and tests x86_64. Every change still keeps i686 building and passing its tests: CI builds, boot-tests and proves i686 with `ARCH=i686`, and boot-tests x86_64. One tree holds both architectures' builds at once (#2205), and the nightly builds and tests both.
 
-Some things stay on i686 for reasons of their own. Bochs runs i686 only, because Bochs 3.1 raises a divide error on every 64-bit signed `idiv` (#2110). The book's layout tables describe the 32-bit records. The release images are built for i686 until a release decides otherwise; the nightly publishes an image for each architecture.
+Some things stay on i686 for reasons of their own. Bochs runs i686 only, because Bochs 3.1 raises a divide error on every 64-bit signed `idiv` (#2110). The book's capability layout tables describe the i686 records, and `make check-layouts` checks them on i686 only; they should gain x86_64 tables beside them, checked against the x86_64 build, as the invocation record's already has. The release images are built for i686 until a release decides otherwise; the nightly publishes an image for each architecture.
 
 Amended by #2234. This said that i686 stays the primary architecture and that `ARCH` defaults to i686, until x86_64 passed the same tests as i686. It has since passed them, in CI and in the nightly (#1762, closed 2026-12-25).
 
