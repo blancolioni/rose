@@ -277,7 +277,6 @@ all:
     test-heap-blocks \
     test-elf \
     test-surfaces \
-    test-trellis-host \
     trellis-host-binding \
     prove \
     rts \
@@ -717,42 +716,13 @@ test-elf:
 	    && gprbuild -q -P elf_tests.gpr \
 	    && sh run-tests.sh
 
-# The tests of the surfaces' event queue, of the display server's
-# layout (#583) and workspaces (#1474), of where it draws a
-# background image (#705) and the sign-in surface (#1700), built
-# and run on the host, in a few seconds.  CI runs them.
+# The tests of the surfaces' event queue, built and run on the host, in
+# a few seconds.  CI runs them.  The display server's own tests left the
+# core with the display (#2294, #2081).
 test-surfaces:
 	cd src/library/surface_events_tests \
 	    && gprbuild -q -P surface_events_tests.gpr \
 	    && ./build/test_surface_events
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_layout_tests.gpr \
-	    && ./build/test_trellis_layout
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_workspaces_tests.gpr \
-	    && ./build/test_trellis_workspaces
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_toolbar_tests.gpr \
-	    && ./build/test_trellis_toolbar
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_sign_in_tests.gpr \
-	    && ./build/test_trellis_sign_in
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -P trellis_background_tests.gpr \
-	    && ./build/test_trellis_background
-
-# The tests of trellis's scripts and its boundary with them (ADR 0065):
-# the installed scripts, and scripts given to Leander as text, called
-# through the binding of Trellis.Host, with Leander built for the host.
-# CI runs them after the build, which has made the library's images.
-
-test-trellis-host: trellis-host-binding
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -p -P trellis_host_tests.gpr \
-	    && ./build/test_trellis_host ../../../../$(LEANDER_IMAGE_DIR)
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
-	    && ./build/test_trellis_scripts ../../../../$(LEANDER_IMAGE_DIR)
 
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle

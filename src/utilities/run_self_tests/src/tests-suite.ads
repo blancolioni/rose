@@ -7,7 +7,6 @@ with Tests.Containers;
 with Tests.Contract;
 with Tests.Direct;
 with Tests.Directories;
-with Tests.Display;
 with Tests.Dispatching;
 with Tests.Exceptions;
 with Tests.Files;
@@ -17,6 +16,7 @@ with Tests.Heap;
 with Tests.Interrupts;
 with Tests.Kinds;
 with Tests.Launch_Names;
+with Tests.Library_Roles;
 with Tests.Invalid_Caps;
 with Tests.Memory;
 with Tests.Numerics;
@@ -117,9 +117,7 @@ package Tests.Suite is
                    Tests.Regions.Reuse_Test'Access,
                    Tests.Screen.Screen_Test'Access,
                    Tests.Screen.Test_Surface_Test'Access,
-                   Tests.Display.Display_Test'Access,
-                   Tests.Display.Background_Test'Access,
-                   Tests.Display.Library_Role_Test'Access,
+                   Tests.Library_Roles.Library_Role_Test'Access,
                    Tests.Signals.Signal_Test'Access,
                    Tests.Banks.Dependent_Test'Access,
                    Tests.Banks.Reuse_Test'Access,

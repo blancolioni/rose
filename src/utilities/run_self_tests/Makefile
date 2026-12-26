@@ -25,8 +25,7 @@ run_self_tests:
 	    ../../drivers/null_stream/rose-core-null_stream.idl \
 	    ../../drivers/kinds/rose-core-kinds.idl \
 	    ../../drivers/zip_view/rose-core-zip_view.idl \
-	    ../count_file/rose-core-count_file.idl \
-	    ../../drivers/trellis/rose-core-trellis.idl
+	    ../count_file/rose-core-count_file.idl
 	$(USER_IDLE) --command-client \
 	    ../user/rose-core-user.idl \
 	    ../auth/rose-core-auth.idl \

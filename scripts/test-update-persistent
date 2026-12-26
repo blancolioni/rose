@@ -6,11 +6,9 @@
 # screen driver, which hands over its surface, its buffer and its events;
 # surface-console, which hands over its screens, its lock, the display
 # server and the session's windows; input, which hands over its
-# listeners, and passes the keyboard's keys on to the screen driver;
-# window-terminal, which hands over its cells, its Terminal and the Read
-# that its session waits in; and trellis, the display server, whose
-# metadata is longer than a page, so that restore found its Previous only
-# once exec served more (#1904).
+# listeners, and passes the keyboard's keys on to the screen driver.
+# The display server and window-terminal aren't tested here: their tests
+# left the core with the display (#2294, #2081).
 #
 #   scripts/test-update-persistent [ISO_A [ISO_B]]
 #
@@ -22,28 +20,22 @@
 #      as test-screen does, so that the screen driver holds the
 #      framebuffer and the keyboard;
 #   2. boots from the disk's first entry, with the framebuffer, signs in
-#      on login's page, starts cat on the console, which waits in the
-#      console's Read with a buffer, moves back to the display, opens a
-#      terminal window with Ctrl+Alt+Return, runs a command in it, so
-#      that the window has text and its petal waits in the terminal's
-#      Read, and stops once a checkpoint has the session;
+#      on login's page, moves the console onto the screen with
+#      Ctrl+Alt+D, starts cat on it, which waits in the console's Read
+#      with a buffer, and stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, with the framebuffer. The update has
 #      to replace each of the processes in Replaced, which the kernel's
 #      log says: with the framebuffer, restore's own lines are only on the
 #      screen;
-#   4. boots the new set from the disk's first entry. The new version of
-#      the screen driver has to draw login's lock page, which the restore
-#      of the session shows, and take the password from the keyboard,
-#      which reaches it through the ps2 driver's caps to input's
-#      listener and input's caps to the screen's, which the new versions
-#      have. The new version of window-terminal has to draw the window's
-#      text as it was, and a command typed in the window has to run, in
-#      the session whose Read moved to it; Ctrl+D then ends the window's
-#      session, which closes it. Then Ctrl+Alt+D moves the console onto
-#      the screen. A line typed there has to reach cat, whose Read the new
-#      version of surface-console answers, into the buffer that the kernel
-#      moved to it (#878); and a command typed after cat has to be drawn,
-#      which the new version does.
+#   4. boots the new set from the disk's first entry. The new versions
+#      of the screen driver and surface-console have to draw the
+#      console's lock, which the restore of the session shows, and take
+#      the password from the keyboard, which reaches it through the ps2
+#      driver's caps to input's listener and input's caps to the
+#      screen's, which the new versions have. A line typed then has to
+#      reach cat, whose Read the new version of surface-console answers,
+#      into the buffer that the kernel moved to it (#878); and a command
+#      typed after cat has to be drawn, which the new version does.
 #
 # It takes about fifteen minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -53,7 +45,7 @@ ISO_A=${1:-images/${ARCH:-x86_64}/rose.iso}
 ISO_B=${2:-$ISO_A}
 
 # The persistent processes that the update has to replace (#1094).
-Replaced="screen surface-console input window-terminal trellis"
+Replaced="screen surface-console input"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -117,45 +109,22 @@ stop_qemu
 
 echo "Booting from the disk, for a checkpoint of the session"
 start_qemu
-# pointer-trace has the console write what the test waits for to COM2,
-# such as "display: on" and "window: open", as on the update boot below.
+# pointer-trace has the console write its trace to COM2, as on the
+# update boot below.
 wait_for_grub_menu
 boot_with pointer-trace
 log_in
 
 # cat waits in surface-console's Read, with a buffer, through the
 # checkpoint and the update, so that the update has to move the call and
-# its buffer to the new version (#878). The display comes back before the
-# checkpoint, so that the restore shows the lock page on it. The
-# checkpoint has to come after trellis has started: one taken while it
-# starts has the console waiting in its launch call, and this test is of
-# the update, not of that (#1846).
+# its buffer to the new version (#878). The console stays on the screen,
+# so that the restore shows its lock there.
 echo "Starting cat on the console"
 monitor "sendkey ctrl-alt-d"
 wait_for "petal>" 30 || fail "the console has no prompt"
 type_text "cat
 "
 sleep 3
-mark=$(console_mark)
-monitor "sendkey ctrl-alt-d"
-wait_for_console "^display: on\$" 120 "$mark" \
-    || fail "the display didn't come back"
-
-# A terminal in a window (#586), whose window-terminal the update
-# replaces. Ctrl+Alt+Return opens it as the master, on the left, where
-# its text is on the screen's grid of cells, and it has the keys; the
-# console's own window is beside it. Its petal runs a command, and then
-# waits in the terminal's Read, with a buffer, which moves to the new
-# version with the window's cells.
-echo "Opening a terminal window"
-mark=$(console_mark)
-monitor "sendkey ctrl-alt-ret"
-wait_for_console "^window: open\$" 60 "$mark" \
-    || fail "Ctrl+Alt+Return didn't open a window"
-sleep 10
-type_text "echo before-upd""ate
-"
-wait_for "^before-update" 30 || fail "the terminal didn't run a command"
 wait_for_checkpoint 180 || fail "no checkpoint after signing in"
 # "Leaving checkpoint" comes before the log commits the checkpoint,
 # which says nothing when it has: stopped at once, QEMU can lose it,
@@ -184,40 +153,21 @@ done
 echo "Booting the new set from the disk"
 mv "$WORK/serial" "$WORK/update-serial"
 start_qemu
-# pointer-trace has the console write what test-screen reads to COM2,
-# such as "display: off".
 boot_with pointer-trace
-wait_for_page 200 \
-    || fail "the new screen driver did not show the lock page"
-if ! page_locked; then
-    # Keep what was on the screen: the restored lock page is shown before
-    # the new login draws its own, and the check may have seen it part
-    # drawn, or showing older contents (#1908).
-    monitor "screendump $WORK/not-locked.ppm"
-    sleep 1
-    fail "the restore showed a new sign-in, not the lock page"
-fi
-sign_in_on_page
-
-# The new window-terminal draws the cells that it took over on the same
-# window, and the session's petal reads the next command from it.
-echo "Checking the terminal window"
-wait_for "^before-update" 60 \
-    || fail "the new window-terminal didn't draw the window's text"
-type_text "echo after-upd""ate
+wait_for "console is locked" 200 \
+    || fail "the new screen driver did not show the console's lock"
+wait_for "password:" 20 || fail "the lock did not ask for a password"
+type_text "$first_password
 "
-wait_for "^after-update" 30 || fail "a command typed in the window didn't run"
-
-# Ctrl+D ends the window's session, which closes the window: the console
-# leaves the display server only once no other window is open.
-monitor "sendkey ctrl-d"
-sleep 5
-
-echo "Moving the console onto the screen"
-mark=$(console_mark)
-monitor "sendkey ctrl-alt-d"
-wait_for_console "^display: off\$" 30 "$mark" \
-    || fail "the console didn't move off the display server"
+# The unlock drops whatever was typed before it (#523): wait for the
+# session's screen, which the console shows at the unlock.
+waited=0
+while screen | grep -q "console is locked"; do
+    [ $waited -lt 60 ] || fail "the password did not unlock the console"
+    sleep 1
+    waited=$((waited + 1))
+done
+sleep 2
 
 # The line is drawn twice: as it is typed, and as cat writes it back.
 type_text "moved read

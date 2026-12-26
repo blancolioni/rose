@@ -4,8 +4,8 @@ package Trellis_Layout with Pure is
 
    --  The arithmetic of trellis's layout (#583): how a client's damage is
    --  cut to its surface, and the background. Where each window goes is
-   --  Trellis_Workspaces's (#1474). It does no I/O, so that it is tested
-   --  on the host ("make test-surfaces").
+   --  Trellis_Workspaces's (#1474). It does no I/O, so that it can be
+   --  tested on the host; its tests left the core with #2294.
 
    type Rectangle is
       record

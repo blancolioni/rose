@@ -481,7 +481,7 @@ The project, \code{notes.gpr}, withs \code{src/library/ui/ui.gpr}, which brings 
 
 \code{Rose.UI} is built for the host as well, so a page can be tested without booting Rose: \code{make test-ui} loads pages, gives them events with \code{Page.Handle}, and checks the controls, the boxes and the pixels that \code{Rose.UI.Pages.Painting} draws.
 It checks that \code{notes.html} loads with no warnings, has every control that \code{notes} looks up, and lays out in a window.
-On Rose, \code{scripts/test-screen} runs \code{notes} and counts the pixels of two colours that only \code{notes.css} uses: the header's, and a chosen note's, which appears when a title and Enter are typed.
+Nothing on Rose runs \code{notes} in a test: the display's tests left the core with the display (\issue{2294}).
 
 \section{Testing on the Host}
 \label{testing-on-the-host}
