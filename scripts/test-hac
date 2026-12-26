@@ -16,13 +16,9 @@ Shell_Execute are done here instead: remarks_check (hac -c -r0 -rX on
 exm/remarks.adb, compared with remarks_X_ok.txt) and pkg_demo, whose
 packages pkg_demo_gen writes first and deletes afterwards.
 
-The fork fixes the interpreter's stack, StMax, at 100_000 cells for Rose,
-where upstream has 5_000_000. Every test in test/, and every example
-that all_silent_tests runs as a normal test, fits; 32 of the Advent of
-Code programs don't. Those are listed in TOO_BIG: each must pass, or
-fail only for want of stack ("requires too much storage" when it is
-built, or Storage_Error when it runs), which is reported as SKIP. Any
-other test that fails for want of stack fails.
+The fork's interpreter stack grows as a program needs it, up to
+upstream's limit of 5_000_000 cells (#1429), so every test fits, the
+Advent of Code programs included.
 
 A test in NOT_ON_ROSE needs what Rose doesn't have, and hac built for the
 host uses Rose's body of HAT.Non_Standard: it is reported as SKIP if it
@@ -45,21 +41,6 @@ HAC_DIR = os.path.join(HERE, "..", "src", "utilities", "hac")
 SOURCES = os.path.join(HAC_DIR, "hac")
 HAC = os.path.abspath(os.path.join(HAC_DIR, "build", "host", "bin", "hac"))
 TIMEOUT = 900
-
-# The Advent of Code programs that need more stack than StMax = 100_000.
-# Checked 2026-12-05: with 1_000_000, 15 of them still fail, and with
-# 4_000_000, aoc_2023_25 does.
-TOO_BIG = """
-aoc_2020_17 aoc_2020_22 aoc_2020_23 aoc_2021_05 aoc_2021_13 aoc_2021_15
-aoc_2022_09 aoc_2022_12 aoc_2022_14 aoc_2022_23 aoc_2023_08 aoc_2023_10
-aoc_2023_12 aoc_2023_14 aoc_2023_16 aoc_2023_17 aoc_2023_18 aoc_2023_20
-aoc_2023_21 aoc_2023_23 aoc_2023_25 aoc_2024_01 aoc_2024_09 aoc_2024_11
-aoc_2024_12 aoc_2024_16 aoc_2024_18 aoc_2024_19 aoc_2024_20 aoc_2024_22
-aoc_2024_23 aoc_2025_08
-""".split()
-
-OUT_OF_STACK = ("the program requires too much storage",
-                "HAC VM: raised Storage_Error")
 
 # The tests that need what Rose refuses, with the refusal: os_env sets and
 # reads environment variables, which Rose has none of (ADR 0037).
@@ -177,9 +158,6 @@ def main():
             if passed:
                 passes += 1
                 print("PASS hac " + name)
-            elif name in TOO_BIG and any(m in log for m in OUT_OF_STACK):
-                skips += 1
-                print("SKIP hac %s: needs more stack than StMax" % name)
             elif name in NOT_ON_ROSE and NOT_ON_ROSE[name] in log:
                 skips += 1
                 print("SKIP hac %s: %s" % (name, NOT_ON_ROSE[name]))
