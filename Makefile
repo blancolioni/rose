@@ -576,9 +576,11 @@ test-host: host-commands host-hac host-raven host-dcf host-zip host-fat \
 	python3 ./scripts/test-packages
 	python3 ./scripts/test-fat
 
-# The tests of Rose.Crypto (#455, #1859, #1860): published vectors for
-# SHA-256, HMAC and PBKDF2, and Wycheproof's for RSA and ECDSA, built and
-# run on the host, in a few seconds.  CI runs them.
+# The tests of Rose.Crypto (#455, #1855-#1860, #1871): published vectors
+# for the hashes, HMAC, HKDF, PBKDF2, AES, ChaCha20 and Poly1305, RFC
+# 7748's for X25519, NIST's for AES-GCM, and Wycheproof's for RSA, ECDSA,
+# HKDF, the AEADs and X25519, built and run on the host, in a few
+# seconds.  CI runs them.
 test-crypto:
 	cd src/tests/crypto && gprbuild -q -P crypto_test.gpr \
 	    && ./obj/crypto_test vectors

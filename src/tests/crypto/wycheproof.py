@@ -7,6 +7,7 @@
     python3 wycheproof.py chacha20_poly1305 WYCHEPROOF_DIR \
         > vectors/chacha20_poly1305.txt
     python3 wycheproof.py aes_gcm WYCHEPROOF_DIR >> vectors/aes_gcm.txt
+    python3 wycheproof.py x25519 WYCHEPROOF_DIR > vectors/x25519.txt
 
 WYCHEPROOF_DIR holds the JSON files of
 https://github.com/C2SP/wycheproof/tree/main/testvectors_v1 named below.
@@ -50,6 +51,15 @@ writes, only the tests with 128-bit and 256-bit keys, a 96-bit IV and a
     aes_gcm NAME KEY IV AAD PLAINTEXT CIPHERTEXT TAG RESULT
 
 with "-" for no bytes, and RESULT valid or invalid.
+
+For X25519 (#1858):
+
+    x25519 NAME PRIVATE PUBLIC SHARED
+
+Wycheproof marks each X25519 test valid or acceptable, and none invalid:
+RFC 7748 gives every public key a result, even a point of small order,
+whose shared secret is all zeros. Rose.Crypto.X25519 must give SHARED
+for every one, and Shared_Secret must refuse the all-zero ones.
 """
 
 import hashlib
@@ -166,11 +176,26 @@ def emit_aes_gcm(out, path):
                 test["result"]))
 
 
+def emit_x25519(out, path):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    for group in data["testGroups"]:
+        if group["curve"] != "curve25519":
+            raise ValueError("%s: curve %s" % (path, group["curve"]))
+        for test in group["tests"]:
+            if test["result"] not in ("valid", "acceptable"):
+                raise ValueError("%s: test %d" % (path, test["tcId"]))
+            out.write("x25519 x25519-%d %s %s %s\n" % (
+                test["tcId"], test["private"], test["public"],
+                test["shared"]))
+
+
 def main():
-    kinds = ("rsa", "ecdsa", "hkdf", "chacha20_poly1305", "aes_gcm")
+    kinds = ("rsa", "ecdsa", "hkdf", "chacha20_poly1305", "aes_gcm",
+             "x25519")
     if len(sys.argv) != 3 or sys.argv[1] not in kinds:
         sys.exit("usage: wycheproof.py"
-                 " rsa|ecdsa|hkdf|chacha20_poly1305|aes_gcm"
+                 " rsa|ecdsa|hkdf|chacha20_poly1305|aes_gcm|x25519"
                  " WYCHEPROOF_DIR")
     kind, source = sys.argv[1], sys.argv[2]
     out = sys.stdout
@@ -178,6 +203,9 @@ def main():
               " (Apache 2.0); see README.\n")
     if kind == "aes_gcm":
         emit_aes_gcm(out, os.path.join(source, "aes_gcm_test.json"))
+        return
+    if kind == "x25519":
+        emit_x25519(out, os.path.join(source, "x25519_test.json"))
         return
     if kind == "ecdsa":
         for curve, hash_name, form in ECDSA_FILES:

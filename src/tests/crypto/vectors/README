@@ -14,9 +14,12 @@ https://github.com/C2SP/wycheproof/tree/main/testvectors_v1:
     ecdsa_secp384r1_sha384_p1363_test.json
     hkdf_{sha256,sha384}_test.json
     chacha20_poly1305_test.json
+    x25519_test.json
 
 as fetched on 2026-12-24 (the PSS files with SHA-384 and SHA-512, the
-HKDF files and chacha20_poly1305_test.json on 2026-12-25). To bring them up to date, fetch those files
+HKDF files and chacha20_poly1305_test.json on 2026-12-25, and
+x25519_test.json, for x25519.txt (#1858), on 2026-12-26). To bring
+them up to date, fetch those files
 into a directory and run, from src/tests/crypto,
 
     python3 wycheproof.py rsa DIRECTORY > vectors/rsa.txt
@@ -24,6 +27,7 @@ into a directory and run, from src/tests/crypto,
     python3 wycheproof.py hkdf DIRECTORY > vectors/hkdf.txt
     python3 wycheproof.py chacha20_poly1305 DIRECTORY \
         > vectors/chacha20_poly1305.txt
+    python3 wycheproof.py x25519 DIRECTORY > vectors/x25519.txt
 
 Wycheproof is Copyright 2016-2026 The Wycheproof Authors, and is
 licensed under the Apache License, Version 2.0:
