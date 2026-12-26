@@ -167,6 +167,26 @@ procedure Test_Net is
 
    function Last_Frame (Device : Recorder'Class) return Octets;
 
+   --  A stream in memory, for the state that a new version of net
+   --  takes over (#1262).
+
+   type Memory_Stream is new Ada.Streams.Root_Stream_Type with
+      record
+         Data : Ada.Streams.Stream_Element_Array (1 .. 1024) :=
+                  (others => 0);
+         Last : Ada.Streams.Stream_Element_Offset := 0;
+         Next : Ada.Streams.Stream_Element_Offset := 1;
+      end record;
+
+   overriding procedure Read
+     (Stream : in out Memory_Stream;
+      Item   : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset);
+
+   overriding procedure Write
+     (Stream : in out Memory_Stream;
+      Item   : Ada.Streams.Stream_Element_Array);
+
    procedure Test_Addresses;
    procedure Test_ARP;
    procedure Test_Checksums;
@@ -253,6 +273,25 @@ procedure Test_Net is
    begin
       return Device.Last (1 .. Device.Last_Size);
    end Last_Frame;
+
+   ----------
+   -- Read --
+   ----------
+
+   overriding procedure Read
+     (Stream : in out Memory_Stream;
+      Item   : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset)
+   is
+      Count : constant Ada.Streams.Stream_Element_Offset :=
+        Ada.Streams.Stream_Element_Offset'Min
+          (Item'Length, Stream.Last - Stream.Next + 1);
+   begin
+      Item (Item'First .. Item'First + Count - 1) :=
+        Stream.Data (Stream.Next .. Stream.Next + Count - 1);
+      Stream.Next := Stream.Next + Count;
+      Last := Item'First + Count - 1;
+   end Read;
 
    -------------
    -- Receive --
@@ -1327,11 +1366,15 @@ procedure Test_Net is
       Data  : Octets (1 .. Message_Size) := (others => 0);
       Item  : Message;
       Valid : Boolean;
-      Reply : Octets (1 .. 300) := (others => 0);
-      Last  : Index := 240;
+      Reply  : Octets (1 .. 340) := (others => 0);
+      Last   : Index := 240;
+      NTP_At : Index;
 
       procedure Add (Code : Octet; Value : Octets);
       --  Add option Code to Reply.
+
+      function Asks_For (Code : Octet) return Boolean;
+      --  Data's parameter request list has Code.
 
       function Option_At (Code : Octet) return Index;
       --  Where option Code's length is in Data, or 0.
@@ -1347,6 +1390,18 @@ procedure Test_Net is
          Reply (Last + 3 .. Last + 2 + Value'Length) := Value;
          Last := Last + 2 + Value'Length;
       end Add;
+
+      --------------
+      -- Asks_For --
+      --------------
+
+      function Asks_For (Code : Octet) return Boolean is
+         List : constant Index := Option_At (55);
+      begin
+         return List /= 0
+           and then (for some I in List + 1 .. List + Index (Data (List))
+                     => Data (I) = Code);
+      end Asks_For;
 
       ---------------
       -- Option_At --
@@ -1376,6 +1431,8 @@ procedure Test_Net is
              Option_At (53) /= 0 and then Data (Option_At (53) + 1) = 1
              and then Option_At (50) = 0 and then Option_At (54) = 0
              and then Option_At (55) /= 0);
+      Check ("it asks for the name and time servers",
+             Asks_For (6) and then Asks_For (42));
 
       Put_Request (Data, Request, 7, Our_MAC, 0, Our_IP, Gateway_IP);
       Check ("a REQUEST for an offer",
@@ -1404,6 +1461,9 @@ procedure Test_Net is
       Add (3, (10, 0, 2, 2, 10, 0, 2, 9));
       Add (6, (10, 0, 2, 3, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
                4, 4, 4, 4));
+      NTP_At := Last + 1;
+      Add (42, (192, 168, 1, 1, 192, 168, 1, 2, 192, 168, 1, 3,
+                192, 168, 1, 4, 192, 168, 1, 5));
       Reply (Last + 1) := 0;
       Reply (Last + 2) := 255;
 
@@ -1420,6 +1480,10 @@ procedure Test_Net is
              Item.Name_Server_Count = 4
              and then Item.Name_Servers (1) = Other_IP
              and then Item.Name_Servers (4) = 16#03_03_03_03#);
+      Check ("and its first four time servers",
+             Item.Time_Server_Count = 4
+             and then Item.Time_Servers (1) = 16#C0_A8_01_01#
+             and then Item.Time_Servers (4) = 16#C0_A8_01_04#);
 
       Parse (Reply (1 .. Last), Item, Valid);
       Check ("options may end with the data", Valid);
@@ -1447,6 +1511,20 @@ procedure Test_Net is
          Copy (243) := 0;
          Parse (Copy, Item, Valid);
          Check ("no message type", not Valid);
+         Copy := Reply;
+         Copy (NTP_At) := 99;
+         Parse (Copy, Item, Valid);
+         Check ("no time servers",
+                Valid and then Item.Time_Server_Count = 0
+                and then Item.Name_Server_Count = 4);
+         Copy := Reply;
+         Copy (NTP_At + 1) := 6;
+         Parse (Copy, Item, Valid);
+         Check ("time servers of the wrong length", not Valid);
+         Copy := Reply;
+         Copy (NTP_At + 1) := 0;
+         Parse (Copy, Item, Valid);
+         Check ("an empty list of time servers", not Valid);
       end;
       Parse (Reply (1 .. 200), Item, Valid);
       Check ("too short", not Valid);
@@ -1473,8 +1551,14 @@ procedure Test_Net is
       L      : aliased Net.Links.Link (Device'Access);
       D      : Net.Datagrams.Endpoints (L'Access);
       C      : aliased Net.DHCP_Clients.Client (L'Access);
+      Copy   : aliased Net.DHCP_Clients.Client (L'Access);
+      Saved  : aliased Memory_Stream;
 
       Next_Xid : Unsigned_32 := 16#1000#;
+
+      No_Servers : constant Octets (1 .. 0) := (others => 0);
+      Two_Servers : constant Octets :=
+        (192, 168, 1, 1, 192, 168, 1, 2);
 
       function Random return Unsigned_32;
 
@@ -1498,9 +1582,11 @@ procedure Test_Net is
          Xid   : Unsigned_32;
          Yours : IPv4_Address;
          Lease : Unsigned_32 := 86_400;
-         MAC   : MAC_Address := Our_MAC);
+         MAC   : MAC_Address := Our_MAC;
+         NTP   : Octets := No_Servers);
       --  Send the client a reply from QEMU's server, 10.0.2.2, as a
-      --  broadcast, with the mask, router and name server QEMU gives.
+      --  broadcast, with the mask, router and name server QEMU gives,
+      --  and the time servers in NTP, if any.
 
       ------------
       -- Answer --
@@ -1512,10 +1598,11 @@ procedure Test_Net is
          Xid   : Unsigned_32;
          Yours : IPv4_Address;
          Lease : Unsigned_32 := 86_400;
-         MAC   : MAC_Address := Our_MAC)
+         MAC   : MAC_Address := Our_MAC;
+         NTP   : Octets := No_Servers)
       is
-         Reply    : Octets (1 .. 280) := (others => 0);
-         Datagram : Octets (1 .. 288) := (others => 0);
+         Reply    : Octets (1 .. 300) := (others => 0);
+         Datagram : Octets (1 .. 308) := (others => 0);
       begin
          Reply (1 .. 3) := (2, 1, 6);
          Put_32 (Reply, 5, Xid);
@@ -1529,7 +1616,13 @@ procedure Test_Net is
          Reply (256 .. 261) := (1, 4, 255, 255, 255, 0);
          Reply (262 .. 267) := (3, 4, 10, 0, 2, 2);
          Reply (268 .. 273) := (6, 4, 10, 0, 2, 3);
-         Reply (274) := 255;
+         if NTP'Length = 0 then
+            Reply (274) := 255;
+         else
+            Reply (274 .. 275) := (42, Octet (NTP'Length));
+            Reply (276 .. 275 + NTP'Length) := NTP;
+            Reply (276 + NTP'Length) := 255;
+         end if;
          Net.UDP.Put
            (Datagram, Gateway_IP, Broadcast_Address, 67, 68, Reply);
          L.Receive_Frame
@@ -1616,7 +1709,7 @@ procedure Test_Net is
              and then M.Requested = Our_IP and then M.Server = Gateway_IP
              and then M.To = Broadcast_Address);
 
-      Answer (30, 5, Xid, Our_IP);
+      Answer (30, 5, Xid, Our_IP, NTP => Two_Servers);
       Check ("the ACK binds the lease",
              C.Current_State = Net.DHCP_Clients.Bound
              and then L.Has_Address and then L.Address = Our_IP
@@ -1624,6 +1717,33 @@ procedure Test_Net is
              and then C.Server = Gateway_IP
              and then C.Name_Server_Count = 1
              and then C.Name_Server (1) = Other_IP);
+      Check ("and keeps its time servers",
+             C.Time_Server_Count = 2
+             and then C.Time_Server (1) = 16#C0_A8_01_01#
+             and then C.Time_Server (2) = 16#C0_A8_01_02#);
+
+      --  A new version of net takes them over, unless the old one
+      --  wrote format 1, which ended before them.
+
+      C.Write_State (Saved'Access);
+      Copy.Read_State (Random'Unrestricted_Access, Saved'Access);
+      Check ("the time servers are taken over",
+             Copy.Time_Server_Count = 2
+             and then Copy.Time_Server (2) = 16#C0_A8_01_02#
+             and then Copy.Name_Server_Count = 1
+             and then Saved.Next = Saved.Last + 1);
+      Saved.Last := 0;
+      Saved.Next := 1;
+      C.Write_State (Saved'Access);
+      Copy.Read_State
+        (Random'Unrestricted_Access, Saved'Access,
+         With_Time_Servers => False);
+      Check ("format 1: no time servers, and the rest read",
+             Copy.Time_Server_Count = 0
+             and then Copy.Name_Server_Count = 1
+             and then Copy.Current_State = C.Current_State
+             and then Saved.Last - Saved.Next + 1 = 20);
+
       Check ("and renews at half the lease",
              C.Next_Deadline = 30 + Lease / 2);
 
@@ -1640,11 +1760,15 @@ procedure Test_Net is
              and then M.Kind = 3 and then M.To = Gateway_IP
              and then M.From = Our_IP and then M.Ciaddr = Our_IP
              and then M.Requested = Any_Address);
-      Answer (30 + Lease / 2 + 5, 5, M.Xid, Our_IP);
+      Answer (30 + Lease / 2 + 5, 5, M.Xid, Our_IP,
+              NTP => (10, 0, 2, 2));
       Check ("the ACK extends the lease",
              C.Current_State = Net.DHCP_Clients.Bound
              and then C.Next_Deadline = 35 + Lease
              and then C.Counts.Leases = 2);
+      Check ("and replaces the time servers",
+             C.Time_Server_Count = 1
+             and then C.Time_Server (1) = Gateway_IP);
 
       --  No answer: rebind, then lose the lease.
 
@@ -1666,7 +1790,8 @@ procedure Test_Net is
                 C.Current_State = Net.DHCP_Clients.Selecting
                 and then not L.Has_Address and then M.Kind = 1
                 and then C.Counts.Expired = 1
-                and then C.Name_Server_Count = 0);
+                and then C.Name_Server_Count = 0
+                and then C.Time_Server_Count = 0);
       end;
 
       --  Retries back off.
@@ -2655,24 +2780,6 @@ procedure Test_Net is
 
       --  What a new version of net takes over from the old one (#1262).
 
-      use Ada.Streams;
-
-      type Memory_Stream is new Root_Stream_Type with
-         record
-            Data : Stream_Element_Array (1 .. 1024) := (others => 0);
-            Last : Stream_Element_Offset := 0;
-            Next : Stream_Element_Offset := 1;
-         end record;
-
-      overriding procedure Read
-        (Stream : in out Memory_Stream;
-         Item   : out Stream_Element_Array;
-         Last   : out Stream_Element_Offset);
-
-      overriding procedure Write
-        (Stream : in out Memory_Stream;
-         Item   : Stream_Element_Array);
-
       Device : aliased Recorder;
       L      : aliased Net.Links.Link (Device'Access);
       D      : Net.Datagrams.Endpoints (L'Access);
@@ -2694,38 +2801,6 @@ procedure Test_Net is
          Next_Xid := Next_Xid + 1;
          return Next_Xid;
       end Random;
-
-      ----------
-      -- Read --
-      ----------
-
-      overriding procedure Read
-        (Stream : in out Memory_Stream;
-         Item   : out Stream_Element_Array;
-         Last   : out Stream_Element_Offset)
-      is
-         Count : constant Stream_Element_Offset :=
-           Stream_Element_Offset'Min
-             (Item'Length, Stream.Last - Stream.Next + 1);
-      begin
-         Item (Item'First .. Item'First + Count - 1) :=
-           Stream.Data (Stream.Next .. Stream.Next + Count - 1);
-         Stream.Next := Stream.Next + Count;
-         Last := Item'First + Count - 1;
-      end Read;
-
-      -----------
-      -- Write --
-      -----------
-
-      overriding procedure Write
-        (Stream : in out Memory_Stream;
-         Item   : Stream_Element_Array)
-      is
-      begin
-         Stream.Data (Stream.Last + 1 .. Stream.Last + Item'Length) := Item;
-         Stream.Last := Stream.Last + Item'Length;
-      end Write;
 
       Endpoint : Net.Datagrams.Endpoint_Id;
       Listener : Net.Connections.Listener_Id;
@@ -3086,6 +3161,19 @@ procedure Test_Net is
       Wire_Seed := Wire_Seed * 1_103_515_245 + 12_345;
       return Natural (Wire_Seed / 65_536) mod Bound;
    end Wire_Random;
+
+   -----------
+   -- Write --
+   -----------
+
+   overriding procedure Write
+     (Stream : in out Memory_Stream;
+      Item   : Ada.Streams.Stream_Element_Array)
+   is
+   begin
+      Stream.Data (Stream.Last + 1 .. Stream.Last + Item'Length) := Item;
+      Stream.Last := Stream.Last + Item'Length;
+   end Write;
 
 begin
    Test_Addresses;

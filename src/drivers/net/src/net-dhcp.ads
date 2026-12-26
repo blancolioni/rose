@@ -20,6 +20,10 @@ package Net.DHCP is
 
    Max_Name_Servers : constant := 4;
 
+   Max_Time_Servers : constant := Max_Name_Servers;
+   --  NTP servers (option 42): ntp asks up to four a round (ADR 0072,
+   --  section 5). Name and time servers share Address_Array.
+
    type Message_Kind is
      (None, Discover, Offer, Request, Decline, Ack, Nak, Release, Inform);
    --  Option 53's values, 1 to 8, or None if the option is missing.
@@ -46,6 +50,8 @@ package Net.DHCP is
          --  The first router, or 0.
          Name_Server_Count : Natural := 0;
          Name_Servers      : Address_Array := (others => Any_Address);
+         Time_Server_Count : Natural := 0;
+         Time_Servers      : Address_Array := (others => Any_Address);
       end record;
 
    procedure Parse
@@ -56,7 +62,8 @@ package Net.DHCP is
    --  False unless it is a BOOTREPLY for Ethernet with the magic cookie,
    --  its options fit in Data and have the lengths that RFC 2132 gives,
    --  and it has a message type. Options that net doesn't use are
-   --  skipped, and name servers past Max_Name_Servers are ignored.
+   --  skipped, and name servers past Max_Name_Servers and time servers
+   --  past Max_Time_Servers are ignored.
 
    procedure Put_Request
      (Data           : in out Octets;
@@ -74,6 +81,7 @@ package Net.DHCP is
    --  the server answers a client with no address by broadcast. The
    --  requested address (option 50) and the server identifier (option
    --  54) are written unless they are 0. The parameter request list asks
-   --  for the mask, the router, the name servers and the times.
+   --  for the mask, the router, the name servers, the time servers and
+   --  the times.
 
 end Net.DHCP;

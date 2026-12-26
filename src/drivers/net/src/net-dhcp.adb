@@ -13,6 +13,7 @@ package body Net.DHCP is
    Option_Mask        : constant := 1;
    Option_Router      : constant := 3;
    Option_DNS         : constant := 6;
+   Option_NTP         : constant := 42;
    Option_Requested   : constant := 50;
    Option_Lease_Time  : constant := 51;
    Option_Type        : constant := 53;
@@ -132,6 +133,18 @@ package body Net.DHCP is
                            Item.Name_Servers (Item.Name_Server_Count) :=
                              Get_IPv4 (Data, First + 4 * N);
                         end loop;
+                     when Option_NTP =>
+                        if Length = 0 or else Length mod 4 /= 0 then
+                           return;
+                        end if;
+                        for N in 0 .. Length / 4 - 1 loop
+                           exit when Item.Time_Server_Count
+                             = Max_Time_Servers;
+                           Item.Time_Server_Count :=
+                             Item.Time_Server_Count + 1;
+                           Item.Time_Servers (Item.Time_Server_Count) :=
+                             Get_IPv4 (Data, First + 4 * N);
+                        end loop;
                      when others =>
                         null;
                   end case;
@@ -209,8 +222,8 @@ package body Net.DHCP is
          Option (Option_Server_Id, Address (Server_Id));
       end if;
       Option (Option_Parameters,
-              (Option_Mask, Option_Router, Option_DNS, Option_Lease_Time,
-               Option_Renewal, Option_Rebinding));
+              (Option_Mask, Option_Router, Option_DNS, Option_NTP,
+               Option_Lease_Time, Option_Renewal, Option_Rebinding));
       Data (I) := Option_End;
    end Put_Request;
 

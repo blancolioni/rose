@@ -108,6 +108,8 @@ package body Net.DHCP_Clients is
          else Source);
       Item.Name_Servers := Message.Name_Servers;
       Item.Name_Count := Message.Name_Server_Count;
+      Item.Time_Servers := Message.Time_Servers;
+      Item.Time_Count := Message.Time_Server_Count;
 
       if Lease = Net.DHCP.Infinite then
          Item.Renew_At := Time'Last;
@@ -200,6 +202,8 @@ package body Net.DHCP_Clients is
       Item.Lease_Server := Any_Address;
       Item.Name_Count := 0;
       Item.Name_Servers := (others => Any_Address);
+      Item.Time_Count := 0;
+      Item.Time_Servers := (others => Any_Address);
       Item.Renew_At := Time'Last;
       Item.Rebind_At := Time'Last;
       Item.Expire_At := Time'Last;
@@ -241,9 +245,11 @@ package body Net.DHCP_Clients is
    ----------------
 
    procedure Read_State
-     (Item   : in out Client;
-      Random : not null Random_Function;
-      Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+     (Item              : in out Client;
+      Random            : not null Random_Function;
+      Stream            : not null access
+        Ada.Streams.Root_Stream_Type'Class;
+      With_Time_Servers : Boolean := True)
    is
    begin
       Item.Random := Random;
@@ -260,6 +266,13 @@ package body Net.DHCP_Clients is
       Time'Read (Stream, Item.Expire_At);
       Net.DHCP.Address_Array'Read (Stream, Item.Name_Servers);
       Natural'Read (Stream, Item.Name_Count);
+      if With_Time_Servers then
+         Net.DHCP.Address_Array'Read (Stream, Item.Time_Servers);
+         Natural'Read (Stream, Item.Time_Count);
+      else
+         Item.Time_Servers := (others => Any_Address);
+         Item.Time_Count := 0;
+      end if;
    end Read_State;
 
    ----------------------
@@ -573,6 +586,28 @@ package body Net.DHCP_Clients is
    end Tick;
 
    -----------------
+   -- Time_Server --
+   -----------------
+
+   function Time_Server
+     (Item  : Client;
+      Index : Positive)
+      return IPv4_Address
+   is
+   begin
+      return Item.Time_Servers (Index);
+   end Time_Server;
+
+   -----------------------
+   -- Time_Server_Count --
+   -----------------------
+
+   function Time_Server_Count (Item : Client) return Natural is
+   begin
+      return Item.Time_Count;
+   end Time_Server_Count;
+
+   -----------------
    -- Write_State --
    -----------------
 
@@ -594,6 +629,8 @@ package body Net.DHCP_Clients is
       Time'Write (Stream, Item.Expire_At);
       Net.DHCP.Address_Array'Write (Stream, Item.Name_Servers);
       Natural'Write (Stream, Item.Name_Count);
+      Net.DHCP.Address_Array'Write (Stream, Item.Time_Servers);
+      Natural'Write (Stream, Item.Time_Count);
    end Write_State;
 
 end Net.DHCP_Clients;
