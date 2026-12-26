@@ -1,13 +1,13 @@
 # The invocation record on x86_64, drawn by scripts/bitlayout.py beside
-# the i686 one in capabilities.yaml.
+# the i686 one in invocation-i686.yaml.
 #
 # The rows are 32 bits, as there, so that the two line up: the header
 # and the capabilities are the same, and the parameter words and the
 # buffer fields, which are machine words, take two rows each (ADR 0069,
 # #189).
 #
-# "make check-layouts" compares this with Rose.Invocation as the host's
-# 64-bit GNAT lays it out, until there is an x86_64 RTS (#1765).
+# "make check-layouts" compares this with Rose.Invocation as GNAT lays
+# it out for x86_64.
 
 word: 32
 
