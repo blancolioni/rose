@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-19
 - **Related:** #1762 (the tracking issue), #185 (boot into long mode), #186 (exception, interrupt and system call entry), #187 (`src/arch/x86_64`), #188 (`Rose.Words`), #189 (the invocation record), #190 (one `ARCH` setting), #461 (`invlpg` on x86_64), #191 (multiprocessor support, 0.7.0)
-- **Amended by:** #1791, where a `Word` is the machine's word, because invocation data words carry addresses (decisions 1, 4 and 6); #188, where the state a replaced program hands over uses the machine's types (decisions 1 and 6); #2234, where x86_64 becomes the default architecture (decision 7)
+- **Amended by:** #1791, where a `Word` is the machine's word, because invocation data words carry addresses (decisions 1, 4 and 6); #188, where the state a replaced program hands over uses the machine's types (decisions 1 and 6); #2234, where x86_64 becomes the default architecture (decision 7); #2264, where releases ship both images (decision 7)
 
 ## Context
 
@@ -102,9 +102,11 @@ Files and the store are the same on both, because their formats spell their widt
 
 `ARCH` defaults to x86_64, so a fresh clone builds and tests x86_64. Every change still keeps i686 building and passing its tests: CI builds, boot-tests and proves i686 with `ARCH=i686`, and boot-tests x86_64. One tree holds both architectures' builds at once (#2205), and the nightly builds and tests both.
 
-Some things stay on i686 for reasons of their own. Bochs runs i686 only, because Bochs 3.1 raises a divide error on every 64-bit signed `idiv` (#2110). The book's capability layout tables describe the i686 records, and `make check-layouts` checks them on i686 only; they should gain x86_64 tables beside them, checked against the x86_64 build, as the invocation record's already has. The release images are built for i686 until a release decides otherwise; the nightly publishes an image for each architecture.
+Some things stay on i686 for reasons of their own. Bochs runs i686 only, because Bochs 3.1 raises a divide error on every 64-bit signed `idiv` (#2110). The book's capability layout tables describe the i686 records, and `make check-layouts` checks them on i686 only; they should gain x86_64 tables beside them, checked against the x86_64 build, as the invocation record's already has (#2262).
 
-Amended by #2234. This said that i686 stays the primary architecture and that `ARCH` defaults to i686, until x86_64 passed the same tests as i686. It has since passed them, in CI and in the nightly (#1762, closed 2026-12-25).
+From 0.6.0, each release ships an image for each architecture, as the nightly does (#2264). A checkpoint belongs to one architecture (decision 6), so each architecture's image is tested at the release's tag on its own.
+
+Amended by #2234. This said that i686 stays the primary architecture and that `ARCH` defaults to i686, until x86_64 passed the same tests as i686. It has since passed them, in CI and in the nightly (#1762, closed 2026-12-25). Amended by #2264: #2234's amendment kept the release images on i686 until a release decided otherwise.
 
 ## Consequences
 
