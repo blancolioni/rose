@@ -60,8 +60,8 @@ jobs:
       ALIRE_VERSION: 2.1.0
       # idle and Syn are built from these refs.  Set them to commits to pin
       # them.
-      SYN_REF: main
-      IDLE_REF: main
+      SYN_REF: 2296316
+      IDLE_REF: 6b233f2
       # The boot tests make their directories here (qemu-test-lib.sh),
       # which is where "Keep the logs of a failure" looks. Their default,
       # ~/scratch, is for the dev server, whose /tmp is small.
@@ -235,8 +235,8 @@ jobs:
     timeout-minutes: 60
     env:
       ALIRE_VERSION: 2.1.0
-      SYN_REF: main
-      IDLE_REF: main
+      SYN_REF: 2296316
+      IDLE_REF: 6b233f2
     steps:
       - name: Install the build requirements
         run: |
@@ -290,8 +290,8 @@ jobs:
     env:
       ALIRE_VERSION: 2.1.0
       GNATPROVE_VERSION: 16.1.0
-      SYN_REF: main
-      IDLE_REF: main
+      SYN_REF: 2296316
+      IDLE_REF: 6b233f2
     steps:
       - name: Install the build requirements
         run: |
