@@ -1937,6 +1937,24 @@ wait_for_console "^e\{0,1\}c\{0,1\}h\{0,1\}typed ahead" 60 "$mark" \
 wait_for_console "^typed again" 60 "$mark" \
     || { console_since "$mark" | tail; fail "part of a line typed ahead was lost"; }
 
+# A whole line and part of the next, both typed while a command runs,
+# both reach petal (#2284). ping -c 8 waits a second between echoes, so
+# it runs for about seven seconds, longer than the typing takes, and the
+# console holds all of it when the prompt comes back. Prompt's line editor reads the whole line and turns
+# line editing on for its command, and the part of the next line has to
+# outlast that: it is echoed again in front of the command's output.
+echo "Typing a line and a half ahead"
+mark=$(console_mark)
+type_text "ping -c 8 127.0.0.1
+echo whole line
+ech"
+wait_for_console "^e\{0,1\}c\{0,1\}h\{0,1\}whole line" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "a whole line typed ahead was lost"; }
+type_text "o half line
+"
+wait_for_console "^half line" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "the half line typed after a whole one was lost"; }
+
 # Ctrl-C interrupts the foreground command (ADR 0006, section 4; #1076).
 # cat waits for a line at the console, and doesn't handle Interrupt, so
 # Interrupt ends it: petal says it was interrupted, and prompts again.

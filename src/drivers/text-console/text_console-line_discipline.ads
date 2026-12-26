@@ -54,11 +54,12 @@ package Text_Console.Line_Discipline is
    function Editing return Boolean;
 
    procedure Set_Editing (Enabled : Boolean);
-   --  Turn line editing on or off. Keys that haven't been read are
-   --  dropped when it is turned on. When it is turned off, what was typed
-   --  and not read becomes keys, in order: the complete lines, an end of
-   --  file, and the line being typed, which is erased from the screen
-   --  (#1576).
+   --  Turn line editing on or off. When it is turned on, the keys that
+   --  haven't been read become the line being typed, in order, and are
+   --  echoed, except a Ctrl-C, which is dropped (#2284). When it is
+   --  turned off, what was typed and not read becomes keys, in order:
+   --  the complete lines, an end of file, and the line being typed,
+   --  which is erased from the screen (#1576).
 
    procedure Set_Echo (Enabled : Boolean);
    --  Echo what is typed, with line editing on, or not.

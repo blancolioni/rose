@@ -104,6 +104,12 @@ package body Text_Console.Line_Discipline is
 
    procedure Echo (Text : String);
 
+   procedure Edit_Key
+     (Key       : Rose.Keys.Key_Code;
+      Modifiers : Rose.Keys.Modifier_Set);
+   --  Take in Key with line editing on: add it to the line being typed,
+   --  and echo it, or act on it if it is a control character.
+
    procedure Rub_Out;
    --  Remove the last character of the line being typed, all of its
    --  bytes, and erase it from the screen.
@@ -196,74 +202,15 @@ package body Text_Console.Line_Discipline is
 
    function Echoing return Boolean is (Echo_Input);
 
-   -------------
-   -- Editing --
-   -------------
+   --------------
+   -- Edit_Key --
+   --------------
 
-   function Editing return Boolean is (Line_Editing);
-
-   ---------------
-   -- End_Input --
-   ---------------
-
-   procedure End_Input is
-   begin
-      Drop_Input;
-      if Line_Editing then
-         End_Of_File := True;
-      else
-         Keys (First_Key) := (Rose.Keys.Key_Code (EOT), 0);
-         Key_Count := 1;
-      end if;
-   end End_Input;
-
-   ----------------------
-   -- Forget_First_Key --
-   ----------------------
-
-   procedure Forget_First_Key is
-   begin
-      Keys (First_Key) := (others => <>);
-      First_Key := First_Key + 1;
-      Key_Count := Key_Count - 1;
-   end Forget_First_Key;
-
-   ---------------
-   -- Key_Ready --
-   ---------------
-
-   function Key_Ready return Boolean is
-   begin
-      return not Line_Editing and then Key_Count > 0;
-   end Key_Ready;
-
-   ------------
-   -- On_Key --
-   ------------
-
-   procedure On_Key
+   procedure Edit_Key
      (Key       : Rose.Keys.Key_Code;
       Modifiers : Rose.Keys.Modifier_Set)
    is
    begin
-      if not Line_Editing then
-
-         --  Ctrl-C is a key only for a program that ignores Interrupt,
-         --  such as kilo, or when no one is to be sent it, as when the
-         --  terminal front end reads a line: otherwise it interrupts the
-         --  program that has the terminal (#1579).
-
-         if Key = Rose.Keys.Key_Code (ETX) and then Interrupt then
-            return;
-         end if;
-
-         if Key_Count < Max_Keys then
-            Keys (First_Key + Key_Index (Key_Count)) := (Key, Modifiers);
-            Key_Count := Key_Count + 1;
-         end if;
-         return;
-      end if;
-
       --  Line editing builds lines of UTF-8 from characters (#742).
       --  Named keys and keys typed with Alt are ignored.
 
@@ -335,6 +282,77 @@ package body Text_Console.Line_Discipline is
                null;
          end case;
       end;
+   end Edit_Key;
+
+   -------------
+   -- Editing --
+   -------------
+
+   function Editing return Boolean is (Line_Editing);
+
+   ---------------
+   -- End_Input --
+   ---------------
+
+   procedure End_Input is
+   begin
+      Drop_Input;
+      if Line_Editing then
+         End_Of_File := True;
+      else
+         Keys (First_Key) := (Rose.Keys.Key_Code (EOT), 0);
+         Key_Count := 1;
+      end if;
+   end End_Input;
+
+   ----------------------
+   -- Forget_First_Key --
+   ----------------------
+
+   procedure Forget_First_Key is
+   begin
+      Keys (First_Key) := (others => <>);
+      First_Key := First_Key + 1;
+      Key_Count := Key_Count - 1;
+   end Forget_First_Key;
+
+   ---------------
+   -- Key_Ready --
+   ---------------
+
+   function Key_Ready return Boolean is
+   begin
+      return not Line_Editing and then Key_Count > 0;
+   end Key_Ready;
+
+   ------------
+   -- On_Key --
+   ------------
+
+   procedure On_Key
+     (Key       : Rose.Keys.Key_Code;
+      Modifiers : Rose.Keys.Modifier_Set)
+   is
+   begin
+      if not Line_Editing then
+
+         --  Ctrl-C is a key only for a program that ignores Interrupt,
+         --  such as kilo, or when no one is to be sent it, as when the
+         --  terminal front end reads a line: otherwise it interrupts the
+         --  program that has the terminal (#1579).
+
+         if Key = Rose.Keys.Key_Code (ETX) and then Interrupt then
+            return;
+         end if;
+
+         if Key_Count < Max_Keys then
+            Keys (First_Key + Key_Index (Key_Count)) := (Key, Modifiers);
+            Key_Count := Key_Count + 1;
+         end if;
+         return;
+      end if;
+
+      Edit_Key (Key, Modifiers);
    end On_Key;
 
    ----------------
@@ -442,8 +460,25 @@ package body Text_Console.Line_Discipline is
 
    begin
       if Enabled and then not Line_Editing then
+
+         --  What was typed with line editing off and not read becomes
+         --  the line being typed, in order, as if it were typed now
+         --  (#2284). A front end's line editor turns line editing on for
+         --  the command it runs as soon as it has read a line, and what
+         --  was typed after that line is the start of the next. A Ctrl-C
+         --  was kept as a key only because it reached no one (#1579):
+         --  sent now, it would interrupt the command that is starting,
+         --  so it is dropped.
+
          while Key_Count > 0 loop
-            Forget_First_Key;
+            declare
+               Press : constant Key_Press := Keys (First_Key);
+            begin
+               Forget_First_Key;
+               if Press.Key /= Rose.Keys.Key_Code (ETX) then
+                  Edit_Key (Press.Key, Press.Modifiers);
+               end if;
+            end;
          end loop;
 
       elsif not Enabled and then Line_Editing then
