@@ -8,6 +8,7 @@ with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Replacement;
 with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Records.Sequence;
@@ -151,6 +152,15 @@ package Tests.Registry is
        .Replacer_Client;
    --  The shared clients of Remote_Hosts, Network_Status, Resolver, Http,
    --  Timer and Replacer.
+
+   function Start_Replacement
+     (Control : Rose.Capabilities.Capability)
+      return Rose.Interfaces.Processes.Replacement.Replacement_Object'Class;
+   --  The Replacer's Replace_Process (Control). Mem refuses it with
+   --  Request_Would_Block until a checkpoint has made room for the
+   --  handover (#2122), so this waits on the timer and asks again, as
+   --  Rose.Limits.Replacement_Room_Waits says (#2263). Raises
+   --  Rose.Interfaces.Objects.Invocation_Error if it still fails.
 
    function Commands return Rose.Capabilities.Capability;
    --  The command registry's Commands interface, which Run_Self_Tests is

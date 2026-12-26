@@ -63,11 +63,12 @@ package body Restore.Replacing is
    --  How long to wait between asking whether the old version is between
    --  calls, and how many times: about two seconds in all
 
-   Room_Wait_Milliseconds : constant := 100;
-   Room_Waits             : constant := 1_200;
+   Room_Wait_Milliseconds : constant :=
+                              Rose.Limits.Replacement_Room_Wait_Milliseconds;
+   Room_Waits             : constant := Rose.Limits.Replacement_Room_Waits;
    --  How long to wait between asking mem again to start a replacement
    --  that it refused until a checkpoint has made room for the handover
-   --  (#2122), and how many times: about two minutes in all
+   --  (#2122), and how many times
 
    Waited_For_Room : Boolean := False;
    --  This update has said that it waits for a checkpoint
