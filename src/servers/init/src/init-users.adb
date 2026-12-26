@@ -891,6 +891,8 @@ package body Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Http            : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
@@ -920,21 +922,30 @@ package body Init.Users is
 
       --  Its roles' caps, as src/drivers/http/rose-core-http.idl declares
       --  them, each named (ADR 0052): Create_Endpoint and Create_Signal,
-      --  which it gives each http_reader, and Cap_Set_Service, for its
-      --  handover to a new version (#1094); its argument Reader_Launch;
+      --  which it gives each http_reader, with Random and Clock, which
+      --  https needs (#1865), and Cap_Set_Service, for its handover to a
+      --  new version (#1094); its argument Reader_Launch;
       --  and its results Service and Control. Control is its Replaceable
       --  interface, which an update finds for itself, so init doesn't
-      --  keep it.
+      --  keep it. There are more than four caps, so they are named first
+      --  and sent together.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Create_Endpoint", Create_Endpoint);
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Create_Signal",
-         Rose.Init_Capabilities.Create_Signal_Cap);
-      Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
-      Rose.Launch_Calls.Send_Cap (Params, "Reader_Launch", Reader_Launch);
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Random_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Reader_Launch");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Rose.Init_Capabilities.Create_Signal_Cap,
+          Cap_Sets,
+          Random,
+          Clock,
+          Reader_Launch));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);

@@ -39,6 +39,10 @@ package body Http_Server is
 
    Create_Signal_Cap : Rose.Capabilities.Capability :=
                          Rose.Capabilities.Null_Capability;
+   Random_Cap        : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+   Clock_Cap         : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
    Launcher          : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
    --  What each transfer is launched with. The launcher is never closed,
    --  which would delete the launch cap.
@@ -175,12 +179,16 @@ package body Http_Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Create_Signal   : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Reader_Launch   : Rose.Capabilities.Capability;
       Service         : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
       Create_Signal_Cap := Create_Signal;
+      Random_Cap := Random;
+      Clock_Cap := Clock;
       Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Reader_Launch);
 
       if Taken_Over then
@@ -359,6 +367,8 @@ package body Http_Server is
            (Endpoint        => Endpoint,
             Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
             Create_Signal   => Create_Signal_Cap,
+            Random_Service  => Random_Cap,
+            Clock_Service   => Clock_Cap,
             Service         => Item.Service,
             Host            => To_String (Item.Host_Field),
             Path            => To_String (Item.Target),

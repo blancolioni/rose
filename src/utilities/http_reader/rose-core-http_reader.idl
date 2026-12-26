@@ -1,4 +1,6 @@
-command Rose.Core.Http_Reader : Caps.Create_Endpoint, Caps.Create_Signal
+command Rose.Core.Http_Reader
+  : Caps.Create_Endpoint, Caps.Create_Signal, Entropy.Random_Service,
+    Time.Clock_Service
   with Summary     => "Read the body of one HTTP response.",
        Description => """
           Http_Reader makes one HTTP transfer for the http scheme (ADR
@@ -14,6 +16,13 @@ command Rose.Core.Http_Reader : Caps.Create_Endpoint, Caps.Create_Signal
           or when the far end closes the connection if there is no
           Content-Length. Releasing the reader closes the connection and
           ends Http_Reader.
+          Given Anchors, it speaks https (ADR 0071): before the request,
+          it makes the TLS handshake on the connection, trusting the PEM
+          certificates that Anchors reads, with random values from its
+          Random role and the time from its Clock, and checks the
+          certificate against the host. A failed handshake fails the
+          first read, with the reason, as other errors do. The keys are
+          in this process alone, and end with it.
           """,
        Server      => Http_Reader_Server.Start_Server
 is
@@ -24,6 +33,8 @@ is
                   & " isn't 80";
    Path : in String
      with Help => "the request target: the URL's path and query";
+   Anchors : in Streams.Readable := null
+     with Help => "the PEM certificates that https trusts; null for http";
    Output : out Streams.Releasable_Reader
      with Help => "the body; releasing it ends the transfer";
 end Rose.Core.Http_Reader;
