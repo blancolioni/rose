@@ -167,6 +167,9 @@ jobs:
       - name: Test the resolver's protocol code
         run: make test-dns
 
+      - name: Test the NTP client's protocol code
+        run: make test-ntp
+
       - name: Test the random driver's pool and generator
         run: make test-random
 

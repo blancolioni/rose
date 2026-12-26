@@ -249,6 +249,7 @@ all:
     test-ps2 \
     test-net \
     test-dns \
+    test-ntp \
     test-http \
     test-aragain \
     test-scheme-forms \
@@ -598,6 +599,13 @@ test-net:
 test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns
+
+# The tests of the NTP client's protocol code: its requests and the
+# replies to them, and the choice among servers' answers (#1881, ADR
+# 0072), built and run on the host, in a few seconds.  CI runs them.
+test-ntp:
+	cd src/drivers/ntp/tests && gprbuild -q -P ntp_tests.gpr \
+	    && ./build/test_ntp
 
 # The tests of the http scheme's code (#1382): http_reader's request
 # and the head of a response, and http's URLs, and serve's requests and
