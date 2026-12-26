@@ -127,6 +127,28 @@ PACKAGE_TEST_KEY=build/package-keys/test
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     package-test-other-key.zip package-test-other-target.zip
 PACKAGE_OTHER_KEY=build/package-keys/other
+# aragain's package, Games.Aragain (ADR 0077, section 8; #2079): the first
+# that the install media installs, with the command aragain alone. Its
+# version is the one that its package's IDL gives, so that petal, which
+# reads a command's package and version from its metadata, finds its
+# major. Zork I stays in the base library (stories/zork1.z3).
+ARAGAIN_VERSION := $(shell sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' \
+    interfaces/games-aragain.idl)
+ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
+# Where a command of a package is put, stripped, for its archive: never
+# in build/ARCH/install, so that it reaches a system only in its package.
+PACKAGED_DIR=build/$(ARCH)/packaged
+# The packages that the install media carries (ADR 0077, section 8;
+# #2079), each NAME=ARCHIVE: install-packages copies ARCHIVE to
+# build/ARCH/install/packages/NAME.zip, which the install list's line
+# "NAME package install" installs. MEDIA_PACKAGE_TARGETS are the targets
+# that make the archives, and PACKAGED_UTILITIES the UTILITIES that are
+# the packages' commands, which reach a system in an archive, so the
+# install list doesn't name them.
+MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE)
+MEDIA_PACKAGE_TARGETS=aragain-package
+PACKAGED_UTILITIES=aragain
+MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
 PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
@@ -134,6 +156,9 @@ PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
     $(wildcard src/utilities/*/Makefile)))
+# The utilities that the install list installs from /rose/install/bin: all
+# but the packages' commands.
+BASE_UTILITIES=$(filter-out $(PACKAGED_UTILITIES),$(UTILITIES))
 
 # The boot modules are the ones boot.yaml lists (#374), which is also where
 # the GRUB menus' module2 lines come from.
@@ -147,7 +172,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -168,7 +193,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -213,7 +238,8 @@ INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
 
 check-install-list:
 	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
-	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)"
+	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)" \
+	    "$(MEDIA_PACKAGE_NAMES)" "$(PACKAGED_UTILITIES)"
 
 install-list: $(INSTALL_DIR)/list
 
@@ -664,7 +690,7 @@ package-probe: config interfaces version user-library
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
-$(UTILITIES): %:
+$(BASE_UTILITIES): %:
 	mkdir -p $(INSTALL_DIR)/bin/
 	$(MAKE) -C src/utilities/$@
 	strip -o $(INSTALL_DIR)/bin/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
@@ -673,6 +699,24 @@ $(UTILITIES): %:
 	else \
 	  rm -f $(INSTALL_DIR)/bin/$@.caps; \
 	fi
+
+# A package's command (#2079) is built with its own Makefile's target,
+# which doesn't copy it to build/ARCH/drivers as "all" does, and stripped
+# into PACKAGED_DIR, with its caps file, if it has one, for its archive.
+# A copy that an earlier build left in the install, or in the drivers that
+# go to the ISO, is removed: it reaches a system only in its package.
+
+$(PACKAGED_UTILITIES): %:
+	mkdir -p $(PACKAGED_DIR)
+	$(MAKE) -C src/utilities/$@ $@
+	strip -o $(PACKAGED_DIR)/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
+	if [ -f src/utilities/$@/$@.caps ]; then \
+	  cp src/utilities/$@/$@.caps $(PACKAGED_DIR)/$@.caps; \
+	else \
+	  rm -f $(PACKAGED_DIR)/$@.caps; \
+	fi
+	rm -f $(INSTALL_DIR)/bin/$@ $(INSTALL_DIR)/bin/$@.caps \
+	    $(INSTALL_DIR)/drivers/$@ $(DRIVERDIR)/$@ images/$(ARCH)/drivers/$@
 
 # The images of init's test of exec's Update copying an installed image's
 # matching pages (#1110), made from replaceable_test's. They are not in the
@@ -827,6 +871,27 @@ leander-package: leander library $(PACKAGE_TEST_KEY).key
 	    --store 'library/*.skix'
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(LEANDER_PACKAGE)
+
+# The packages that the install media carries (#2079), in
+# build/ARCH/install/packages, which is made again each time, so that a
+# package taken out of MEDIA_PACKAGES isn't left there.
+install-packages: $(MEDIA_PACKAGE_TARGETS)
+	rm -rf $(INSTALL_DIR)/packages
+	mkdir -p $(INSTALL_DIR)/packages
+	for p in $(MEDIA_PACKAGES); do \
+	    cp $${p#*=} $(INSTALL_DIR)/packages/$${p%%=*}.zip || exit 1; \
+	done
+
+aragain-package: aragain $(PACKAGE_TEST_KEY).key
+	test -n "$(ARAGAIN_VERSION)" || { \
+	    echo "aragain-package: interfaces/games-aragain.idl has no" \
+	        "Version"; exit 1; }
+	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
+	    --package Games.Aragain --version $(ARAGAIN_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --command aragain=$(PACKAGED_DIR)/aragain
+	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
+	    $(ARAGAIN_PACKAGE)
 
 $(PACKAGE_TEST_KEY).key:
 	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)

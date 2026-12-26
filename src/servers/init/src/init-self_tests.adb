@@ -1772,6 +1772,14 @@ package body Init.Self_Tests is
       Library  : Directories.Directory_Client;
       View     : Observers.Observer_Client;
 
+      Below_E   : Natural := 0;
+      Below_Pet : Natural := 0;
+      Below_Zzz : Natural := 0;
+      --  The commands of installed packages that the layer lists and the
+      --  registry doesn't, before "e", "pet" and "zzz": the packages
+      --  that the install list installed (#2079). Same_Names counts
+      --  them.
+
       function Cap_Count return Natural;
       --  The caps that the packages process holds, as View sees them, or
       --  0 if it can't be found.
@@ -1789,19 +1797,28 @@ package body Init.Self_Tests is
       function Installs (Name : String) return Boolean;
       --  Whether the layer installs the archive Name, from Tests.
 
-      function Nothing_Installed return Boolean;
-      --  Whether the layer lists no package and has no test command.
+      function Test_Package_Listed return Boolean;
+      --  Whether the layer lists the test package, in any major.
+
+      function Test_Package_Gone return Boolean;
+      --  Whether the layer doesn't list the test package and has no test
+      --  command. The install list's packages stay (#2079).
 
       function Reads_Hello return Boolean;
       --  Whether Library has hello.txt, with Hello_Text in it.
 
       function Same_Names return Boolean;
-      --  Whether the layer and the registry give the same name at each
-      --  position, up to the first empty one, and there is at least one.
+      --  Whether the layer gives the registry's names, in order, up to
+      --  the first empty one, with the installed packages' commands
+      --  among them, and there is at least one. It sets Below_E,
+      --  Below_Pet and Below_Zzz.
 
-      function Same_Positions (From : String) return Boolean;
-      --  Whether the layer and the registry give the same position for
-      --  From.
+      function Same_Positions
+        (From  : String;
+         Extra : Natural)
+         return Boolean;
+      --  Whether the layer's position for From is the registry's, after
+      --  Extra commands of packages before it.
 
       function Finds (Name : String) return Boolean;
       --  Whether the layer finds the command Name, and gives its launch
@@ -1908,19 +1925,6 @@ package body Init.Self_Tests is
          return Ok;
       end Installs;
 
-      -----------------------
-      -- Nothing_Installed --
-      -----------------------
-
-      function Nothing_Installed return Boolean is
-         Text : String (1 .. 64);
-         Last : Natural;
-      begin
-         Layers.Installed_At (Layer, 1, Text, Last);
-         return not Layers.Has_Error and then Last = 0
-           and then not Finds (Test_Command);
-      end Nothing_Installed;
-
       -----------------
       -- Reads_Hello --
       -----------------
@@ -1974,7 +1978,7 @@ package body Init.Self_Tests is
            and then not Installs ("package-test-other-target.zip")
            and then Installs (Test_Archive);
          Layers.Remove (Layer, Test_Package, "1");
-         return Ok and then not Layers.Has_Error and then Nothing_Installed;
+         return Ok and then not Layers.Has_Error and then Test_Package_Gone;
       end Round;
 
       ----------------
@@ -1986,20 +1990,51 @@ package body Init.Self_Tests is
          Mine_Last   : Natural;
          Theirs      : String (1 .. 64);
          Theirs_Last : Natural;
+         Next        : Positive := 1;
+         --  The registry's position that the layer's next name must be,
+         --  unless it is a package's command.
       begin
+         Below_E := 0;
+         Below_Pet := 0;
+         Below_Zzz := 0;
+
          for Position in 1 .. Most_Names loop
             Layers.Name_At (Layer, Position, Mine, Mine_Last);
             if Layers.Has_Error then
                return False;
             end if;
-            Registries.Name_At (Registry, Position, Theirs, Theirs_Last);
-            if Registries.Has_Error
-              or else Mine (1 .. Mine_Last) /= Theirs (1 .. Theirs_Last)
-            then
+            Registries.Name_At (Registry, Next, Theirs, Theirs_Last);
+            if Registries.Has_Error then
                return False;
             end if;
-            if Mine_Last = 0 then
-               return Position > 1;
+            if Mine (1 .. Mine_Last) = Theirs (1 .. Theirs_Last) then
+               if Mine_Last = 0 then
+                  return Position > 1;
+               end if;
+               Next := Next + 1;
+            elsif Mine_Last = 0 then
+
+               --  The layer stopped before the registry did.
+
+               return False;
+            else
+
+               --  A command of an installed package, which only the
+               --  layer has.
+
+               declare
+                  Name : String renames Mine (1 .. Mine_Last);
+               begin
+                  if Name < "e" then
+                     Below_E := Below_E + 1;
+                  end if;
+                  if Name < "pet" then
+                     Below_Pet := Below_Pet + 1;
+                  end if;
+                  if Name < "zzz" then
+                     Below_Zzz := Below_Zzz + 1;
+                  end if;
+               end;
             end if;
          end loop;
          return False;
@@ -2009,7 +2044,11 @@ package body Init.Self_Tests is
       -- Same_Positions --
       --------------------
 
-      function Same_Positions (From : String) return Boolean is
+      function Same_Positions
+        (From  : String;
+         Extra : Natural)
+         return Boolean
+      is
          Mine : constant Natural := Layers.First_Position (Layer, From);
       begin
          if Layers.Has_Error then
@@ -2019,7 +2058,8 @@ package body Init.Self_Tests is
             Theirs : constant Natural :=
               Registries.First_Position (Registry, From);
          begin
-            return not Registries.Has_Error and then Mine = Theirs;
+            return not Registries.Has_Error
+              and then Mine = Theirs + Extra;
          end;
       end Same_Positions;
 
@@ -2041,6 +2081,38 @@ package body Init.Self_Tests is
          Init.Calls.Send_String (Standard_Output, Text (First .. Text'Last));
       end Send_Decimal;
 
+      -----------------------
+      -- Test_Package_Gone --
+      -----------------------
+
+      function Test_Package_Gone return Boolean is
+      begin
+         return not Test_Package_Listed and then not Finds (Test_Command);
+      end Test_Package_Gone;
+
+      -------------------------
+      -- Test_Package_Listed --
+      -------------------------
+
+      function Test_Package_Listed return Boolean is
+         Text : String (1 .. 64);
+         Last : Natural;
+         Size : constant Natural := Test_Package'Length;
+      begin
+         for Position in 1 .. Most_Names loop
+            Layers.Installed_At (Layer, Position, Text, Last);
+            if Layers.Has_Error or else Last = 0 then
+               return False;
+            elsif Last > Size
+              and then Text (1 .. Size) = Test_Package
+              and then Text (Size + 1) = ' '
+            then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Test_Package_Listed;
+
    begin
       if Packages = Rose.Capabilities.Null_Capability
         or else Commands = Rose.Capabilities.Null_Capability
@@ -2056,31 +2128,28 @@ package body Init.Self_Tests is
       Check ("the first position is 1", Layers.First_Position (Layer, "") = 1
              and then not Layers.Has_Error);
       Check ("positions are the registry's",
-             Same_Positions ("e") and then Same_Positions ("pet")
-             and then Same_Positions ("zzz"));
+             Same_Positions ("e", Below_E)
+             and then Same_Positions ("pet", Below_Pet)
+             and then Same_Positions ("zzz", Below_Zzz));
       Check ("finds a base command", Finds ("echo"));
       Check ("refuses an unknown command",
              not Finds ("no-such-command"));
 
-      declare
-         Text : String (1 .. 64);
-         Last : Natural;
-      begin
-         Layers.Installed_At (Layer, 1, Text, Last);
-         Check ("no package is installed",
-                not Layers.Has_Error and then Last = 0);
-      end;
+      --  The install list's packages are installed (#2079), and the
+      --  test package isn't yet.
+
+      Check ("the test package isn't installed", Test_Package_Gone);
 
       declare
          Directory : constant
            Rose.Interfaces.Files.Directory.Client.Directory_Client :=
-             Layers.Library (Layer, "Language.Leander", "1");
+             Layers.Library (Layer, Test_Package, "1");
          pragma Unreferenced (Directory);
       begin
          Check ("has no package's library", Layers.Has_Error);
       end;
 
-      Layers.Remove (Layer, "Language.Leander", "1");
+      Layers.Remove (Layer, Test_Package, "1");
       Check ("refuses to remove a package", Layers.Has_Error);
 
       --  Installs, from the library's rose-core-tests (#2193).
@@ -2094,7 +2163,7 @@ package body Init.Self_Tests is
                 not Installs ("package-test-other-key.zip"));
          Check ("refuses the other target",
                 not Installs ("package-test-other-target.zip"));
-         Check ("still has nothing installed", Nothing_Installed);
+         Check ("still hasn't installed it", Test_Package_Gone);
 
          --  An install and a remove, and the refusals, again: the first
          --  time, the server's clients make the caps for their operations,
@@ -2132,13 +2201,9 @@ package body Init.Self_Tests is
             Text : String (1 .. 64);
             Last : Natural;
          begin
-            Layers.Installed_At (Layer, 1, Text, Last);
-            Check ("lists the test package",
-                   not Layers.Has_Error
-                   and then Text (1 .. Last) = Test_Package & " 1 1.0.0");
-            Layers.Installed_At (Layer, 2, Text, Last);
-            Check ("lists one package",
-                   not Layers.Has_Error and then Last = 0);
+            --  The install list's packages are listed too (#2079).
+
+            Check ("lists the test package", Test_Package_Listed);
             Layers.Name_At
               (Layer, Layers.First_Position (Layer, Test_Command),
                Text, Last);

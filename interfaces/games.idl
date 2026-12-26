@@ -1,0 +1,17 @@
+--  Games, each with a package of its own under this one, which is
+--  installed from its archive rather than with the base system (ADR
+--  0077): aragain's is Games.Aragain (#2079).
+
+package Games
+  with Title       => "Rose games",
+       Version     => "1.0.0",
+       Copyright   => "Copyright (C) 2018-2026 Fraser Wilson",
+       Authors     => "Fraser Wilson",
+       License     => """
+          License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+          This is free software: you are free to change and redistribute it.
+          There is NO WARRANTY, to the extent permitted by law.
+          """,
+       Help_Footer => "Rose games: {command} is part of Rose."
+is
+end Games;

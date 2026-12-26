@@ -196,6 +196,16 @@ grep -q "hold_tasks: running two tasks: ok" "$CONSOLE" \
 grep -q "restore: copying: stories/zork1.z3: done" "$CONSOLE" \
     || fail "restore did not copy stories/zork1.z3 to the library"
 
+# aragain's package, Games.Aragain (ADR 0077, section 8; #2079): restore
+# gives init the archive from /rose/install/packages, and init gives it
+# to the packages server, which installs it for the system's layer.
+grep -q "restore: installing package: games-aragain: done" "$CONSOLE" \
+    || { grep "installing package\|install package\|installed package" \
+             "$CONSOLE"; \
+         fail "restore did not install aragain's package"; }
+grep -q "init: installed package games-aragain" "$CONSOLE" \
+    || fail "init did not install aragain's package"
+
 # Leander's Prelude, in the library directory of its package (#1483).
 grep -q "restore: copying: language-leander/modules/Prelude.hs: done" \
     "$CONSOLE" \
@@ -1152,7 +1162,8 @@ fi
 # aragain, the Z-code interpreter (#1288), takes a story file. Given
 # //system/version, which isn't one, it fails before it takes over the
 # screen, saying so, and petal carries on. Playing the story in
-# //library is #1290.
+# //library is #1290. Petal finds aragain in the system's packages, since
+# it comes in its package, Games.Aragain (#2079).
 echo "Giving aragain a file that isn't a story"
 check_section aragain 30
 if ! in_section "isn.t a Z-machine story"; then
@@ -1169,6 +1180,10 @@ in_section "^library  *directory " \
     || fail "list //system does not show the library"
 in_section "^packages  *directory " \
     || fail "list //system does not show the packages server's archives"
+# aragain's package, which the install media installed (#2079): its
+# archive. It has no library files, so nothing is linked in //library.
+in_section "^games-aragain-1-1.0.0.zip " \
+    || fail "list //system/packages does not show aragain's archive"
 # Hold_packages installed the test package again after its removal.
 in_section "^rose-core-package-test-1-1.0.0.zip " \
     || fail "list //system/packages does not show the test package's archive"

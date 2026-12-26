@@ -2,18 +2,24 @@
 """Check the install list (#1100) against the build.
 
 usage: check-install-list LIST INSTALLER_ADS DRIVERS UTILITIES LIBRARY
+    PACKAGES PACKAGED
 
 LIST is src/servers/restore/install.list, which the build copies to
 /rose/install/list, and restore-install reads. INSTALLER_ADS is
 restore-installer.ads, whose Install_Flag type gives the flags' names,
 and whose Max_List_Size is the biggest list that restore-install reads.
 DRIVERS, UTILITIES and LIBRARY are the top Makefile's lists, each one
-argument.
+argument. PACKAGES is the packages whose archives the build puts in
+build/ARCH/install/packages, each as NAME for NAME.zip, and PACKAGED is
+the UTILITIES that are commands of those packages, which reach a system
+in a package's archive, and so aren't in the list (ADR 0077, section 8;
+#2079).
 
 Each line must be one that restore-install reads, and the list must name
 each program the build installs, once, in its category (DRIVERS in
-drivers, UTILITIES in bin), and each file of LIBRARY, once, in library
-with the action copy (ADR 0050), and nothing else. A library file can't
+drivers, UTILITIES but PACKAGED in bin), each file of LIBRARY, once, in
+library with the action copy (ADR 0050), and each of PACKAGES, once, in
+package with the action install and no flags, and nothing else. A library file can't
 be in a directory cache in a package's directory, library/<package>/cache,
 which is reserved for package state (ADR 0060). A program with requires_usb
 must come after the one with provides_usb (ADR 0070, #2012), which is
@@ -62,14 +68,21 @@ def max_list_size(ads_path):
 
 
 def main():
-    if len(sys.argv) != 6:
-        sys.exit(__doc__.strip().splitlines()[2])
-    list_path, ads_path, drivers, utilities, library = sys.argv[1:]
+    if len(sys.argv) != 8:
+        sys.exit("\n".join(__doc__.strip().splitlines()[2:4]))
+    (list_path, ads_path, drivers, utilities, library, packages,
+     packaged) = sys.argv[1:]
     flags = flag_names(ads_path)
     limit = max_list_size(ads_path)
+    in_packages = set(packaged.split())
+    for name in sorted(in_packages - set(utilities.split())):
+        sys.exit(f"check-install-list: {name} is in PACKAGED, but not in "
+                 f"UTILITIES")
     expected = {name: "drivers" for name in drivers.split()}
-    expected.update({name: "bin" for name in utilities.split()})
+    expected.update({name: "bin" for name in utilities.split()
+                     if name not in in_packages})
     expected.update({name: "library" for name in library.split()})
+    expected.update({name: "package" for name in packages.split()})
 
     problems = []
     seen = {}
@@ -118,6 +131,16 @@ def main():
                 problem(number,
                         "a library file's only flags are test_only, "
                         "display_only and zip_archive")
+        elif category == "package":
+            if len(name) > MAX_NAME:
+                problem(number, "the name is too long")
+            if name.startswith(".") or "/" in name:
+                problem(number,
+                        f"{name}: a name can't start with . or have /")
+            if action != "install":
+                problem(number, "a package's action is install")
+            if line_flags:
+                problem(number, "a package has no flags")
         else:
             if len(name) > MAX_NAME:
                 problem(number, "the name is too long")
@@ -182,7 +205,11 @@ def main():
             problem(number, f"{name} is already on line {seen[name]}")
             continue
         seen[name] = number
-        if name not in expected:
+        if name in in_packages:
+            problem(number,
+                    f"{name} is a package's command, which its archive "
+                    f"installs (PACKAGED)")
+        elif name not in expected:
             problem(number, f"{name} is in neither DRIVERS nor UTILITIES")
         elif expected[name] != category:
             problem(number, f"{name} is in {expected[name]}, not {category}")

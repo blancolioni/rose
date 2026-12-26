@@ -7,14 +7,17 @@ package Restore.Installer is
    --  bytes. A program's line is about 50 bytes. check-install-list reads
    --  this, and fails the build when the list is bigger (#1810).
 
-   type Install_Action is (Launch, Save, Copy);
+   type Install_Action is (Launch, Save, Copy, Install);
    --  Copy is for a file of the library (ADR 0050), which init copies
    --  to the same path in the library directory. Its only flags are
    --  Test_Only, for a file that only a test install copies,
    --  Display_Only, for one that a text-only install leaves out, and
    --  Zip_Archive, for a zip archive that init creates as a file of the
-   --  zip kind, which is a directory (ADR 0074; #2162). Init reads the
-   --  action's position, so they keep their order.
+   --  zip kind, which is a directory (ADR 0074; #2162). Install is for
+   --  a package's archive, NAME.zip in /rose/install/packages, which
+   --  init gives the packages server for the system's layer (ADR 0077,
+   --  section 8; #2079). It has no flags. Init reads the action's
+   --  position, so they keep their order.
 
    type Install_Flag is
      (Provides_Keyboard_Interface,
@@ -178,8 +181,9 @@ package Restore.Installer is
        .File_System_Client);
    --  Install the programs that the install list, /rose/install/list
    --  in File_System, names (#1100), in its order, from /rose/install,
-   --  and give init the library's files (ADR 0050). A line of the list
-   --  that can't be read is refused, and the console says why.
+   --  give init the library's files (ADR 0050), and the packages'
+   --  archives (ADR 0077, section 8; #2079). A line of the list that
+   --  can't be read is refused, and the console says why.
 
    procedure Update
      (File_System : Rose.Interfaces.Files.File_System.Client
@@ -195,6 +199,7 @@ package Restore.Installer is
    --  process holds their launch caps, which launch the newest version
    --  once the old one is retired (#902). Then each restored server that
    --  implements Replaceable is replaced with the new version of its
-   --  program (Restore.Replacing, #830).
+   --  program (Restore.Replacing, #830). The packages' archives are left
+   --  as they are: updating the system's packages is #2088.
 
 end Restore.Installer;
