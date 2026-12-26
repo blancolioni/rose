@@ -35,6 +35,7 @@ x509.txt, read by x509_test, which holds
       ski HEX | ski -
       aki HEX | aki -
       unknown_critical 0 | 1
+      unsupported_constraint 0 | 1    name or policy constraints
       end
 
 - the certificates that sign others, each child with its issuer:
@@ -78,6 +79,13 @@ KNOWN_EXTENSIONS = ["X509v3 Basic Constraints", "X509v3 Key Usage",
                     "X509v3 Subject Alternative Name",
                     "X509v3 Subject Key Identifier",
                     "X509v3 Authority Key Identifier"]
+
+#  Rose.X509 knows these, but Rose.X509.Paths refuses a chain with them.
+
+CONSTRAINT_EXTENSIONS = ["X509v3 Name Constraints",
+                         "X509v3 Policy Constraints",
+                         "X509v3 Policy Mappings",
+                         "X509v3 Inhibit Any Policy"]
 
 
 def run(*args, data=None):
@@ -257,9 +265,11 @@ def describe(name, pem):
         else:
             out.append(label + " -")
 
-    unknown = any(c and n not in KNOWN_EXTENSIONS
+    unknown = any(c and n not in KNOWN_EXTENSIONS + CONSTRAINT_EXTENSIONS
                   for n, (c, _) in extensions.items())
     out.append("unknown_critical " + ("1" if unknown else "0"))
+    constraint = any(n in CONSTRAINT_EXTENSIONS for n in extensions)
+    out.append("unsupported_constraint " + ("1" if constraint else "0"))
     out.append("end")
     return der, out
 

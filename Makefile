@@ -560,10 +560,11 @@ test-tls:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
 	    && ./obj/tls_test vectors
 
-# The tests of Rose.DER and Rose.X509 (#1861): DER made by hand, real and
-# made certificates field by field and signature by signature, malformed
-# ones, PEM, and every root in the host's own bundle, built and run on the
-# host.  CI runs them.
+# The tests of Rose.DER and Rose.X509 (#1861, #1862): DER made by hand,
+# real and made certificates field by field and signature by signature,
+# malformed ones, PEM, every root in the host's own bundle, host names,
+# and chains checked against anchors, built and run on the host.  CI runs
+# them.
 test-x509:
 	cd src/tests/x509 && gprbuild -q -P x509_test.gpr \
 	    && ./obj/x509_test vectors
