@@ -1,3 +1,5 @@
+with Rose.Interfaces.Objects;
+
 package body Test_Pipes is
 
    ---------------
@@ -62,6 +64,10 @@ package body Test_Pipes is
       Buffer : Stream_Element_Array)
    is
    begin
+      if Item.Refuse then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "Streams.Writer.Write";
+      end if;
       Item.Data (Item.Last + 1 .. Item.Last + Buffer'Length) := Buffer;
       Item.Last := Item.Last + Buffer'Length;
    end Write;

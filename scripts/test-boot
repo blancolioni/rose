@@ -824,7 +824,8 @@ in_section "longer-than-forty-characters" \
 # their list's header (#1755): list's, and sort's of list's, whose type
 # petal doesn't know, so only the records command checks it. ps's records
 # are refused, by petal, which knows their type, and by the records
-# command when sort writes them. Records can't be added to an ordinary
+# command when sort writes them, which fails sort with a message, not an
+# unhandled exception (#2114). Records can't be added to an ordinary
 # file that isn't empty.
 echo "Writing record files"
 check_section record-file 60
@@ -845,6 +846,10 @@ in_section "writes text, and 'record-test.list' is a record file" \
     || { show_section; fail "text over a record file was not refused"; }
 in_section "writes records of another type than 'record-test.list' holds" \
     || { show_section; fail "ps >> a record file of File_Info was not refused"; }
+in_section "^petal: sort: the output refused the list written to it" \
+    || { show_section; fail "sort did not report a refused write"; }
+in_section "unhandled exception" \
+    && { show_section; fail "a command in record-file-kinds ended in an unhandled exception"; }
 in_section "can't add records to 'text-test.txt', an ordinary file that isn't empty" \
     || { show_section; fail "records >> a text file were not refused"; }
 counts=$(show_section \
