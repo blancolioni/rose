@@ -1598,6 +1598,16 @@ in_section "^text file names passed" \
 in_section "^named: completed" \
     || { show_section; fail "the background text_file_test -n didn't complete"; }
 
+# An interface argument whose default is null (idle#191, #2301):
+# optional_argument_test is given the null cap for a FILE that is left
+# out, and the file when it is given.
+echo "An optional interface argument"
+check_section optional-argument 30
+in_section "^no file" \
+    || { show_section; fail "optional_argument_test without FILE did not get the null cap"; }
+in_section "^a file of [1-9][0-9]* bytes" \
+    || { show_section; fail "optional_argument_test was not given //system/version"; }
+
 # Ada.Directories (ADR 0056, #1331). directories_test works in the
 # directory adt, under the home directory: it creates a path, moves the
 # default directory, searches, renames, copies and deletes, then makes its

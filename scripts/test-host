@@ -22,7 +22,8 @@ status=0
 pass () { echo "PASS $1"; }
 fail () { echo "FAIL $1"; status=1; }
 
-for name in echo cat list touch copy mkdir remove rename date sort head; do
+for name in echo cat list touch copy mkdir remove rename date sort head \
+    optional_argument_test; do
   if [ ! -x "$UTILITIES/$name/build/host/bin/$name" ]; then
     echo "test-host: $name isn't built for the host (make host-commands)"
     exit 2
@@ -90,6 +91,23 @@ check "echo --help" "0 Usage: echo [OPTION]... [ARGUMENTS]..." \
 run echo --version
 check "echo --version" "0 echo (Rose core utilities)" \
   "$code $(echo "$out" | head -1 | cut -d' ' -f1-4)"
+
+# optional_argument_test (#2301): an interface argument whose default is
+# null may be left out, and the command tells by its cap.
+
+printf '12345' > "$WORK/five"
+run optional_argument_test
+check "an optional file left out" "0 no file" "$code $out"
+run optional_argument_test five
+check "an optional file given" "0 a file of 5 bytes" "$code $out"
+run optional_argument_test --file=five
+check "an optional file given by name" "0 a file of 5 bytes" "$code $out"
+run optional_argument_test nosuch
+check "an optional file that isn't there" "1" "$code"
+run optional_argument_test --help
+check "an optional file in the usage line" \
+  "0 Usage: optional_argument_test [FILE]" "$code $(echo "$out" | head -1)"
+rm -f "$WORK/five"
 
 # cat: a file, standard input, and a file that isn't there.
 

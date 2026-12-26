@@ -323,6 +323,7 @@ hold_pages         bin      save    test_only
 hold_packages      bin      save    test_only
 hold_transient     bin      save    test_only
 text_file_test     bin      save    test_only
+optional_argument_test  bin      save    test_only
 tree_contract      bin      save    test_only
 directories_test   bin      save    test_only
 state_test         bin      save    test_only

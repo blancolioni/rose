@@ -920,6 +920,9 @@ Each is the command's end of a pipe, and a command has at most one of each, and 
 Not given, petal passes the job's standard input or output: the console, or the file that \code{>} names.
 Given, petal opens the file named: a reader on it, or for an output a new version that replaces it and is committed when the command completes, as for \code{> FILE}.
 The command receives the stream's \code{Read} or \code{Write} cap, as for the role, unless an output has the aspect \code{As\_Interface}.
+\item \textbf{Optional interfaces.} Any other \code{in} interface argument of a command can default to \code{null}, as \code{Archive : in Files.File := null} (\issue[idle]{191}, \issue{2301}).
+It may be left out, and then the command is given the null cap for it, which it tests before using the argument, with the object's own cap function, as \code{File\_Cap (Archive) = Null\_Capability}.
+Not \code{out} arguments, and not a reader, which the shell opens.
 A stream argument can name what it carries, \code{Streams.Reader (Core.Files.File\_Info)}, and is then passed a cursor or writer of \code{Rose.Lists}, as a stream role that names a record is.
 \item \textbf{Generic commands.} \code{command Rose.Core.Sort (T)} declares a type parameter, and \code{(T as Core.Dates.Dated)} one bounded by a record (\issue[idle]{142}).
 An input that defaults to \code{Standard\_Input} carries \code{T}, \code{Input : in Streams.Reader (T) := Streams.Standard\_Input}, and its list's header says what \code{T} is; an output of \code{T} is started with the same header, so the record passes through.

@@ -501,7 +501,9 @@ package body Rose.Command_Line.Host is
       --  Defaults, as petal supplies them. A directory that isn't given is
       --  the current one, a reader that defaults to Standard_Input is
       --  standard input, and a writer that defaults to Standard_Output is
-      --  standard output (#1226): the host backing opens each for "".
+      --  standard output (#1226): the host backing opens each for "". An
+      --  interface that defaults to null isn't opened at all (#2301), so
+      --  its backing's caps are null, as they are on Rose.
 
       for Index in 1 .. Item.Argument_Count loop
          declare
@@ -514,6 +516,7 @@ package body Rose.Command_Line.Host is
             elsif Defaults_To_Standard_Input (Item, Argument)
               or else Is_Output_Stream (Item, Argument)
               or else Is_In_Directory (Item, Argument)
+              or else Defaults_To_Null (Item, Argument)
             then
                Values (Index).Is_Set := True;
             elsif Argument.Has_Default then

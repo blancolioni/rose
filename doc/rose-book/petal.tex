@@ -216,6 +216,7 @@ Sort a list of records by one of their fields.
 \label{_binding_arguments}
 
 Petal binds each word of the line to one of the command's arguments, then supplies the defaults, so the command always receives every argument it declares.
+An interface argument whose default is \code{null} that isn't given is passed as the null cap (\issue{2301}); \code{--help} shows it in brackets, as an argument with any other default.
 
 Options come first in meaning, though not necessarily in position:
 

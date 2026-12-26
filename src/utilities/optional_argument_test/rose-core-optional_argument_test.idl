@@ -1,0 +1,14 @@
+command Rose.Core.Optional_Argument_Test : Streams.Standard_Output
+  with Summary     => "Say whether an optional file was given, for the tests.",
+       Description => """
+          Optional_argument_test writes "no file" if FILE is left out, and
+          "a file of N bytes" if it is given. FILE is an interface
+          argument whose default is null (idle#191, #2301): the shell
+          gives the null cap for it when it is left out, and the command
+          tells by the cap. It tests optional interface arguments, which
+          florist's archive is (#2082).
+          """
+is
+   File : in Files.File := null
+     with Help => "the file to measure, if any";
+end Rose.Core.Optional_Argument_Test;

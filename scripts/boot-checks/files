@@ -156,6 +156,9 @@ text_file_test -n tft
 echo == text-files-named-job
 text_file_test -n tft &named
 wait named
+echo == optional-argument
+optional_argument_test
+optional_argument_test //system/version
 echo == directories
 directories_test adt
 echo == state
