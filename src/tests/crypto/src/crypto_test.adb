@@ -10,6 +10,7 @@ with ChaCha20_Tests;
 with ECDSA_Tests;
 with HKDF_Tests;
 with RSA_Tests;
+with X25519_Tests;
 
 with Rose.Crypto.AES;
 with Rose.Crypto.HKDF;
@@ -26,10 +27,11 @@ with Rose.Crypto.SHA_512;
 --  PBKDF2-HMAC-SHA-256; FIPS 197's for AES (#1857); Wycheproof's for RSA
 --  (#1859) and ECDSA (#1860) and HKDF, RFC 8439's for ChaCha20 (#1871),
 --  RFC 8439's and Wycheproof's for Poly1305 and ChaCha20-Poly1305
---  (#1856), and NIST's and Wycheproof's for AES-GCM (#1857), from
---  rsa.txt, ecdsa.txt, hkdf.txt, chacha20.txt, poly1305.txt,
---  chacha20_poly1305.txt and aes_gcm.txt in the directory that the
---  argument names, vectors by default. It runs on the host.
+--  (#1856), NIST's and Wycheproof's for AES-GCM (#1857), and RFC 7748's
+--  and Wycheproof's for X25519 (#1858), from rsa.txt, ecdsa.txt,
+--  hkdf.txt, chacha20.txt, poly1305.txt, chacha20_poly1305.txt,
+--  aes_gcm.txt and x25519.txt in the directory that the argument names,
+--  vectors by default. It runs on the host.
 
 procedure Crypto_Test is
 
@@ -405,6 +407,7 @@ begin
       ChaCha20_Poly1305_Tests
         (Directory & "/chacha20_poly1305.txt", Failures);
       AES_GCM_Tests (Directory & "/aes_gcm.txt", Failures);
+      X25519_Tests (Directory & "/x25519.txt", Failures);
    end;
 
    if Failures > 0 then

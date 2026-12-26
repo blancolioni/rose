@@ -71,7 +71,10 @@ project Spark is
       "rose-x509-pem.ads",
       "rose-x509-pem.adb",
       "rose-x509-names.ads",
-      "rose-x509-names.adb");
+      "rose-x509-names.adb",
+      "rose-crypto.ads",
+      "rose-crypto-x25519.ads",
+      "rose-crypto-x25519.adb");
 
    for Object_Dir use "../build/" & Arch.Name & "/spark";
 
