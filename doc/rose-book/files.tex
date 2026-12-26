@@ -505,7 +505,7 @@ A full name starts with \code{//}, and a \code{//name} alone is a root, which ha
 \label{_package_state_and_the_library}
 
 A package keeps what it needs between runs in its package state, \code{//home/package-state/PACKAGE}, and comes with files of its own in the library, \code{//library/PACKAGE}, where PACKAGE is the package's name in lower case with \code{-} for \code{.} (\adr{0040}, \adr{0050}).
-For a command of a package that the packages server installed (\adr{0077}), both are named for the package and its major, such as \code{//home/package-state/games-aragain-1} and \code{//library/games-aragain-1}, so that two majors installed side by side are kept apart (\issue{2078}).
+For a command of a package that the packages server installed (\adr{0077}), both are named for the package and its major, such as \code{//home/package-state/games-aragain-0.3} and \code{//library/games-aragain-0.3}, so that two majors installed side by side are kept apart (\issue{2078}).
 A command asks for them with two roles, and petal gives both (see Section~\ref{petal-roles}):
 
 \begin{lstlisting}[language=Ada]

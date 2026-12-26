@@ -1,0 +1,17 @@
+--  aragain, the Z-code interpreter (#1039), the first package that the
+--  install media installs from its archive (ADR 0077, section 8; #2079).
+--  It left Rose.Core.Games for a package of its own, so its qualified
+--  name is games.aragain.aragain, and the command is still aragain. The
+--  package keeps its IDL here, in its own directory, with its command,
+--  rather than in interfaces/, so that the user library never generates
+--  it, and the package can leave the core without changing it (ADR 0076;
+--  #2271). Its version is the package's, which the Makefile's
+--  aragain-package reads from here, so that petal, which reads a
+--  command's package and version from its metadata, finds its major. The
+--  other aspects come from Games.
+
+package Games.Aragain
+  with Title   => "Aragain",
+       Version => "0.3.0"
+is
+end Games.Aragain;

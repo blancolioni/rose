@@ -1,6 +1,8 @@
 --  Games, each with a package of its own under this one, which is
 --  installed from its archive rather than with the base system (ADR
---  0077): aragain's is Games.Aragain (#2079).
+--  0077): aragain's is Games.Aragain (#2079), and delve's Games.Delve
+--  (#2239). Each package keeps its own IDL in its directory in
+--  src/packages (#2271); only this parent is in interfaces/.
 
 package Games
   with Title       => "Rose games",
