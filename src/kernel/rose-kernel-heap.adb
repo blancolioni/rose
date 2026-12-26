@@ -415,7 +415,8 @@ package body Rose.Kernel.Heap is
         Physical_Memory.Allocate_Bytes
         (Constraint => Physical_Memory.Page_Aligned,
          Size       => Required,
-         Usage      => Physical_Memory.Kernel_Mem);
+         Usage      => Physical_Memory.Kernel_Mem,
+         Limit      => Boot_Mapped_Bound);
 
       Heap_Start :=
         Virtual_Address (Heap_Phys_Start) + Kernel_Virtual_Base;

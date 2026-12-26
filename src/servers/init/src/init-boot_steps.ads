@@ -28,6 +28,17 @@ package Init.Boot_Steps is
    --  bootcaps, which ends, and with it every boot module's cap set
    --  (#826). Init's own caps to it are deleted.
 
+   procedure Find_Install_Image;
+   --  On the install media, ask the kernel for the install image, which
+   --  GRUB loads for an install from a USB stick (#1773), and set
+   --  Init.Boot.Install_Image_Range_Cap to the cap that maps it. It stays
+   --  null if there is no image.
+
+   procedure Choose_Install_Media;
+   --  Set Init.Boot.Install_Media_Cap, which isofs reads the install
+   --  media from: the ramdisk if there is an install image, and ata's
+   --  hd1, the CD, if not.
+
    procedure Load_Partitions;
 
    procedure Connect_Page_Log;
