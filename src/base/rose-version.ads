@@ -6,7 +6,7 @@ package Rose.Version is
    Version_Minor   : constant := 5;
    Version_Release : constant := 0;
 
-   Version_String  : constant String := "0.5.0-rc3-dev";
+   Version_String  : constant String := "0.5.0";
    Version_Name    : constant String := "max";
 
    Full_Name       : constant String :=
