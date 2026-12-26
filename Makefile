@@ -675,11 +675,14 @@ test-ntp:
 	    && ./build/test_ntp
 
 # The tests of the http scheme's code (#1382): http_reader's request
-# and the head of a response, and http's URLs, and serve's requests and
-# responses (#1441), built and run on the host, in a few seconds.  CI
-# runs them.
+# and the head of a response, its TLS against the sessions with openssl
+# s_server that the TLS tests replay (#1865), and http's URLs, and
+# serve's requests and responses (#1441), built and run on the host, in
+# a few seconds.  CI runs them.
 test-http:
 	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
+	cd src/utilities/http_reader/tests && gprbuild -q -P https_tests.gpr \
+	    && ./build/test_https ../../../tests/tls/vectors
 	cd src/drivers/http/tests && gprbuild -q -P http_url_tests.gpr 	    && ./build/test_urls
 	cd src/utilities/serve/tests && gprbuild -q -P serve_tests.gpr \
 	    && ./build/test_serve

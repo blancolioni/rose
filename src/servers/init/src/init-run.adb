@@ -1638,6 +1638,8 @@ package body Init.Run is
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
+         Random          => Random_Cap,
+         Clock           => Clock_Cap,
          Http            => Http_Cap);
       if Http_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
