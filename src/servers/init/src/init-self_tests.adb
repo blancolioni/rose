@@ -2933,8 +2933,51 @@ package body Init.Self_Tests is
       Ready       : Boolean := False;
       Committed   : Boolean := False;
 
+      function Start_Replacement return Replacements.Replacement_Client;
+      --  Ask mem to start the replacement. Mem refuses with
+      --  Request_Would_Block until a checkpoint has made room for the
+      --  handover (#2122): the tests before this one change pages up to
+      --  mem's limit. Wait on the timer, which lets the checkpoint run, and
+      --  ask again (#2263).
+
       function Wait_Until_Ready return Boolean;
       --  Ask Replacement until the old version is between calls
+
+      -----------------------
+      -- Start_Replacement --
+      -----------------------
+
+      function Start_Replacement return Replacements.Replacement_Client is
+         use type Rose.Invocation.Invocation_Error;
+         package Replacer_Client renames
+           Rose.Interfaces.Processes.Replacer.Client;
+         Said_So : Boolean := False;
+      begin
+         for Attempt in 1 .. Rose.Limits.Replacement_Room_Waits loop
+            declare
+               Result : constant Replacements.Replacement_Client :=
+                 Replacer_Client.Replace_Process (Replacer, Control);
+            begin
+               if not Replacer_Client.Has_Error
+                 or else Replacer_Client.Get_Last_Error
+                   /= Rose.Invocation.Request_Would_Block
+                 or else Attempt = Rose.Limits.Replacement_Room_Waits
+               then
+                  return Result;
+               end if;
+            end;
+
+            if not Said_So then
+               Init.Calls.Send_String
+                 ("init: waiting for a checkpoint to make room for a"
+                  & " replacement" & NL);
+               Said_So := True;
+            end if;
+            Init.Boot_Steps.Wait
+              (Rose.Limits.Replacement_Room_Wait_Milliseconds);
+         end loop;
+         return Replacer_Client.Replace_Process (Replacer, Control);
+      end Start_Replacement;
 
       ----------------------
       -- Wait_Until_Ready --
@@ -2963,9 +3006,7 @@ package body Init.Self_Tests is
 
       Rose.Interfaces.Processes.Replacer.Client
         .Open (Replacer, Replace_Process);
-      Replacement :=
-        Rose.Interfaces.Processes.Replacer.Client
-          .Replace_Process (Replacer, Control);
+      Replacement := Start_Replacement;
       if Replacements.Get_Interface_Cap (Replacement)
         = Rose.Capabilities.Null_Capability
       then

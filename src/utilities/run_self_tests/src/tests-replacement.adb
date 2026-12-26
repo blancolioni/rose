@@ -32,7 +32,6 @@ with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Processes.Replaceable.Client;
 with Rose.Interfaces.Processes.Replacement.Client;
-with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Processes.Saveable.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Users.User.Client;
@@ -660,9 +659,6 @@ package body Tests.Replacement is
            Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
-         Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client renames
-           Tests.Registry.Replacer_Client.all;
          Launcher  : Rose.Interfaces.Processes.Launch.Launch_Object'Class
            renames Tests.Registry.Launcher ("auth").all;
          Endpoint  : constant Rose.Capabilities.Capability :=
@@ -704,7 +700,7 @@ package body Tests.Replacement is
             --  A user and a session from before the handover.
             Replacement : Rose.Interfaces.Processes.Replacement
               .Replacement_Object'Class :=
-                Replacer.Replace_Process (Control);
+                Tests.Registry.Start_Replacement (Control);
             Committed   : Boolean := False;
          begin
             Check ("no user", User.User_Cap /= Null_Cap);
@@ -867,9 +863,6 @@ package body Tests.Replacement is
            Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
-         Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client renames
-           Tests.Registry.Replacer_Client.all;
          Endpoint  : constant Rose.Capabilities.Capability :=
            Tests.Registry.Directory_Endpoint (Test_Bank.Bank_Cap);
          Kinds     : constant Rose.Capabilities.Capability :=
@@ -929,7 +922,7 @@ package body Tests.Replacement is
             --  starts, which holds calls to the old version.
             Replacement : Rose.Interfaces.Processes.Replacement
               .Replacement_Object'Class :=
-                Replacer.Replace_Process (Control);
+                Tests.Registry.Start_Replacement (Control);
             Committed   : Boolean := False;
          begin
             Tests.Files.Append (File, Hello);
@@ -1184,9 +1177,6 @@ package body Tests.Replacement is
            Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
-         Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client renames
-           Tests.Registry.Replacer_Client.all;
          Endpoint  : constant Rose.Capabilities.Capability :=
            Tests.Registry.File_Endpoint (Test_Bank.Bank_Cap);
          Served    : Rose.Capabilities.Capability := Null_Cap;
@@ -1244,7 +1234,7 @@ package body Tests.Replacement is
                --  section 3), so the new version has them.
                Replacement    : Rose.Interfaces.Processes.Replacement
                  .Replacement_Object'Class :=
-                   Replacer.Replace_Process (Control);
+                   Tests.Registry.Start_Replacement (Control);
                Committed      : Boolean := False;
             begin
                Check ("no replacement",
@@ -1378,9 +1368,6 @@ package body Tests.Replacement is
            Tests.Registry.Own_Bank_Client.all;
          Test_Bank    : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
-         Replacer     : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client renames
-           Tests.Registry.Replacer_Client.all;
          Launcher     : Rose.Interfaces.Processes.Launch
            .Launch_Object'Class renames
            Tests.Registry.Launcher ("kinds").all;
@@ -1437,7 +1424,7 @@ package body Tests.Replacement is
             declare
                Replacement : Rose.Interfaces.Processes.Replacement
                  .Replacement_Object'Class :=
-                   Replacer.Replace_Process (Control);
+                   Tests.Registry.Start_Replacement (Control);
             begin
                Check ("no replacement",
                       Replacement.Replacement_Cap /= Null_Cap);
@@ -1591,9 +1578,6 @@ package body Tests.Replacement is
            Own.Create_Sub_Bank (0, 0);
          In_Bank   : constant Rose.Capabilities.Capability :=
            Test_Bank.Bank_Cap;
-         Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client renames
-           Tests.Registry.Replacer_Client.all;
       begin
          Check ("no test bank", In_Bank /= Null_Cap);
 
@@ -1619,7 +1603,7 @@ package body Tests.Replacement is
                            Bank => In_Bank);
                   Replacement : Rose.Interfaces.Processes.Replacement
                     .Replacement_Object'Class :=
-                      Replacer.Replace_Process (Old_Version.Control);
+                      Tests.Registry.Start_Replacement (Old_Version.Control);
                begin
                   Check ("the deferred call was not made",
                          Is_Started (Deferred));
@@ -1746,7 +1730,7 @@ package body Tests.Replacement is
                     Wait_For_Caller (Old_Version);
                   Replacement : Rose.Interfaces.Processes.Replacement
                     .Replacement_Object'Class :=
-                      Replacer.Replace_Process (Old_Version.Control);
+                      Tests.Registry.Start_Replacement (Old_Version.Control);
                begin
                   Check ("the third helper's call was not deferred",
                          Is_Started (Deferred) and then Waited);
@@ -1852,9 +1836,6 @@ package body Tests.Replacement is
            Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
-         Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client renames
-           Tests.Registry.Replacer_Client.all;
          Launcher  : Rose.Interfaces.Processes.Launch.Launch_Object'Class
            renames Tests.Registry.Launcher ("user").all;
          Home      : Rose.Interfaces.Files.Writable_Directory.Client
@@ -1898,7 +1879,7 @@ package body Tests.Replacement is
             --  (#2076).
             Replacement : Rose.Interfaces.Processes.Replacement
               .Replacement_Object'Class :=
-                Replacer.Replace_Process (Control);
+                Tests.Registry.Start_Replacement (Control);
             Committed   : Boolean := False;
          begin
             Check ("no replacement",
