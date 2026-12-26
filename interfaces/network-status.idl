@@ -15,4 +15,11 @@ interface Network.Status is
    function Name_Server (Index : Positive) return String;
    --  Fails if Index is more than Name_Server_Count.
 
+   function Time_Server_Count return Natural;
+   --  The NTP servers that DHCP gave (option 42), for ntp (ADR 0072,
+   --  section 5).
+
+   function Time_Server (Index : Positive) return String;
+   --  Fails if Index is more than Time_Server_Count.
+
 end Network.Status;

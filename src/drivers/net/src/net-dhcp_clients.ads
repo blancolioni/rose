@@ -88,17 +88,21 @@ package Net.DHCP_Clients is
      (Item   : Client;
       Stream : not null access Ada.Streams.Root_Stream_Type'Class);
    --  The client's state, for a new version of net (#1262): where it
-   --  is, its lease, its deadlines, and the name servers that the lease
-   --  gave. Its deadlines are the kernel's time, which goes on in the
-   --  same boot.
+   --  is, its lease, its deadlines, and the name and time servers that
+   --  the lease gave. Its deadlines are the kernel's time, which goes on
+   --  in the same boot.
 
    procedure Read_State
-     (Item   : in out Client;
-      Random : not null Random_Function;
-      Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+     (Item              : in out Client;
+      Random            : not null Random_Function;
+      Stream            : not null access
+        Ada.Streams.Root_Stream_Type'Class;
+      With_Time_Servers : Boolean := True);
    --  The state that the old version wrote, with Random for the
    --  transaction ids from now on. The client carries on from there, and
-   --  sends nothing until its next deadline or message.
+   --  sends nothing until its next deadline or message. A version that
+   --  came before the time servers (#1882) didn't write them: then
+   --  With_Time_Servers is False, and there are none until the next ACK.
 
    function Next_Deadline (Item : Client) return Time;
 
@@ -121,6 +125,16 @@ package Net.DHCP_Clients is
       Index : Positive)
       return IPv4_Address
      with Pre => Index <= Name_Server_Count (Item);
+
+   function Time_Server_Count (Item : Client) return Natural;
+   --  The NTP servers that the lease gave (option 42), replaced at each
+   --  ACK, as the name servers are.
+
+   function Time_Server
+     (Item  : Client;
+      Index : Positive)
+      return IPv4_Address
+     with Pre => Index <= Time_Server_Count (Item);
 
    function Server (Item : Client) return IPv4_Address;
    --  The lease's server, or 0.
@@ -162,6 +176,8 @@ private
          Expire_At    : Time := Time'Last;
          Name_Servers : Net.DHCP.Address_Array := (others => Any_Address);
          Name_Count   : Natural := 0;
+         Time_Servers : Net.DHCP.Address_Array := (others => Any_Address);
+         Time_Count   : Natural := 0;
          Stats        : Statistics;
       end record;
 
