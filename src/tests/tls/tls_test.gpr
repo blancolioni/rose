@@ -1,7 +1,7 @@
 project TLS_Test is
 
    --  Rose.TLS against RFC 8448's traces and schedule.py's vectors
-   --  (#1863), built and run on the host: make test-tls, or from this
+   --  (#1863, #1864), built and run on the host: make test-tls, or from this
    --  directory gprbuild -P tls_test.gpr && obj/tls_test
 
    for Source_Dirs use
@@ -12,6 +12,8 @@ project TLS_Test is
       "checks.adb",
       "framing_tests.ads",
       "framing_tests.adb",
+      "hello_tests.ads",
+      "hello_tests.adb",
       "records_tests.ads",
       "records_tests.adb",
       "rfc8448_records_tests.ads",
@@ -58,7 +60,17 @@ project TLS_Test is
       "rose-tls-records.ads",
       "rose-tls-records.adb",
       "rose-tls-transcripts.ads",
-      "rose-tls-transcripts.adb");
+      "rose-tls-transcripts.adb",
+      "rose-crypto-x25519.ads",
+      "rose-crypto-x25519.adb",
+      "rose-tls-hello.ads",
+      "rose-tls-hello.adb",
+      "rose-der.ads",
+      "rose-der.adb",
+      "rose-x509.ads",
+      "rose-x509.adb",
+      "rose-x509-names.ads",
+      "rose-x509-names.adb");
    for Object_Dir use "obj";
    for Main use ("tls_test.adb");
 
