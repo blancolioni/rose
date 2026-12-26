@@ -155,6 +155,9 @@ jobs:
       - name: Test Rose.TLS's key schedule, framing and records
         run: make test-tls
 
+      - name: Test Rose.DER and Rose.X509's certificate decoding
+        run: make test-x509
+
       - name: Test the store's block map and free map
         run: make test-store
 

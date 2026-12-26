@@ -1,0 +1,36 @@
+The vectors of Rose.DER and Rose.X509's tests (#1861).
+
+certs/ holds the certificates, one PEM file each:
+
+    rose-leaf, ye2, root-ye, isrg-x2-cross
+        rose-os.org's chain, as its server sent it on 2026-12-26: a P-256
+        leaf signed with ECDSA SHA-384, two P-384 intermediates, and ISRG
+        Root X2 cross-signed by ISRG Root X1 with RSA
+    isrg-x1, isrg-x2
+        the ISRG roots, from Fedora's root bundle
+    rsa-ca, rsa-leaf, pss-leaf, ec-ca, ec-leaf, v1, ed
+        made for these tests: RSA with PKCS #1 v1.5 and SHA-256 and
+        SHA-512, RSA-PSS with SHA-256, P-384 and P-256 with ECDSA, host
+        names, IP addresses, an unknown critical extension, a version 1
+        certificate, and an Ed25519 one, which Rose.X509 doesn't know
+
+make_certs.py made them; it makes new keys each time, so they are kept:
+
+    echo | openssl s_client -connect rose-os.org:443 \
+        -servername rose-os.org -showcerts > chain.pem
+    python3 make_certs.py chain.pem \
+        /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem vectors/certs
+
+x509.txt and bundle.pem are made from them by x509_vectors.py, from
+src/tests/x509:
+
+    python3 x509_vectors.py vectors/certs vectors
+
+x509.txt holds each certificate's fields as openssl reads them, the
+certificates that sign each other, and certificates made wrong on purpose
+with the Status that Decode should give them; x509_vectors.py says how.
+bundle.pem holds the same certificates as a root bundle does, with
+comments between them and line ends of both kinds.
+
+x509_test also reads the host's own root bundle, Fedora's or Debian's,
+whichever is there, and checks that every certificate in it decodes.

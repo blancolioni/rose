@@ -6,3 +6,4 @@
 *.z5 binary
 *.z8 binary
 *.bat text eol=crlf
+src/tests/x509/vectors/bundle.pem -text
