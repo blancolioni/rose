@@ -152,6 +152,9 @@ jobs:
       - name: Test Rose.Crypto against published vectors
         run: make test-crypto
 
+      - name: Test Rose.TLS's key schedule and framing
+        run: make test-tls
+
       - name: Test the store's block map and free map
         run: make test-store
 

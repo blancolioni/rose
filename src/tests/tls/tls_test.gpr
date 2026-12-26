@@ -1,0 +1,55 @@
+project TLS_Test is
+
+   --  Rose.TLS against RFC 8448's traces and schedule.py's vectors
+   --  (#1863), built and run on the host: make test-tls, or from this
+   --  directory gprbuild -P tls_test.gpr && obj/tls_test
+
+   for Source_Dirs use
+     ("src", "../crypto/src", "../../library/rose", "../../base");
+   for Source_Files use
+     ("tls_test.adb",
+      "checks.ads",
+      "checks.adb",
+      "framing_tests.ads",
+      "framing_tests.adb",
+      "rfc8448_tests.ads",
+      "rfc8448_tests.adb",
+      "schedule_tests.ads",
+      "schedule_tests.adb",
+      "vector_files.ads",
+      "vector_files.adb",
+      "rose.ads",
+      "rose-crypto.ads",
+      "rose-crypto.adb",
+      "rose-crypto-hkdf.ads",
+      "rose-crypto-hkdf.adb",
+      "rose-crypto-hmac_sha_256.ads",
+      "rose-crypto-hmac_sha_256.adb",
+      "rose-crypto-hmac_sha_384.ads",
+      "rose-crypto-hmac_sha_384.adb",
+      "rose-crypto-sha_256.ads",
+      "rose-crypto-sha_256.adb",
+      "rose-crypto-sha_384.ads",
+      "rose-crypto-sha_384.adb",
+      "rose-crypto-sha_512_core.ads",
+      "rose-crypto-sha_512_core.adb",
+      "rose-tls.ads",
+      "rose-tls.adb",
+      "rose-tls-alerts.ads",
+      "rose-tls-alerts.adb",
+      "rose-tls-framing.ads",
+      "rose-tls-framing.adb",
+      "rose-tls-key_schedule.ads",
+      "rose-tls-key_schedule.adb",
+      "rose-tls-transcripts.ads",
+      "rose-tls-transcripts.adb");
+   for Object_Dir use "obj";
+   for Main use ("tls_test.adb");
+
+   package Compiler is
+      for Switches ("ada") use
+        ("-g", "-O2", "-gnata", "-gnato", "-gnatwae", "-gnatVa",
+         "-gnatyM79abcefhiklnoprst");
+   end Compiler;
+
+end TLS_Test;
