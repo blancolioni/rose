@@ -193,7 +193,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-tls test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-tls test-x509 test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -472,6 +472,14 @@ test-crypto:
 test-tls:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
 	    && ./obj/tls_test vectors
+
+# The tests of Rose.DER and Rose.X509 (#1861): DER made by hand, real and
+# made certificates field by field and signature by signature, malformed
+# ones, PEM, and every root in the host's own bundle, built and run on the
+# host.  CI runs them.
+test-x509:
+	cd src/tests/x509 && gprbuild -q -P x509_test.gpr \
+	    && ./obj/x509_test vectors
 
 # The tests of the random driver's pool and generator (#1873, ADR 0016),
 # with fixed input, built and run on the host. CI runs them.

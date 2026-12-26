@@ -1,0 +1,58 @@
+project X509_Test is
+
+   --  Rose.DER and Rose.X509 against certificates and the vectors that
+   --  x509_vectors.py makes from them (#1861), built and run on the host:
+   --  make test-x509, or from this directory
+   --  gprbuild -P x509_test.gpr && obj/x509_test
+
+   for Source_Dirs use
+     ("src", "../crypto/src", "../../library/rose", "../../base");
+   for Source_Files use
+     ("x509_test.adb",
+      "bundle_tests.ads",
+      "bundle_tests.adb",
+      "certificate_tests.ads",
+      "certificate_tests.adb",
+      "checks.ads",
+      "checks.adb",
+      "der_tests.ads",
+      "der_tests.adb",
+      "files.ads",
+      "files.adb",
+      "pem_tests.ads",
+      "pem_tests.adb",
+      "vector_files.ads",
+      "vector_files.adb",
+      "rose.ads",
+      "rose-crypto.ads",
+      "rose-crypto.adb",
+      "rose-crypto-big_numbers.ads",
+      "rose-crypto-big_numbers.adb",
+      "rose-crypto-ecdsa.ads",
+      "rose-crypto-ecdsa.adb",
+      "rose-crypto-rsa.ads",
+      "rose-crypto-rsa.adb",
+      "rose-crypto-sha_256.ads",
+      "rose-crypto-sha_256.adb",
+      "rose-crypto-sha_384.ads",
+      "rose-crypto-sha_384.adb",
+      "rose-crypto-sha_512.ads",
+      "rose-crypto-sha_512.adb",
+      "rose-crypto-sha_512_core.ads",
+      "rose-crypto-sha_512_core.adb",
+      "rose-der.ads",
+      "rose-der.adb",
+      "rose-x509.ads",
+      "rose-x509.adb",
+      "rose-x509-pem.ads",
+      "rose-x509-pem.adb");
+   for Object_Dir use "obj";
+   for Main use ("x509_test.adb");
+
+   package Compiler is
+      for Switches ("ada") use
+        ("-g", "-O2", "-gnata", "-gnato", "-gnatwae", "-gnatVa",
+         "-gnatyM79abcefhiklnoprst");
+   end Compiler;
+
+end X509_Test;

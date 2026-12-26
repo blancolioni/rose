@@ -63,7 +63,13 @@ project Spark is
       "rose-kernel-cap_tables.ads",
       "rose-kernel-cap_tables.adb",
       "rose-kernel-derivations.ads",
-      "rose-kernel-derivations.adb");
+      "rose-kernel-derivations.adb",
+      "rose-der.ads",
+      "rose-der.adb",
+      "rose-x509.ads",
+      "rose-x509.adb",
+      "rose-x509-pem.ads",
+      "rose-x509-pem.adb");
 
    for Object_Dir use "../build/" & Arch.Name & "/spark";
 
