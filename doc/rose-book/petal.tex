@@ -486,6 +486,24 @@ petal> sudo time zone --system Europe/Amsterdam
 
 There is no way yet to remove the user's setting but to remove the file, \code{package-state/rose-core/settings/time-zone} in the home directory.
 
+\subsection{\code{florist}: Packages}
+\label{_florist}
+
+\code{florist} installs, removes and lists the system's packages (\adr{0077}; \issue{2082}). It works on them through \code{System\_Packages\_Service}, the \code{Packages.Maintenance} of \code{packages} (see Section~\ref{_packages}), which the rights broker grants in the category \code{packages}. The role is optional, and without it \code{florist} says that each user's own packages come later (\issue{2083}):
+
+\begin{lstlisting}
+petal> sudo packages florist list
+Rose.Core.Package_Test 1 1.0.0, nothing needs it
+\end{lstlisting}
+
+\begin{itemize}
+\item \code{florist list} writes each installed package as its name, major and version, and what needs it, or that nothing does: a major that nothing needs can be removed.
+\item \code{florist install --archive PATH}, or \code{-a PATH}, installs a package's archive, a file that the user has. It writes the package's name, version, major and target, the version that it replaces in that major, and each package that it needs with the version installed. Then, for each command, it writes the command's arguments and roles, with the categories of categorised roles, and its installed arguments, which it reads from the command's executable in the archive, before it asks \code{Install it? [y/N]}. Only an answer that starts with \code{y} installs it, and \code{--yes}, or \code{-y}, installs it without asking.
+\item A package that needs what isn't installed is refused before the question, naming each missing package, major and lowest version. \code{packages} checks everything again when it installs (see Section~\ref{_packages}), and \code{florist} gives its reason when it refuses.
+\item \code{florist remove NAME} removes a package. NAME is its full name, or the last part of it, in any case: \code{package\_test} is \code{Rose.Core.Package\_Test}. A name that two packages end with is refused, naming both, and with two majors installed, \code{NAME@MAJOR} names one. A package that another needs is refused, naming what needs it.
+\item \code{florist install NAME}, from a source, comes with \issue{2085}, and a name without \code{--archive} is refused for now.
+\end{itemize}
+
 \section{Running a Command}
 \label{_running_a_command}
 
