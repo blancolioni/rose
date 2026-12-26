@@ -106,6 +106,13 @@ sudo time zone --system UTC
 zone
 echo == random-role
 random_test
+echo == random-bound
+with random-service=fixed_random random_test --show
+with random-service=date random_test
+with no-such-role=fixed_random random_test
+with standard-output=fixed_random random_test
+with create-endpoint=fixed_random fixed_random
+with clock-admin-service=fixed_random set_date 2026-12-03T12:00:00Z
 echo == zip-view
 list //library/rose-core-tests/sample.zip;archives.zip_archive
 cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt

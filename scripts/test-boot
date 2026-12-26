@@ -1348,6 +1348,30 @@ else
     show_section; fail "petal gave no random to the Entropy.Random_Service role"
 fi
 
+# random-bound (#2228): "with random-service=fixed_random" gives
+# random_test the fixed generator in place of the random driver. Its
+# first bytes are ChaCha20's keystream under a zero key and nonce (RFC
+# 8439, appendix A.1). Petal refuses a command that completes with
+# another interface, a role that the command hasn't, a stream, a kernel
+# cap, and a role with a category, which only rights gives.
+check_section random-bound 90
+in_section "^random: first bytes 76b8e0ada0f13d90405d6ae55386bd28$" \
+    || { show_section; fail "with didn't give random_test the fixed generator"; }
+in_section "^random: reads differ" \
+    || { show_section; fail "the fixed generator's reads were short or the same"; }
+in_section "^random: Rose.Random reads the cap" \
+    || { show_section; fail "Rose.Random didn't read the bound generator"; }
+in_section "date doesn't complete with Entropy.Random" \
+    || { show_section; fail "with gave a role a command of another interface"; }
+in_section "has no role no-such-role" \
+    || { show_section; fail "with bound a role that the command hasn't"; }
+in_section "petal can't give the stream standard-output from a command" \
+    || { show_section; fail "with bound a stream"; }
+in_section "petal can't give the role create-endpoint from a command" \
+    || { show_section; fail "with bound a kernel cap"; }
+in_section "the role clock-admin-service is privileged (time)" \
+    || { show_section; fail "with bound a role with a category"; }
+
 # zone-display (ADR 0079, section 7; #2159): a table shows its moments
 # in the user's zone, and then names the zone. The zone archive's entries
 # are dated 2026-01-01 00:00 UTC, which is 2025-12-31 19:00 in New York.

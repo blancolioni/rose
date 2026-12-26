@@ -90,15 +90,40 @@ package Petal.Command_Lines is
    --  which are separated by unquoted |. Number is how many there are,
    --  if Result is Pipeline.
 
-   --  The prefixes that a command can have, in either order, each at most
-   --  once: "sudo CATEGORIES" (ADR 0021, section 2), and "toolbar END
+   --  The prefixes that a command can have, in any order, each at most
+   --  once: "sudo CATEGORIES" (ADR 0021, section 2), "toolbar END
    --  WIDTH" (ADR 0058, section 7), which gives the command's surface in
    --  the display server's toolbar, at the left or right END, WIDTH
-   --  pixels wide.
+   --  pixels wide, and "with ROLE=COMMAND..." (ADR 0002, section 1, as
+   --  amended by #2228), which gives each ROLE of the command the cap
+   --  that COMMAND completes with, in place of the one that petal would
+   --  give. ROLE is written as an argument's long name is: the role's
+   --  name, Random_Service, is random-service.
 
    type Toolbar_Side is (Left_Side, Right_Side);
 
    Max_Toolbar_Width : constant := 65_535;
+
+   Max_Bindings : constant := 2;
+   --  The most roles that one "with" gives. Each COMMAND is a process of
+   --  its own while the command runs.
+
+   type Role_Binding is
+      record
+         Role   : Slice;
+         Server : Slice;
+      end record;
+   --  ROLE and COMMAND of one ROLE=COMMAND word.
+
+   type Binding_Array is array (1 .. Max_Bindings) of Role_Binding;
+
+   type Binding_Set is
+      record
+         Items : Binding_Array;
+         Count : Natural := 0;
+      end record;
+
+   No_Bindings : constant Binding_Set := (others => <>);
 
    type Prefix_Set is
       record
@@ -109,6 +134,8 @@ package Petal.Command_Lines is
          Side       : Toolbar_Side := Right_Side;
          Width      : Natural := 0;
          --  Where the command's surface goes, if In_Toolbar.
+         Bindings   : Binding_Set;
+         --  The roles that "with" gives, none without it.
          Command    : Positive := 1;
          --  The number of the command's word.
          Bad        : Natural := 0;
@@ -126,8 +153,15 @@ package Petal.Command_Lines is
       Bad_Width,
       --  Bad is toolbar's WIDTH, which isn't a number from 1 to
       --  Max_Toolbar_Width.
-      Repeated_Prefix);
+      Repeated_Prefix,
       --  Bad is a prefix that was given already.
+      Bad_Binding,
+      --  Bad is a word after "with" that isn't ROLE=COMMAND, with a name
+      --  on each side of the =.
+      Too_Many_Bindings,
+      --  Bad is a ROLE=COMMAND after the first Max_Bindings.
+      Repeated_Role);
+      --  Bad is a ROLE=COMMAND whose role was given already.
 
    procedure Read_Prefixes
      (Line     : String;
@@ -138,6 +172,26 @@ package Petal.Command_Lines is
       Result   : out Prefix_Result);
    --  Read the prefixes at the start of the command whose words are
    --  Words (First .. Last). The prefixes' names are matched whatever
-   --  their case, as END is.
+   --  their case, as END is. After "with", each word that has an = in
+   --  it is a ROLE=COMMAND, and the first that hasn't is the command.
+
+   function Names_Role
+     (Typed : String;
+      Name  : String)
+      return Boolean;
+   --  True if Typed, the ROLE of a ROLE=COMMAND, names the role whose IDL
+   --  name is Name: the same letters, whatever their case, with - or _
+   --  for each _.
+
+   function Is_Bindable
+     (Kind : Rose.Command_Signatures.Role_Cap_Kind)
+      return Boolean;
+   --  True if "with" can give a role of Kind: a role that petal gives
+   --  from a server's cap that it holds, such as Random_Service, or one
+   --  that petal has nothing for (Other_Role_Cap). Not a stream, which
+   --  a redirection gives, nor one of the kernel's caps, nor the console,
+   --  nor a role that petal makes for each command, such as its bank,
+   --  its surface or its directories. Whether the role has a category,
+   --  which only the rights broker gives (ADR 0021), is for the caller.
 
 end Petal.Command_Lines;

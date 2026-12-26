@@ -1,6 +1,7 @@
 with Ada.Text_IO;
 
 with Petal.Command_Lines;
+with Rose.Command_Signatures;
 
 --  Host test of Petal.Command_Lines: the words of a command line, and the
 --  stages of a pipeline (ADR 0055, section 3; #341).
@@ -25,8 +26,9 @@ procedure Command_Lines_Test is
       Expected : String);
    --  Check what Read_Prefixes makes of Line's words. For Prefixes_Read,
    --  Expected is what was read: "sudo CATEGORIES " if there is sudo,
-   --  "toolbar left|right WIDTH " if there is toolbar, and then the
-   --  command's word. For the others, it is the word that Bad numbers.
+   --  "toolbar left|right WIDTH " if there is toolbar, "with R=S "
+   --  for each binding if there is with, and then the command's word.
+   --  For the others, it is the word that Bad numbers.
 
    procedure Check_Stages
      (Line     : String;
@@ -67,6 +69,30 @@ procedure Command_Lines_Test is
 
       function Image (N : Natural) return String;
 
+      function Bound return String;
+      --  "with R=S " for each binding, or "".
+
+      -----------
+      -- Bound --
+      -----------
+
+      function Bound return String is
+
+         function From (Index : Positive) return String
+         is (if Index > Prefixes.Bindings.Count then ""
+             else "with "
+                  & Text_Of (Prefixes.Bindings.Items (Index).Role) & "="
+                  & Text_Of (Prefixes.Bindings.Items (Index).Server) & " "
+                  & From (Index + 1));
+
+      begin
+         return From (1);
+      end Bound;
+
+      -----------
+      -- Image --
+      -----------
+
       function Image (N : Natural) return String is
          Text : constant String := N'Image;
       begin
@@ -93,6 +119,7 @@ procedure Command_Lines_Test is
                             then "left" else "right")
                          & " " & Image (Prefixes.Width) & " "
                     else "")
+                 & Bound
                  & Text_Of (Words (Prefixes.Command))
             elsif Prefixes.Bad in 1 .. Count
             then Text_Of (Words (Prefixes.Bad))
@@ -237,6 +264,60 @@ begin
    Check_Prefixes ("toolbar right 48 toolbar left 4 dial",
                    Repeated_Prefix, "toolbar");
    Check_Prefixes ("sudo a sudo b dial", Repeated_Prefix, "sudo");
+
+   --  with ROLE=COMMAND (#2228).
+
+   Check_Prefixes ("with random-service=fixed_random random_test --show",
+                   Prefixes_Read,
+                   "with random-service=fixed_random random_test");
+   Check_Prefixes ("WITH a=b c=d cmd x=y", Prefixes_Read,
+                   "with a=b with c=d cmd");
+   Check_Prefixes ("sudo time with a=b toolbar left 4 dial",
+                   Prefixes_Read,
+                   "sudo time toolbar left 4 with a=b dial");
+   Check_Prefixes ("with a=b sudo time dial", Prefixes_Read,
+                   "sudo time with a=b dial");
+   Check_Prefixes ("with", Missing_Command, "with");
+   Check_Prefixes ("with a=b", Missing_Command, "with");
+   Check_Prefixes ("sudo time with a=b", Missing_Command, "with");
+   Check_Prefixes ("with dial", Bad_Binding, "dial");
+   Check_Prefixes ("with =b dial", Bad_Binding, "=b");
+   Check_Prefixes ("with a= dial", Bad_Binding, "a=");
+   Check_Prefixes ("with a=b c=d e=f dial", Too_Many_Bindings, "e=f");
+   Check_Prefixes ("with a-b=x A_B=y dial", Repeated_Role, "A_B=y");
+   Check_Prefixes ("with a=b with c=d dial", Repeated_Prefix, "with");
+
+   --  A role's name as with gives it.
+
+   Check (Names_Role ("random-service", "Random_Service"),
+          "random-service names Random_Service");
+   Check (Names_Role ("RANDOM_SERVICE", "Random_Service"),
+          "RANDOM_SERVICE names Random_Service");
+   Check (not Names_Role ("random-servic", "Random_Service"),
+          "random-servic doesn't name Random_Service");
+   Check (not Names_Role ("randomservice", "Random_Service"),
+          "randomservice doesn't name Random_Service");
+   Check (not Names_Role ("", ""), "an empty name names no role");
+
+   --  The roles that with can give.
+
+   declare
+      use all type Rose.Command_Signatures.Role_Cap_Kind;
+   begin
+      Check (Is_Bindable (Random_Service_Cap), "Random_Service is bound");
+      Check (Is_Bindable (Clock_Service_Cap), "Clock_Service is bound");
+      Check (Is_Bindable (Other_Role_Cap), "another role is bound");
+      Check (not Is_Bindable (Storage_Service_Cap), "a bank isn't bound");
+      Check (not Is_Bindable (Console_Cap), "the console isn't bound");
+      Check (not Is_Bindable (Create_Endpoint_Cap),
+             "Create_Endpoint isn't bound");
+      Check (not Is_Bindable (Surface_Service_Cap),
+             "a surface isn't bound");
+      Check (not Is_Bindable (Current_Directory_Cap),
+             "the current directory isn't bound");
+      Check (not Is_Bindable (Library_Role_Cap),
+             "a library isn't bound");
+   end;
 
    --  The name a file made in a directory takes from its source (#1384).
 

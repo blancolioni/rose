@@ -87,6 +87,11 @@ begin
    Check ("toolbar right 48 ", Command_Word, 17, "");
    Check ("toolbar right 48 di", Command_Word, 17, "di");
    Check ("toolbar right 48 sudo ", No_Word);
+   Check ("with ", No_Word);
+   Check ("with random-serv", No_Word);
+   Check ("with random-service=fixed_random ", Command_Word, 33, "");
+   Check ("with a=b c=d ra", Command_Word, 13, "ra");
+   Check ("sudo time with a=b toolbar left 4 di", Command_Word, 34, "di");
    Check ("toolbar right 48 sudo time da", Command_Word, 27, "da");
    Check ("sudo time toolbar left 4 da", Command_Word, 25, "da");
    Check ("echo a | toolbar left 4 ", Command_Word, 24, "");

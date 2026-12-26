@@ -102,7 +102,7 @@ Then:
 \begin{itemize}
 \item a line with an unquoted \code{|} is a pipeline;
 \item a last word that starts with \code{\&} runs the command in the background (see Section~\ref{_background_jobs});
-\item \code{sudo}, \code{toolbar}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
+\item \code{sudo}, \code{toolbar}, \code{with}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
 \item any other first word is the name of a command.
 \end{itemize}
 
@@ -116,6 +116,7 @@ Command names are not case sensitive, so \code{LIST} and \code{list} are the sam
 \item[{\code{pwd}}] Writes the current directory as a path that petal accepts anywhere, such as \code{//home/docs} (\issue{343}).
 \item[{\code{sudo CATEGORIES COMMAND [ARGUMENT]...}}] Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see Section~\ref{sudo}).
 \item[{\code{toolbar left|right WIDTH COMMAND [ARGUMENT]...}}] Runs COMMAND with its surface in the display server's toolbar, WIDTH pixels wide, at the left or right end, in place of a tile (see Section~\ref{_toolbar}).
+\item[{\code{with ROLE=SERVER... COMMAND [ARGUMENT]...}}] Runs COMMAND with each ROLE given by the capability that the command SERVER completes with, in place of the one that petal would give (see Section~\ref{_with}).
 \item[{\code{jobs}}] Lists the background jobs, with their command lines.
 \item[{\code{wait [NAME]}}] Waits for the job NAME to end, or for every job if no NAME is given.
 \item[{\code{cancel NAME}}] Ends the job NAME at once.
@@ -301,7 +302,7 @@ A version that the command didn't commit is dropped.
 \label{petal-roles}
 
 A command's roles (see Section~\ref{roles}) are the capabilities it gets without naming them on the line.
-Petal gives each role from what it holds itself:
+Petal gives each role from what it holds itself, unless the line gives it with \code{with} (see Section~\ref{_with}):
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
 \caption{Roles that petal gives a command}\\
@@ -391,6 +392,46 @@ An optional role isn't asked for without \code{sudo}, even when the user's polic
 A grant is a proxy that the broker serves, not the capability itself.
 When the command ends, petal ends each grant, and the proxy answers nothing from then on, so a command can't keep authority it was lent.
 A restore ends every grant too, since authority comes from an authentication, and a restore ends that (\adr{0018}).
+
+\subsection{\code{with}: Binding a Role}
+\label{_with}
+
+\code{with ROLE=SERVER} before a command gives the command's role ROLE the capability that the command SERVER completes with, in place of the one that petal would give (\adr{0002}, section 1; \issue{2228}).
+ROLE is written as an argument's long name is: \code{Random\_Service} is \code{random-service}.
+So a test gives \code{random\_test} a fixed generator, which always gives the same bytes, in place of the random driver:
+
+\begin{lstlisting}
+petal> with random-service=fixed_random random_test --show
+sink: added
+random: seeded
+random: first bytes 76b8e0ada0f13d90405d6ae55386bd28
+random: reads differ
+random: Rose.Random reads the cap
+random: Ada.Numerics resets differ
+\end{lstlisting}
+
+Those first bytes are ChaCha20's keystream under a key and a nonce of zeros, as RFC~8439 gives them in its appendix~A.1.
+
+Petal starts SERVER as it starts a command that gives an interpreter (see Section~\ref{_values}): with its defaults and petal's streams, in a bank of its own, which petal destroys when the command ends, so the capability is good only while the command runs.
+Each word after \code{with} that has an \code{=} in it is a binding, and the first that hasn't is the command.
+One \code{with} gives at most two roles, and each SERVER is a process of its own while the command runs.
+\code{with} goes with \code{sudo} and \code{toolbar}, in any order.
+Petal checks the bindings before anything runs, and refuses the line if:
+
+\begin{itemize}
+\item the command has no role ROLE;
+\item ROLE has a category, such as \code{Clock\_Admin\_Service}, whose authority only \code{rights} gives (see Section~\ref{sudo}), so that \code{with} can't get around it;
+\item ROLE is one that petal can't take from a command: a stream, which a redirection gives, one of the kernel's capabilities, the console, or a role that petal makes for each command, such as its bank, its surface or its directories;
+\item SERVER doesn't complete with a capability of the role's interface, by name: \code{Entropy.Random} for \code{Random\_Service};
+\item the command is in a pipeline or runs in the background.
+\end{itemize}
+
+\begin{lstlisting}
+petal> with random-service=date random_test
+petal: random_test: date doesn't complete with Entropy.Random
+\end{lstlisting}
+
+A role that petal has nothing for, which it would refuse, can be bound, so \code{with} also gives a command a role that petal doesn't know.
 
 \subsection{\code{toolbar}: A Surface in the Toolbar}
 \label{_toolbar}

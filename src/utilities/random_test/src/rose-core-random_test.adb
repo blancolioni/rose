@@ -12,7 +12,8 @@ procedure Rose.Core.Random_Test
   (Random_Service : in out
      Rose.Interfaces.Entropy.Random.Random_Object'Class;
    Sink_Service   : in out
-     Rose.Interfaces.Entropy.Sink.Sink_Object'Class)
+     Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
+   Show           : Boolean := False)
 is
    use type Ada.Streams.Stream_Element_Array;
    use type Ada.Streams.Stream_Element_Offset;
@@ -27,6 +28,9 @@ is
    procedure Check_Library;
    --  Rose.Random and Ada.Numerics' seeds read the role, which the
    --  generated main opened (#1876).
+
+   procedure Show_First_Bytes;
+   --  Read 16 bytes, and write them in hex (#2228).
 
    -------------------
    -- Check_Library --
@@ -84,6 +88,30 @@ is
       end if;
    end Check_Library;
 
+   ----------------------
+   -- Show_First_Bytes --
+   ----------------------
+
+   procedure Show_First_Bytes is
+      Digits_Of : constant String := "0123456789abcdef";
+      Bytes     : Ada.Streams.Stream_Element_Array (1 .. 16);
+      Text      : String (1 .. 32);
+   begin
+      Random_Service.Read (Bytes, Last);
+      if Last /= Bytes'Last then
+         Ada.Text_IO.Put_Line ("random: short read");
+         return;
+      end if;
+
+      for I in Bytes'Range loop
+         Text (Natural (I) * 2 - 1) :=
+           Digits_Of (Natural (Bytes (I)) / 16 + 1);
+         Text (Natural (I) * 2) :=
+           Digits_Of (Natural (Bytes (I)) mod 16 + 1);
+      end loop;
+      Ada.Text_IO.Put_Line ("random: first bytes " & Text);
+   end Show_First_Bytes;
+
 begin
    if Sink_Service.Sink_Cap = Rose.Capabilities.Null_Capability then
       Ada.Text_IO.Put_Line ("sink: none");
@@ -117,6 +145,10 @@ begin
    end if;
 
    Ada.Text_IO.Put_Line ("random: seeded");
+
+   if Show then
+      Show_First_Bytes;
+   end if;
 
    Random_Service.Read (First, Last);
    if Last /= First'Last then

@@ -42,6 +42,25 @@ package body Petal.Command_Lines is
       Result := Pipeline;
    end Find_Stages;
 
+   -----------------
+   -- Is_Bindable --
+   -----------------
+
+   function Is_Bindable
+     (Kind : Rose.Command_Signatures.Role_Cap_Kind)
+      return Boolean
+   is
+      use all type Rose.Command_Signatures.Role_Cap_Kind;
+   begin
+      return Kind in Find_Command_Cap | Clock_Service_Cap
+                   | Timer_Service_Cap | Remote_Hosts_Service_Cap
+                   | Status_Service_Cap | Resolver_Service_Cap
+                   | Http_Service_Cap | System_Statistics_Service_Cap
+                   | Zone_Service_Cap | Zones_Service_Cap
+                   | Random_Service_Cap | Installed_Service_Cap
+                   | Sink_Service_Cap | Other_Role_Cap;
+   end Is_Bindable;
+
    ------------------
    -- Last_Segment --
    ------------------
@@ -121,6 +140,28 @@ package body Petal.Command_Lines is
          end;
       end;
    end Last_Segment;
+
+   ----------------
+   -- Names_Role --
+   ----------------
+
+   function Names_Role
+     (Typed : String;
+      Name  : String)
+      return Boolean
+   is
+      function Fold (Ch : Character) return Character
+      is (if Ch in 'A' .. 'Z'
+          then Character'Val (Character'Pos (Ch) + 32)
+          elsif Ch = '-' then '_'
+          else Ch);
+   begin
+      return Typed'Length = Name'Length
+        and then Typed'Length > 0
+        and then (for all I in 0 .. Typed'Length - 1 =>
+                    Fold (Typed (Typed'First + I))
+                    = Fold (Name (Name'First + I)));
+   end Names_Role;
 
    -------------------
    -- Read_Prefixes --
@@ -225,6 +266,72 @@ package body Petal.Command_Lines is
             Prefixes.In_Toolbar := True;
             Last_Prefix := Index;
             Index := Index + 3;
+
+         elsif Word (Index) = "with" then
+            if Prefixes.Bindings.Count > 0 then
+               Prefixes.Bad := Index;
+               Result := Repeated_Prefix;
+               return;
+            end if;
+
+            declare
+               Next : Positive := Index + 1;
+            begin
+               while Next <= Last loop
+                  declare
+                     Text   : String renames
+                       Line (Words (Next).First .. Words (Next).Last);
+                     Equals : Natural := 0;
+                  begin
+                     for I in Text'Range loop
+                        if Text (I) = '=' then
+                           Equals := I;
+                           exit;
+                        end if;
+                     end loop;
+                     exit when Equals = 0;
+
+                     if Equals = Text'First or else Equals = Text'Last then
+                        Prefixes.Bad := Next;
+                        Result := Bad_Binding;
+                        return;
+                     elsif Prefixes.Bindings.Count = Max_Bindings then
+                        Prefixes.Bad := Next;
+                        Result := Too_Many_Bindings;
+                        return;
+                     end if;
+
+                     for Given of Prefixes.Bindings.Items
+                       (1 .. Prefixes.Bindings.Count)
+                     loop
+                        if Names_Role
+                          (Text (Text'First .. Equals - 1),
+                           Line (Given.Role.First .. Given.Role.Last))
+                        then
+                           Prefixes.Bad := Next;
+                           Result := Repeated_Role;
+                           return;
+                        end if;
+                     end loop;
+
+                     Prefixes.Bindings.Count := Prefixes.Bindings.Count + 1;
+                     Prefixes.Bindings.Items (Prefixes.Bindings.Count) :=
+                       (Role   => (Text'First, Equals - 1),
+                        Server => (Equals + 1, Text'Last));
+                  end;
+                  Next := Next + 1;
+               end loop;
+
+               if Prefixes.Bindings.Count = 0 then
+                  Prefixes.Bad := (if Next > Last then Index else Next);
+                  Result :=
+                    (if Next > Last then Missing_Command else Bad_Binding);
+                  return;
+               end if;
+
+               Last_Prefix := Index;
+               Index := Next;
+            end;
 
          else
             exit;
