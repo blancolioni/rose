@@ -314,6 +314,41 @@ press () {
     python3 "$HERE/qemu-keys.py" "$MONITOR" --key "$@"
 }
 
+type_line () {
+    # type_line TEXT: type TEXT at the console, and press Enter once the
+    # console has echoed all of it, as its copy in CONSOLE shows. QEMU's
+    # keyboard drops keys when Rose doesn't read them for a second or so,
+    # as in a checkpoint or while trellis starts, and the test would go
+    # on with the line typed short and fail at some later check (#2286).
+    # So a line that isn't echoed whole is cleared with Ctrl+U and typed
+    # again, twice at most, and the output says so. The checks of key
+    # delivery itself use type_text, which never retypes.
+    attempt=1
+    while :; do
+        line_mark=$(console_mark)
+        type_text "$1"
+        line_deadline=$(( $(date +%s) + 10 ))
+        while :; do
+            console_since "$line_mark" | grep -a -q -F -- "$1" && break
+            check_panic
+            [ "$(date +%s)" -lt "$line_deadline" ] || break
+            sleep 1
+        done
+        if console_since "$line_mark" | grep -a -q -F -- "$1"; then
+            type_text "
+"
+            return 0
+        fi
+        seen=$(console_since "$line_mark" | tr -d '\r' | tail -1)
+        [ $attempt -lt 3 ] \
+            || fail "keys lost: typed \"$1\", the console showed \"$seen\""
+        echo "Typing again: \"$1\" arrived as \"$seen\""
+        press ctrl-u
+        sleep 1
+        attempt=$((attempt + 1))
+    done
+}
+
 usb_input () {
     # usb_input --type TEXT | --hold KEY SECONDS | --move DX DY |
     #           --button BUTTON down|up: type on the USB keyboard, or move
