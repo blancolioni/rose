@@ -1,0 +1,78 @@
+#!/bin/sh
+# Restore test of the random driver (ADR 0016, #1877), under QEMU.
+#
+#   scripts/test-random-boot [ISO]
+#
+# ISO is the install image, images/ARCH/rose.iso by default. The test:
+#
+#   1. installs Rose on a new disk, and checks that random was seeded
+#      within 10 seconds, and that hold_random kept 32 bytes from it;
+#   2. boots from the disk, which restores the checkpoint, and checks that
+#      random was seeded again within 10 seconds, and that hold_random
+#      found the bytes after the restore different from those it kept.
+#
+# It reports the time to the first seed at the install and after the
+# restore. test-boot runs the same checks on QEMU's default processor,
+# which has no RDRAND or RDSEED, where random always refuses hold_random's
+# read at the restore. "make test-random-boot" runs this one with
+# ROSE_TEST_CPU set to QEMU's default processor for ARCH with +rdrand and
+# +rdseed (qemu32 for i686, qemu64 for x86_64), where RDSEED can seed
+# random before hold_random reads, so either answer passes.
+#
+# A process can't tell when a checkpoint is taken, so this can't compare
+# bytes read just after the checkpoint with those read after the restore.
+# The driver's host tests (make test-random) show that a restored
+# generator doesn't repeat what its saved state would have given.
+#
+# It takes about five minutes, and needs $QEMU_SYSTEM, qemu-img and
+# python3. It exits with 0 if everything passed, and keeps the disk image
+# and QEMU's files if anything failed.
+
+ISO=${1:-images/${ARCH:-x86_64}/rose.iso}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+echo "Processor: ${ROSE_TEST_CPU:-QEMU's default}"
+
+# random says when it was seeded, on the boot console, once after it
+# starts and once after each restore.
+check_seeded() {
+    seeded=$(grep -a -o "random: seeded after [0-9]* ms" "$CONSOLE" \
+                 | head -n 1)
+    [ -n "$seeded" ] || fail "random was not seeded $1"
+    echo "$seeded $1"
+    ms=$(echo "$seeded" | sed 's/[^0-9]*\([0-9]*\) ms/\1/')
+    [ "$ms" -le 10000 ] || fail "random took more than 10 s to seed $1"
+}
+
+install_rose "$ISO"
+check_seeded "at the install"
+grep -q "hold_random: holding 32 bytes" "$CONSOLE" \
+    || fail "hold_random kept no bytes from random at the install"
+
+echo "Booting from the disk, which restores the install's checkpoint"
+start_qemu
+choose_last_entry
+wait_for_console "hold_random: restored" 120 \
+    || fail "hold_random did not report the restore"
+check_seeded "after the restore"
+grep "hold_random:" "$CONSOLE" | tail -1
+grep -q "hold_random: restored: .*FAIL" "$CONSOLE" \
+    && fail "hold_random found random wrong after the restore"
+grep -q -e "hold_random: restored: refused until seeded, and the bytes differ from before the checkpoint" \
+     -e "hold_random: restored: seeded already, and the bytes differ from before the checkpoint" \
+     "$CONSOLE" || fail "hold_random did not say what random did"
+if [ -z "${ROSE_TEST_CPU:-}" ]; then
+    grep -q "hold_random: restored: refused until seeded" "$CONSOLE" \
+        || fail "random served before it was seeded again on the default processor"
+fi
+stop_qemu
+
+rm -rf "$WORK"
+echo "PASS"

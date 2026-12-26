@@ -1,5 +1,8 @@
 with Ada.Streams;
 
+with Rose.Command_Line;
+with Rose.Interfaces.Objects;
+
 package body Rose.Lists.Format is
 
    use type Unsigned.Unsigned_64;
@@ -30,7 +33,7 @@ package body Rose.Lists.Format is
    procedure Send
      (Item : in out Output;
       Data : Storage_Array);
-   --  Write Data to Target.
+   --  Write Data to Target. Raises Command_Failed if Target refuses it.
 
    -------------
    -- Current --
@@ -599,6 +602,17 @@ package body Rose.Lists.Format is
          Bytes (Index) := Stream_Element (Element);
       end loop;
       Item.Target.Write (Bytes);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+
+         --  Target can refuse a write: a record file refuses records of
+         --  another type, which petal can't check when it launches a
+         --  command whose records it doesn't know, such as sort's
+         --  (#2114). The writers here are a command's, so the command
+         --  fails with a message rather than an unhandled exception.
+
+         raise Rose.Command_Line.Command_Failed
+           with "the output refused the list written to it";
    end Send;
 
    -----------

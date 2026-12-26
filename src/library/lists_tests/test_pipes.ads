@@ -22,7 +22,10 @@ package Test_Pipes is
          Last  : Stream_Element_Offset := 0;
          Next  : Stream_Element_Offset := 1;
          Chunk : Stream_Element_Offset := 7;
+         Refuse : Boolean := False;
       end record;
+   --  Write raises Invocation_Error if Refuse is set, as a record file
+   --  refuses another record's list (#2114).
 
    overriding function Writer_Cap
      (Item : in out Pipe)
