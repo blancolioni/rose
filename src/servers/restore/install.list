@@ -191,6 +191,13 @@ net                drivers  launch  requires_network_device is_command provides_
 
 dns                drivers  launch  requires_network is_command provides_resolver
 
+# The NTP client (ADR 0072, #1883), which keeps the clock set from the
+# network. Saved, not launched, until the install gives it net's
+# Remote_Hosts and Status, dns's Resolver and the clock's Clock_Sync
+# (#1884).
+
+ntp                drivers  save
+
 # Saved, not launched: each file and directory is its own process,
 # launched when it is created (ADR 0003).
 

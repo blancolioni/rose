@@ -1,0 +1,42 @@
+command Rose.Core.NTP : Caps.Cap_Set_Service, Entropy.Random_Service
+  with Summary     => "The NTP client, which keeps the clock set.",
+       Description => """
+          NTP keeps the real time set from the network's time servers
+          (ADR 0072). It asks the servers that net's Status gives (DHCP
+          option 42) and a default list, a few at a time, over a datagram
+          endpoint for each, which it opens on its own Remote_Hosts, or
+          on the host that dns's Resolver gives for a name. When two or
+          more agree, it corrects the clock through Clock_Sync, if the
+          time isn't trusted or is more than half a second off. The clock
+          keeps the rules of what it accepts (ADR 0072, section 4).
+
+          It asks often until the clock is set, then every 1,024
+          seconds, and at once after a restore, since the clock may then
+          be held at the checkpoint's time.
+
+          Its install caps are in fixed slots (src/drivers/ntp/src/
+          ntp-server.ads): the caps of ntp.driver, then net's
+          Remote_Hosts and Status, dns's Resolver and the clock's
+          Clock_Sync, which the install gives it (#1884). An update keeps
+          them for the new version (#1094), so a new version uses the
+          same slots, and can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the identifier of its restore
+          notice and its schedule: its servers, their intervals, and
+          when the next round is due. A round in progress takes no more
+          replies, and the next is scheduled as after one that didn't
+          agree. Cap_Set_Service and Entropy.Random_Service are its
+          arguments, which the handover passes on (#901), so a new
+          version is launched with Previous alone.
+
+          A request's transmit timestamp is 64 bits from Rose.Random,
+          which reads the random driver's Entropy.Random, its
+          Entropy.Random_Service role (ADR 0072, section 8).
+          """,
+       Server      => NTP_Server.Start_Server,
+       Replaceable => NTP_Server
+is
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.NTP;

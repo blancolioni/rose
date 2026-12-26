@@ -147,6 +147,6 @@ The tracking issue is #1879:
 
 1. The packet, offset and agreement code, as a library tested on the host (#1881).
 2. DHCP option 42 in `net`, and `Network.Status.Time_Server_Count` and `Time_Server` (#1882).
-3. `Time.Clock_Sync` in `clock`, with the rules of section 4, and the `ntp` driver (#1883).
+3. `Time.Clock_Sync` in `clock`, with the rules of section 4, and the `ntp` driver (#1883). The clock's command returns `Clock_Sync` as its third result, after `Clock_Admin` and `Replaceable`, and keeps the restore floor in its handover state. `ntp` takes net's `Remote_Hosts` and `Status`, dns's `Resolver` and `Clock_Sync` as install caps. Its schedule, from section 6, is `NTP.Polling`, tested on the host with the packet and selection code. Until step 4 the install saves `ntp` without launching it, and `ntp` asks `0.pool.ntp.org` to `3.pool.ntp.org` after the network's servers.
 4. Installing `ntp`, its caps and the default list (#1884).
 5. A boot test against a responder on the host, and a section in the Rose Book (#1885).

@@ -559,6 +559,8 @@
 16#276B_7E33_9815_5260#  rose.interfaces.time.clock.realtime_is_trusted return boolean
 16#1E17_1FF7_66F3_AE2E#  interface rose.interfaces.time.clock_admin
 16#C3CB_0208_EF55_067F#  rose.interfaces.time.clock_admin.set_realtime(in word_64)
+16#2BB6_783A_5302_0901#  interface rose.interfaces.time.clock_sync
+16#D50A_9AC7_1DFA_B400#  rose.interfaces.time.clock_sync.correct_realtime(in rose.interfaces.core.units.duration)
 16#97DC_C704_61BE_AA5D#  interface rose.interfaces.time.timeout
 16#172E_BA9D_3563_F105#  rose.interfaces.time.timeout.on_timeout
 16#E56F_1E36_CFE6_9515#  interface rose.interfaces.time.timer

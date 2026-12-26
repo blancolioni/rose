@@ -1,0 +1,17 @@
+interface Time.Clock_Sync : Time.Clock is
+
+   --  The clock, with the right to correct it from the network's time
+   --  (ADR 0072, section 3), which ntp holds. It is narrower than
+   --  Clock_Admin: it moves the clock by an offset, within rules that the
+   --  clock keeps, and can't set any time it likes. One object serves
+   --  Clock, Clock_Admin and Clock_Sync.
+
+   procedure Correct_Realtime (Offset : Core.Units.Duration);
+   --  Add Offset, in nanoseconds, to the real time, and write it to the
+   --  RTC at the next whole second, as Set_Realtime does. Makes
+   --  Realtime_Is_Trusted True. Fails, changing nothing, if the result
+   --  would be earlier than the real time at the last restore, if it
+   --  moves the clock back by more than 60 seconds while the time is
+   --  trusted, or if the RTC can't hold it (ADR 0072, section 4).
+
+end Time.Clock_Sync;

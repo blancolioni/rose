@@ -5,11 +5,12 @@ with Interfaces;
 
 with NTP;                        use NTP;
 with NTP.Packets;                use NTP.Packets;
+with NTP.Polling;
 with NTP.Selection;              use NTP.Selection;
 
 procedure Test_NTP is
 
-   --  The tests of the NTP client's protocol code (#1881), run on the
+   --  The tests of the NTP client's protocol code (#1881, #1883), run on the
    --  host. Each check is reported, and the exit status is 1 if any
    --  failed.
 
@@ -60,6 +61,8 @@ procedure Test_NTP is
    procedure Test_Era;
 
    procedure Test_Kisses;
+
+   procedure Test_Polling;
 
    procedure Test_Rejections;
 
@@ -289,6 +292,195 @@ procedure Test_NTP is
                                   Origin  => Nonce + 1),
                     Nonce, 0, 0).Kind = Other_Request);
    end Test_Kisses;
+
+   ------------------
+   -- Test_Polling --
+   ------------------
+
+   procedure Test_Polling is
+      use NTP.Polling;
+
+      P       : Poller;
+      Servers : Slot_Servers;
+      Slots   : Slot_Count;
+      Correct : Boolean;
+      Offset  : Nanoseconds;
+
+      function At_Time (Seconds : Natural) return Moment
+      is (Moment (Seconds) * 1_000_000_000);
+
+      procedure Answer (Slot : Slot_Index; Value : Nanoseconds);
+      --  A usable reply to Slot, with Value as its offset.
+
+      procedure Kiss (Slot : Slot_Index; Kind : NTP.Packets.Kiss_Kind);
+
+      procedure Answer (Slot : Slot_Index; Value : Nanoseconds) is
+      begin
+         Take_Reply (P, Slot, (Kind => Usable, Stratum => 2,
+                               Offset => Value, Round_Trip => 0));
+      end Answer;
+
+      procedure Kiss (Slot : Slot_Index; Kind : NTP.Packets.Kiss_Kind) is
+      begin
+         Take_Reply (P, Slot, (Kind => Kind, others => <>));
+      end Kiss;
+
+   begin
+      Start (P, At_Time (5));
+      Check ("polling: first round due at the start",
+             not In_Round (P) and then Next_Event (P) = At_Time (5));
+
+      Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("a"),
+                       To_Name (""), To_Name ("c"), To_Name ("d"),
+                       To_Name ("e")));
+      Check ("polling: duplicate and empty names left out",
+             Count (P) = 5 and then Image (Server (P, 3)) = "c"
+             and then Image (Server (P, 5)) = "e");
+
+      --  An untrusted clock: the first four servers, and agreement.
+
+      Start_Round (P, At_Time (5), False, Servers, Slots);
+      Check ("polling: a round asks four",
+             Slots = 4 and then In_Round (P)
+             and then Servers (1 .. 4) = (1, 2, 3, 4)
+             and then Next_Event (P) = At_Time (7));
+      Answer (1, 1_000 * Millisecond);
+      Answer (2, 1_020 * Millisecond);
+      Answer (3, 1_010 * Millisecond);
+      Check ("polling: a round waits for every slot", not All_Answered (P));
+      Abandon (P, 4);
+      Answer (4, 9 * Second);
+      Check ("polling: an abandoned slot isn't waited for",
+             All_Answered (P));
+      Finish_Round (P, At_Time (6), False, Correct, Offset);
+      Check ("polling: an untrusted clock is corrected by the median",
+             Correct and then Offset = 1_010 * Millisecond
+             and then not In_Round (P));
+      Check ("polling: then rarely",
+             Next_Event (P) = At_Time (6 + 1_024));
+
+      --  A trusted clock within the threshold is left alone.
+
+      Start_Round (P, At_Time (1_030), True, Servers, Slots);
+      Answer (1, 400 * Millisecond);
+      Answer (2, 450 * Millisecond);
+      Finish_Round (P, At_Time (1_031), True, Correct, Offset);
+      Check ("polling: a trusted clock less than 0.5 s off is left",
+             not Correct and then Offset = 425 * Millisecond);
+
+      --  While trusted, a server isn't asked twice within 64 s.
+
+      Start_Round (P, At_Time (1_040), True, Servers, Slots);
+      Check ("polling: only the server not asked within 64 s",
+             Slots = 1 and then Servers (1) = 5);
+      Answer (1, 2 * Second);
+      Finish_Round (P, At_Time (1_041), True, Correct, Offset);
+      Check ("polling: one answer is no agreement",
+             not Correct and then Next_Event (P) = At_Time (1_043));
+      Start_Round (P, At_Time (1_043), True, Servers, Slots);
+      Check ("polling: a round with no server to ask",
+             Slots = 0 and then not In_Round (P)
+             and then Next_Event (P) = At_Time (1_047));
+      Start_Round (P, At_Time (1_047), False, Servers, Slots);
+      Check ("polling: an untrusted clock asks anyway", Slots = 4);
+      Answer (1, -600 * Millisecond);
+      Answer (2, -610 * Millisecond);
+      Finish_Round (P, At_Time (1_048), True, Correct, Offset);
+      Check ("polling: a trusted clock more than 0.5 s off is corrected",
+             Correct and then Offset = -605 * Millisecond);
+
+      --  Disagreement backs off from 2 s to 64 s.
+
+      Restored (P, At_Time (2_000));
+      Check ("polling: a restore asks at once",
+             not In_Round (P) and then Next_Event (P) = At_Time (2_000));
+      declare
+         Now      : Natural := 2_000;
+         Expected : constant array (1 .. 8) of Natural :=
+                      (2, 4, 8, 16, 32, 64, 64, 64);
+         Waits_Ok : Boolean := True;
+      begin
+         for Wait of Expected loop
+            Start_Round (P, At_Time (Now), False, Servers, Slots);
+            Answer (1, 0);
+            Answer (2, 5 * Second);
+            Finish_Round (P, At_Time (Now), False, Correct, Offset);
+            Waits_Ok := Waits_Ok and then not Correct
+              and then Next_Event (P) = At_Time (Now + Wait);
+            Now := Now + Wait;
+         end loop;
+         Check ("polling: disagreement backs off to 64 s", Waits_Ok);
+      end;
+
+      --  Kiss-o'-Death.
+
+      Restored (P, At_Time (3_000));
+      Start_Round (P, At_Time (3_000), True, Servers, Slots);
+      Kiss (1, Kiss_Deny);
+      Kiss (2, Kiss_Rate);
+      Check ("polling: a kissed slot isn't waited for",
+             Slots = 4 and then not All_Answered (P));
+      Answer (1, 0);
+      Answer (3, 0);
+      Answer (4, 0);
+      Check ("polling: a kissed slot's answer is not taken",
+             All_Answered (P));
+      Finish_Round (P, At_Time (3_001), True, Correct, Offset);
+      Start_Round (P, At_Time (3_100), True, Servers, Slots);
+      Check ("polling: DENY drops a server, RATE doubles its interval",
+             Slots = 3 and then Servers (1 .. 3) = (3, 4, 5));
+      Finish_Round (P, At_Time (3_101), True, Correct, Offset);
+      Start_Round (P, At_Time (3_130), True, Servers, Slots);
+      Check ("polling: after 128 s it is asked again",
+             Slots >= 1 and then Servers (1) = 2);
+      Finish_Round (P, At_Time (3_131), True, Correct, Offset);
+
+      Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("c")));
+      Start_Round (P, At_Time (5_000), False, Servers, Slots);
+      Check ("polling: a dropped server stays dropped in a new list",
+             Slots = 2 and then Servers (1 .. 2) = (2, 3));
+      Finish_Round (P, At_Time (5_001), False, Correct, Offset);
+      Set_Servers (P, (To_Name ("b"), To_Name ("c")));
+      Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("c")));
+      Start_Round (P, At_Time (5_002), False, Servers, Slots);
+      Check ("polling: one that left the list comes back afresh",
+             Slots = 3);
+      Finish_Round (P, At_Time (5_003), False, Correct, Offset);
+
+      Restored (P, At_Time (6_000));
+      Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("c"),
+                       To_Name ("d")));
+      Start_Round (P, At_Time (6_000), False, Servers, Slots);
+      Check ("polling: a restore asks a dropped server again", Slots = 4);
+
+      --  An offset the clock refused.
+
+      Answer (1, -90 * Second);
+      Answer (2, -90 * Second);
+      Finish_Round (P, At_Time (6_001), True, Correct, Offset);
+      Check ("polling: a large step back is tried",
+             Correct and then Offset = -90 * Second);
+      Refused (P, At_Time (6_001), Offset);
+      Check ("polling: after a refusal, ask again soon",
+             Next_Event (P) = At_Time (6_003));
+      Start_Round (P, At_Time (6_003), False, Servers, Slots);
+      Answer (1, -90 * Second + 50 * Millisecond);
+      Answer (2, -90 * Second);
+      Finish_Round (P, At_Time (6_004), True, Correct, Offset);
+      Check ("polling: the refused offset isn't tried again",
+             not Correct);
+      Start_Round (P, At_Time (6_100), False, Servers, Slots);
+      Answer (1, 2 * Second);
+      Answer (2, 2 * Second);
+      Finish_Round (P, At_Time (6_101), True, Correct, Offset);
+      Check ("polling: a different offset is",
+             Correct and then Offset = 2 * Second);
+      Start_Round (P, At_Time (8_000), False, Servers, Slots);
+      Answer (1, -90 * Second);
+      Answer (2, -90 * Second);
+      Finish_Round (P, At_Time (8_001), True, Correct, Offset);
+      Check ("polling: and after that, the refused one again", Correct);
+   end Test_Polling;
 
    ---------------------
    -- Test_Rejections --
@@ -523,6 +715,7 @@ begin
    Test_Round_Trips;
    Test_Era;
    Test_Selection;
+   Test_Polling;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)
