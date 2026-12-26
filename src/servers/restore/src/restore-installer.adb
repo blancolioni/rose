@@ -569,11 +569,6 @@ package body Restore.Installer is
         Rose.Interfaces.Files.File.Client.Open_Reader
           (Get_Ordinary_File (Directory, Index));
 
-      Rose.Console_IO.Put ("restore: copying: ");
-      Rose.Console_IO.Put (Path);
-      Rose.Console_IO.Put (": ");
-      Rose.Console_IO.Flush;
-
       declare
          use System.Storage_Elements;
          Params : aliased Rose.Invocation.Invocation_Record;
@@ -608,6 +603,13 @@ package body Restore.Installer is
            (Params, Last, Invoke_Buffer'Address, False);
          Rose.System_Calls.Invoke_Capability (Params);
 
+         --  The line is written in one piece once the copy is done, so
+         --  that nothing another process writes meanwhile lands in the
+         --  middle of it (#2270).
+
+         Rose.Console_IO.Put ("restore: copying: ");
+         Rose.Console_IO.Put (Path);
+         Rose.Console_IO.Put (": ");
          if Params.Control.Flags (Rose.Invocation.Error) then
             Rose.Console_IO.Put_Line ("FAIL");
          else
@@ -1408,11 +1410,6 @@ package body Restore.Installer is
         Rose.Interfaces.Files.File.Client.Open_Reader
           (Get_Ordinary_File (Directory, Exec_Index));
 
-      Rose.Console_IO.Put ("restore: installing: ");
-      Rose.Console_IO.Put (Name);
-      Rose.Console_IO.Put (": ");
-      Rose.Console_IO.Flush;
-
       declare
          use System.Storage_Elements;
          Params : aliased Rose.Invocation.Invocation_Record;
@@ -1492,6 +1489,15 @@ package body Restore.Installer is
 
          Rose.System_Calls.Receive_Caps (Params, 2);
          Rose.System_Calls.Invoke_Capability (Params);
+
+         --  The line is written in one piece once init has replied, so
+         --  that nothing the program or another process writes meanwhile
+         --  lands in the middle of it (#2270). The serial shows the
+         --  process that the kernel creates for a program that hangs.
+
+         Rose.Console_IO.Put ("restore: installing: ");
+         Rose.Console_IO.Put (Name);
+         Rose.Console_IO.Put (": ");
          if Params.Control.Flags (Rose.Invocation.Error) then
             Rose.Console_IO.Put_Line ("FAIL");
          elsif Flags (Requires_Framebuffer)

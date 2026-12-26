@@ -109,6 +109,14 @@ package Rose.Limits is
    --  for one would never be released, and the handover would never end
    --  (#2122). The log's reserve has room for them too.
 
+   Replacement_Room_Wait_Milliseconds : constant := 100;
+   Replacement_Room_Waits             : constant := 1_200;
+   --  How long a client of the memory server's Replacer waits before it
+   --  asks again, when Replace_Process failed with Request_Would_Block
+   --  because the changed pages left no room for a handover (#2122), and
+   --  how many times: about two minutes in all. Every client waits, not
+   --  only the updater's (#2263).
+
    Checkpoint_Copy_Frames : constant := 512;
    --  The frames the memory server gives the kernel at start-up, for
    --  copies of pages written during a checkpoint before they are saved

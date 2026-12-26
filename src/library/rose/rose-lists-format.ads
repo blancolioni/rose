@@ -140,6 +140,9 @@ private package Rose.Lists.Format is
    procedure Flush (Item : in out Output);
    --  Send what Buffer holds.
 
+   --  Both raise Rose.Command_Line.Command_Failed, with a message, if
+   --  Target refuses a write (#2114).
+
    ------------
    -- Tables --
    ------------

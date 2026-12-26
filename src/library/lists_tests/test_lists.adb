@@ -7,6 +7,7 @@ with Ada.Text_IO;
 with Interfaces;
 with System.Storage_Elements;
 
+with Rose.Command_Line;
 with Rose.Lists.Any.Views;
 with Rose.Lists.Appends;
 with Rose.Lists.Display;
@@ -291,6 +292,21 @@ begin
              "typed: an empty list");
    end;
 
+   --  A refused write fails the command, with a message (#2114).
+
+   declare
+      Channel : aliased Pipe;
+      Output  : File_Lists.Writer (Channel'Access, 64);
+   begin
+      Channel.Refuse := True;
+      Output.Put (Info ("a", 1));
+      Output.Flush;
+      Check (False, "typed: a refused write (expected Command_Failed)");
+   exception
+      when Rose.Command_Line.Command_Failed =>
+         Check (True, "typed: a refused write");
+   end;
+
    declare
       Channel : aliased Pipe;
       Input   : File_Lists.Cursor (Channel'Access, 32);
@@ -435,6 +451,30 @@ begin
       end loop;
       Output.Flush;
       Check (Same_Bytes (Source, Copy), "any: a list passes through");
+   end;
+
+   --  A refused write fails the command, with a message, as sort's to a
+   --  record file of another record does (#2114).
+
+   declare
+      Source  : aliased Pipe;
+      Refuser : aliased Pipe;
+      Input   : Any.Cursor (Source'Access, 32);
+      Output  : Any.Writer (Refuser'Access, 64);
+   begin
+      Write_Files (Source, "ab");
+      Refuser.Refuse := True;
+      Input.Start;
+      Output.Start (Like => Input);
+      while Input.Has_Element loop
+         Output.Put (Input);
+         Input.Next;
+      end loop;
+      Output.Flush;
+      Check (False, "any: a refused write (expected Command_Failed)");
+   exception
+      when Rose.Command_Line.Command_Failed =>
+         Check (True, "any: a refused write");
    end;
 
    --  Copies kept and written in another order, as sort does.

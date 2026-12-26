@@ -155,6 +155,9 @@ package Rose.Lists.Any is
    --  Send what Item holds. A command's main does this when the command
    --  returns.
 
+   --  Start, Put and Flush raise Command_Failed, with a message, if
+   --  Target refuses what they send (#2114).
+
 private
 
    package Unsigned renames Standard.Interfaces;

@@ -34,7 +34,8 @@
 --
 --  * its extended timestamp field (0x5455), when it has one: the
 --    modification time from the central directory, and the creation time
---    from the local header, when it gives one;
+--    from the local header, when it gives one, each read as unsigned
+--    seconds since 1970, so up to 2106 (#2039);
 --  * otherwise its NTFS field (0x000A): modification and creation times;
 --  * otherwise its DOS date and time, read as UTC, since a zip records no
 --    time zone.

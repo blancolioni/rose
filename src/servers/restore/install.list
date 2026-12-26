@@ -304,6 +304,7 @@ hold_home          bin      save    test_only
 hold_cap_set       bin      save    test_only
 hold_caps          bin      save    test_only
 hold_timer         bin      save    test_only
+hold_random        bin      save    test_only
 hold_open_server   bin      save    test_only
 hold_open_lost     bin      save    test_only
 hold_open_calls    bin      save    test_only

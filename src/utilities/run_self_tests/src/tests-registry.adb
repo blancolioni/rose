@@ -1,6 +1,10 @@
 
+with Rose.Invocation;
+with Rose.Limits;
 with Rose.System_Calls.Own_Bank;
+with Rose.System_Calls.Reasons;
 with Rose.System_Calls;
+with Rose.Timer_Waits;
 
 with Rose.Core.Directory_Client;
 with Rose.Core.Kinds_Client;
@@ -12,6 +16,7 @@ with Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Process_Control;
+with Rose.Interfaces.Processes.Replacement.Client;
 
 package body Tests.Registry is
 
@@ -738,6 +743,44 @@ package body Tests.Registry is
          Served := Rose.Capabilities.Null_Capability;
          Null_Dir := Rose.Capabilities.Null_Capability;
    end Start_Null_Stream;
+
+   -----------------------
+   -- Start_Replacement --
+   -----------------------
+
+   function Start_Replacement
+     (Control : Rose.Capabilities.Capability)
+      return Rose.Interfaces.Processes.Replacement.Replacement_Object'Class
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Invocation.Invocation_Error;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      for Attempt in 1 .. Rose.Limits.Replacement_Room_Waits loop
+         Rose.System_Calls.Initialize_Send
+           (Params, Shared_Replacer.Get_Replace_Process_Cap);
+         Rose.System_Calls.Send_Cap (Params, Control);
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if not Params.Control.Flags (Rose.Invocation.Error) then
+            return Rose.Interfaces.Processes.Replacement.Client.From_Cap
+              (Rose.Invocation.Sent_Cap (Params, 0));
+         end if;
+
+         exit when Params.Control.Error
+           /= Rose.Invocation.Request_Would_Block
+           or else Timer_Interface_Cap = Rose.Capabilities.Null_Capability
+           or else Attempt = Rose.Limits.Replacement_Room_Waits;
+
+         Rose.Timer_Waits.Wait
+           (Shared_Timer, Rose.Limits.Replacement_Room_Wait_Milliseconds);
+      end loop;
+
+      raise Rose.Interfaces.Objects.Invocation_Error
+        with Rose.System_Calls.Reasons.Failure_Message
+          ("Processes.Replacer.Replace_Process", Params);
+   end Start_Replacement;
 
    ----------------
    -- Test_Kinds --

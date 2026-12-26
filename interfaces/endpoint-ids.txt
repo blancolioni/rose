@@ -263,6 +263,8 @@
 16#CFAF_A439_61F5_4BF8#  rose.interfaces.network.status.gateway return string
 16#2B69_DC53_0E9F_23A8#  rose.interfaces.network.status.name_server_count return natural
 16#6AA4_E8D5_3D9A_48B3#  rose.interfaces.network.status.name_server(in positive) return string
+16#7373_F32D_78A3_B589#  rose.interfaces.network.status.time_server_count return natural
+16#BFBC_9349_B0E9_71C1#  rose.interfaces.network.status.time_server(in positive) return string
 16#30F1_43C5_5115_4D50#  interface rose.interfaces.packages.installed
 16#06E5_BB8C_CD2A_5FEA#  rose.interfaces.packages.installed.installed_at(in positive) return string
 16#CE90_71AE_1169_8111#  rose.interfaces.packages.installed.library(in string; in string) return interface rose.interfaces.files.directory

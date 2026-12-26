@@ -1,0 +1,50 @@
+# The invocation record on i686, drawn by scripts/bitlayout.py beside
+# the x86_64 one in invocation-x86_64.yaml.
+#
+# Each row is one 32-bit word, which on i686 is the machine word.
+#
+# "make check-layouts" compares this with Rose.Invocation as GNAT lays
+# it out for i686.
+
+word: 32
+
+diagrams:
+  # Flags is a packed array indexed by Rose.Invocation.Invocation_Flag,
+  # so flag N is bit N, from Writable_Buffer (0) to Open_Call (16).
+  invocation-record:
+    title: Invocation record
+    rows:
+      - - [17, Flags]
+        - [3, SW]
+        - [3, RW]
+        - [2, SC]
+        - [2, RC]
+        - [5, Error]
+      - {words: 1, name: Capability}
+      - {words: 1, name: Reply Capability}
+      - {words: 2, name: Endpoint Id}
+      - {words: 1, name: Identifier}
+      - {words: 8, name: Parameter words (8), height: 2}
+      - {words: 4, name: Capabilities (4)}
+      - {words: 1, name: Buffer address}
+      - {words: 1, name: Buffer length}
+    check:
+      records:
+        - record: Rose.Invocation.Control_Word
+          fields:
+            Flags: Flags
+            SW: Last_Sent_Word
+            RW: Last_Recv_Word
+            SC: Last_Sent_Cap
+            RC: Last_Recv_Cap
+            Error: Error
+        - record: Rose.Invocation.Invocation_Record
+          fields:
+            Capability: Cap
+            Reply Capability: Reply_Cap
+            Endpoint Id: Endpoint
+            Identifier: Identifier
+            Parameter words (8): Data
+            Capabilities (4): Caps
+            Buffer address: Buffer_Address
+            Buffer length: Buffer_Length

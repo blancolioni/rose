@@ -12,7 +12,8 @@
 #      the console is surface-console on its surface; the install's self
 #      tests, which init runs, have to pass, as the console
 #      shows; and the console has to show the boot's early messages, which
-#      the boot console wrote to the serial port and replays to it (#654);
+#      the boot console wrote to the serial port and replays to it (#654),
+#      as the console's copy on COM2 shows (#2270);
 #   2. boots from the disk's first entry, which restores the
 #      install's checkpoint on the display server, since Rose starts there
 #      with a framebuffer (ADR 0067): signs in as the first user on login's
@@ -199,11 +200,8 @@ choose_entry 2
 # The install restarts the machine when it has finished. Until then, read
 # the screen every two seconds or so, and keep the self tests' result. The
 # result is on the screen for only a few seconds before the restart, since
-# the console scrolls quickly (#787). Restore installs ps2 before
-# surface-console, so its line is on the screen only if the boot console
-# replayed it.
+# the console scrolls quickly (#787).
 : > "$WORK/install-results.txt"
-early=
 waited=0
 answered=
 while [ $waited -lt 900 ]; do
@@ -211,7 +209,6 @@ while [ $waited -lt 900 ]; do
     screen > "$WORK/screen.txt"
     answer_install "$WORK/screen.txt"
     grep "Test result:" "$WORK/screen.txt" >> "$WORK/install-results.txt"
-    grep -q "installing: ps2: done" "$WORK/screen.txt" && early=yes
     sleep 1
     waited=$((waited + 2))
 done
@@ -221,7 +218,12 @@ grep -q -- "kernel: restarting" "$WORK/serial" \
 # writes to CONSOLE too, where the self tests' results don't scroll away
 # (#1830). The next boot starts CONSOLE again, so keep the install's.
 cp "$CONSOLE" "$WORK/install-console"
-[ -n "$early" ] || fail "the console never showed the early messages"
+# Restore installs ps2 before surface-console, so its line is in the
+# console's text only if the boot console replayed it (#654). The copy is
+# read, not the screen, since a line can scroll past between two reads of
+# the screen (#2270).
+grep -a -q "^restore: installing: ps2: done" "$WORK/install-console" \
+    || fail "the console never showed the early messages"
 result=$(grep -a "Test result:" "$CONSOLE" | tr -d '\r' | tail -1)
 [ -n "$result" ] || result=$(sort -u "$WORK/install-results.txt" | tail -1)
 [ -n "$result" ] || fail "the console never showed the install's self tests"
@@ -292,7 +294,10 @@ type_text "clear
 sleep 5
 type_text "run_self_tests
 "
-wait_for "Test result:" 120 || fail "the self tests did not finish"
+# As long as test-boot waits for the same tests: they take minutes
+# without KVM or under load, partly because of #2261, and the wait ends
+# as soon as they do.
+wait_for "Test result:" 600 || fail "the self tests did not finish"
 result=$(screen | grep "Test result:" | tail -1)
 echo "$result"
 passed "$result" || fail "not every self test passed"

@@ -84,6 +84,9 @@ package Rose.Lists.Typed is
    --  that a list with no records is still a list. A command's main does
    --  this when the command returns.
 
+   --  Put and Flush raise Rose.Command_Line.Command_Failed, with a
+   --  message, if Target refuses what they send (#2114).
+
 private
 
    type Cursor

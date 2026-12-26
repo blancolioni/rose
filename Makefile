@@ -209,9 +209,97 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs package-probe copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-arch-dirs check-install-list install-list install-packages aragain-package delve-package user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-random test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
-    bootdisk hdd iso finished doc clean publish-iso version boot-modules \
-    $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) $(PACKAGE_COMMANDS)
+.PHONY: \
+    all \
+    rose \
+    programs \
+    package-probe \
+    copy-test-images \
+    library \
+    check-env \
+    check-targets \
+    check-endpoint-ids \
+    check-machine-code \
+    check-arch-dirs \
+    check-install-list \
+    install-list \
+    install-packages \
+    aragain-package \
+    delve-package \
+    user-library \
+    leander-library \
+    leander-package \
+    raven-library \
+    ui-library \
+    dcf-library \
+    zip-library \
+    trees-library \
+    fat-library \
+    hac-library \
+    host-commands \
+    host-hac \
+    host-leander \
+    host-raven \
+    host-dcf \
+    host-zip \
+    host-fat \
+    host-packages \
+    test-host \
+    test \
+    test-screen \
+    test-lists \
+    test-restore \
+    restore-fixture \
+    test-drawing \
+    test-text-console \
+    test-ui \
+    test-launch-manifests \
+    test-command-help \
+    test-configuration \
+    test-qoi \
+    test-time-zones \
+    test-crypto \
+    test-tls \
+    test-random \
+    test-random-boot \
+    test-store \
+    test-ps2 \
+    test-net \
+    test-dns \
+    test-ntp \
+    test-http \
+    test-aragain \
+    test-scheme-forms \
+    test-line-editor \
+    test-usb \
+    test-usb-matching \
+    test-heap-blocks \
+    test-elf \
+    test-surfaces \
+    test-trellis-host \
+    trellis-host-binding \
+    prove \
+    rts \
+    interfaces \
+    idl \
+    config \
+    kernel \
+    boot \
+    exports \
+    stripped \
+    bootdisk \
+    hdd \
+    iso \
+    finished \
+    doc \
+    clean \
+    publish-iso \
+    version \
+    boot-modules \
+    $(BOOT_MODULES) \
+    $(DRIVERS) \
+    $(UTILITIES) \
+    $(PACKAGE_COMMANDS)
 
 # Check the tools before building anything; clean-build.sh does this first.
 check-env:
@@ -486,11 +574,29 @@ test-crypto:
 	cd src/tests/crypto && gprbuild -q -P crypto_test.gpr \
 	    && ./obj/crypto_test vectors
 
+# The tests of Rose.TLS (#1863): RFC 8448's handshake, secret by secret,
+# the key schedule of every suite, the framing of records, handshake
+# messages and alerts, and the protection of records, with RFC 8448's
+# protected records, built and run on the host.  CI runs them.
+test-tls:
+	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
+	    && ./obj/tls_test vectors
+
 # The tests of the random driver's pool and generator (#1873, ADR 0016),
 # with fixed input, built and run on the host. CI runs them.
 test-random:
 	cd src/drivers/random/tests && gprbuild -q -P random_tests.gpr \
 	    && ./build/test_random
+
+# The restore test of the random driver on a processor with RDRAND and
+# RDSEED (#1877): an install and a restore, with hold_random's checks and
+# the times to the first seed. The processor is QEMU's default for ARCH,
+# qemu32 or qemu64, with only those two added (ADR 0016, section 9).
+# test-boot runs the same checks on the default, which has neither. It
+# takes about five minutes, and CI runs it for i686.
+test-random-boot:
+	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
+	    sh ./scripts/test-random-boot
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -516,6 +622,13 @@ test-net:
 test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns
+
+# The tests of the NTP client's protocol code: its requests and the
+# replies to them, and the choice among servers' answers (#1881, ADR
+# 0072), built and run on the host, in a few seconds.  CI runs them.
+test-ntp:
+	cd src/drivers/ntp/tests && gprbuild -q -P ntp_tests.gpr \
+	    && ./build/test_ntp
 
 # The tests of the http scheme's code (#1382): http_reader's request
 # and the head of a response, and http's URLs, and serve's requests and
