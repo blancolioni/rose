@@ -5,7 +5,8 @@
 #   scripts/make-restore-fixture [ISO] [OUT]
 #
 # ISO is the install image, images/ARCH/rose.iso by default. OUT is
-# images/fixtures/rose-VERSION-hd0.qcow2 by default, where VERSION is
+# images/fixtures/rose-VERSION-hd0.qcow2 by default for i686, and
+# rose-VERSION-x86_64-hd0.qcow2 for x86_64, where VERSION is
 # Rose.Version's Version_String. The script:
 #
 #   1. installs Rose on a new disk, as test-boot does;
@@ -20,22 +21,26 @@
 #
 # At the release where a series freezes its interfaces (scripts/
 # frozen-release: X.Y.0-rc1, or 0.4.1 for 0.4), the fixture of the
-# release's ISO is uploaded to the release on GitHub, as
-# rose-VERSION-hd0.qcow2, where test-restore-fixture finds it:
+# release's ISO is uploaded to the release on GitHub, where
+# test-restore-fixture finds it. Each architecture has its own, since a
+# checkpoint belongs to one (ADR 0069 decisions 6 and 7):
 #
-#   scripts/make-restore-fixture images/i686/rose.iso
-#   gh release upload vX.Y.0-rc1 images/fixtures/rose-X.Y.0-rc1-hd0.qcow2
+#   ARCH=i686 scripts/make-restore-fixture
+#   ARCH=x86_64 scripts/make-restore-fixture
+#   gh release upload vX.Y.0-rc1 \
+#       images/fixtures/rose-X.Y.0-rc1-hd0.qcow2 \
+#       images/fixtures/rose-X.Y.0-rc1-x86_64-hd0.qcow2
 #
 # It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3.
 
-ISO=${1:-images/${ARCH:-x86_64}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/arch.sh"
+ISO=${1:-images/$ARCH/rose.iso}
 VERSION=$(sed -n 's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
     "$HERE/../src/base/rose-version.ads")
-OUT=${2:-images/fixtures/rose-$VERSION-hd0.qcow2}
+OUT=${2:-images/fixtures/rose-$VERSION$FIXTURE_SUFFIX-hd0.qcow2}
 
-. "$HERE/arch.sh"
 command -v "$QEMU_SYSTEM" > /dev/null || {
     echo "$QEMU_SYSTEM not found"
     exit 2

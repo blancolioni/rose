@@ -389,6 +389,15 @@ jobs:
       - name: Boot test
         run: ARCH=x86_64 sh ./scripts/test-boot
 
+      # The series' x86_64 fixture, restored and updated by this build, as
+      # build-and-boot does with the i686 one (#737, #830, #2264). They
+      # pass with a message until the series has an x86_64 fixture.
+      - name: Restore test
+        run: ARCH=x86_64 sh ./scripts/test-restore-fixture
+
+      - name: Update test
+        run: ARCH=x86_64 sh ./scripts/test-update-fixture
+
       - name: Keep the logs of a failure
         if: failure()
         uses: actions/upload-artifact@v4

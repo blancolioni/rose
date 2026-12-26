@@ -1070,14 +1070,19 @@ iso:
 # release candidate, whose version has "-rc" (ADR 0031, section 9), is
 # published as rose-rc.iso, with rose-rc.iso.version, so that it never
 # replaces the release the landing page offers.
+#
+# Each architecture's ISO is published (ADR 0069 decision 7): i686's as
+# rose.iso and rose-rc.iso, and x86_64's as rose-x86_64.iso and
+# rose-x86_64-rc.iso.  So a release runs it for each:
+# "make ARCH=i686 publish-iso" and "make ARCH=x86_64 publish-iso".
 ISO_PUBLISH_DIR ?= /var/www/rose-os.org/html
 ISO_VERSION = $(shell sed -n \
   's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
   src/base/rose-version.ads)
-ISO_PUBLISH_NAME = $(if $(findstring -rc,$(ISO_VERSION)),rose-rc,rose)
+ISO_PUBLISH_NAME = rose$(if $(filter x86_64,$(ARCH)),-x86_64)$(if \
+  $(findstring -rc,$(ISO_VERSION)),-rc)
 
 publish-iso:
-	test $(ARCH) = i686 || { echo "publish-iso: only the i686 ISO is published: make ARCH=i686 publish-iso" >&2; exit 1; }
 	test -f $(IMAGES)/rose.iso
 	test -d $(ISO_PUBLISH_DIR)
 	test -n "$(ISO_VERSION)"
