@@ -1,0 +1,40 @@
+command Rose.Core.Florist
+  : Streams.Standard_Output, optional Packages.System_Packages_Service
+  with Summary     => "Install, remove and list packages.",
+       Description => """
+          Florist installs, removes and lists the packages installed for
+          everyone (ADR 0077, sections 4 to 6), under sudo packages, which
+          gives it the system's packages: sudo packages florist install
+          --archive //home/leander-1.5.0.zip. Before it installs, it shows
+          what the archive is and what each of its commands can reach: its
+          arguments, its roles, and the category of each categorised role.
+          It then asks, unless --yes is given. A package that needs one
+          that isn't installed is refused, naming it. The packages server
+          checks everything again, since florist isn't trusted with the
+          system's packages.
+
+          florist remove NAME removes a package, where NAME is its name,
+          Editors.Kilo, or the last part of it, kilo, and NAME@MAJOR
+          chooses a major when two are installed. A package that another
+          one needs isn't removed, and florist names what needs it.
+          florist list writes each package with its major and version, and
+          marks the majors that nothing needs.
+
+          Without sudo packages, florist has no packages to work on: each
+          user's own packages come with #2083. Installing by name, from
+          where packages are published, comes with #2085.
+          """
+is
+   Action : String
+     with Help => "install, remove or list";
+   Name : String := ""
+     with Help => "the package to remove, as kilo, Editors.Kilo or kilo@0.1";
+   Archive : in Files.File := null
+     with Short_Name => 'a',
+          Help       => "the archive of the package to install";
+   Yes : Boolean := False
+     with Short_Name => 'y',
+          Help       => "install without asking";
+   Input : in Streams.Reader := Streams.Standard_Input
+     with Help => "where the answer is read from (default: standard input)";
+end Rose.Core.Florist;

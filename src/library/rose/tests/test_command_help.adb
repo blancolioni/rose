@@ -342,6 +342,32 @@ begin
                (Item, Item.Arguments (2)));
    end;
 
+   --  Petal parses each command into the same Signature, so a role cap
+   --  takes nothing from the role at its index in the last command's: a
+   --  command without categories after one with them has none (#2082).
+
+   declare
+      Item : Rose.Command_Signatures.Signature;
+   begin
+      Rose.Command_Signatures.Parse
+        (Metadata
+           (Header
+            & "cap System_Packages_Service Packages.Maintenance 0/"
+            & "category Packages.System_Packages_Service packages/"
+            & "optional Packages.System_Packages_Service/"),
+         Item);
+      Check ("a categorised role has its category",
+             Rose.Command_Signatures.Is_Categorised (Item.Role_Caps (1))
+             and then Item.Role_Caps (1).Optional);
+      Rose.Command_Signatures.Parse
+        (Metadata (Header & "cap Random_Service Entropy.Random 0/"), Item);
+      Check ("the next command's role has no category",
+             Item.Role_Cap_Count = 1
+             and then not Rose.Command_Signatures.Is_Categorised
+                            (Item.Role_Caps (1))
+             and then not Item.Role_Caps (1).Optional);
+   end;
+
    if Failures > 0 then
       Ada.Text_IO.Put_Line (Natural'Image (Failures) & " failed");
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

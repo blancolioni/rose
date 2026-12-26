@@ -24,3 +24,19 @@ rose.core.package_test.package-echo hello
 package-probe
 list //home/package-state
 list //home/package-state/rose-core-package-test-1
+echo == florist-list
+sudo packages florist list
+echo == florist-install
+sudo packages florist install -y --archive //library/rose-core-tests/rose-core-package-needs-test-1.0.0.zip
+needs-echo hello from needs
+echo == florist-remove-needed
+sudo packages florist remove package_test
+echo == florist-missing
+sudo packages florist install -y --archive //library/rose-core-tests/rose-core-package-missing-test-1.0.0.zip
+echo == florist-declined
+echo n | sudo packages florist install --archive //library/rose-core-tests/rose-core-package-needs-test-1.0.0.zip
+echo == florist-no-sudo
+florist list
+echo == florist-remove
+sudo packages florist remove package_needs_test
+sudo packages florist list

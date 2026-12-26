@@ -1267,6 +1267,49 @@ if ! in_section "^rose-core-package-test-1 " \
     fail "the package state is not in //home/package-state/rose-core-package-test-1"
 fi
 
+# Florist (ADR 0077, sections 4 to 6; #2082), under sudo packages: it
+# lists the system's packages and what needs them; shows a package's
+# commands before it installs it, and installs it with -y; refuses to
+# remove a package that another needs, and to install one that needs a
+# package that isn't installed, naming it; takes "n" for an answer; has
+# nothing to work on without sudo; and removes the package again.
+echo "Installing and removing packages with florist"
+check_section florist-list 60
+in_section "^Rose.Core.Package_Test 1 1.0.0, nothing needs it" \
+    || { show_section; fail "florist list did not list the test package"; }
+check_section florist-install 120
+in_section "^Rose.Core.Package_Needs_Test 1.0.0, major 1, for " \
+    || { show_section; fail "florist did not say what it installs"; }
+in_section "needs Rose.Core.Package_Test 1, at least 1.0.0: 1.0.0 is installed" \
+    || { show_section; fail "florist did not show what the package needs"; }
+in_section "^  command needs-echo: " \
+    || { show_section; fail "florist did not show the package's command"; }
+in_section "^    argument " \
+    || { show_section; fail "florist did not show the command's arguments"; }
+in_section "^installed Rose.Core.Package_Needs_Test 1.0.0" \
+    || { show_section; fail "florist did not install the package"; }
+in_section "^hello from needs" \
+    || { show_section; fail "the installed package's command did not run"; }
+check_section florist-remove-needed 60
+in_section "is needed by Rose.Core.Package_Needs_Test 1, so it isn't removed" \
+    || { show_section; fail "florist removed a package that another needs"; }
+check_section florist-missing 60
+in_section "needs what isn't installed: Rose.Core.No_Such_Package 1, at least 1.0.0" \
+    || { show_section; fail "florist did not refuse a missing dependency"; }
+check_section florist-declined 60
+in_section "was not installed" \
+    || { show_section; fail "florist installed what it was told not to"; }
+check_section florist-no-sudo 30
+in_section "own packages come with #2083" \
+    || { show_section; fail "florist without sudo did not say why it can't"; }
+check_section florist-remove 60
+in_section "^removed Rose.Core.Package_Needs_Test 1" \
+    || { show_section; fail "florist did not remove the package"; }
+if in_section "^Rose.Core.Package_Needs_Test 1 1.0.0"; then
+    show_section
+    fail "florist list still lists the removed package"
+fi
+
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of
 # //system/version shows the version, and a source that doesn't exist is
