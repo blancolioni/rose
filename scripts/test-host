@@ -12,6 +12,8 @@
 HERE=$(cd "$(dirname "$0")" && pwd)
 UTILITIES=$HERE/../src/utilities
 TESTS=$HERE/../src/tests
+# The commands of packages that keep their sources in src/packages (#2239).
+PACKAGES=$HERE/../src/packages
 
 mkdir -p "${ROSE_TEST_DIR:-$HOME/scratch}"
 WORK=$(mktemp -d "${ROSE_TEST_DIR:-$HOME/scratch}/rose-host.XXXXXX") || exit 2
@@ -20,13 +22,16 @@ status=0
 pass () { echo "PASS $1"; }
 fail () { echo "FAIL $1"; status=1; }
 
-for name in echo cat list touch copy mkdir remove rename date sort head \
-    delve_map; do
+for name in echo cat list touch copy mkdir remove rename date sort head; do
   if [ ! -x "$UTILITIES/$name/build/host/bin/$name" ]; then
     echo "test-host: $name isn't built for the host (make host-commands)"
     exit 2
   fi
 done
+if [ ! -x "$PACKAGES/games-delve/delve_map/build/host/bin/delve_map" ]; then
+  echo "test-host: delve_map isn't built for the host (make host-commands)"
+  exit 2
+fi
 for name in make_files show_files; do
   if [ ! -x "$TESTS/$name/build/host/bin/$name" ]; then
     echo "test-host: $name isn't built for the host (make host-commands)"
@@ -248,7 +253,9 @@ check "tail of a missing file fails" "1" "$result"
 # delve_map (#1271): the levels of delve, checked by check-level-map,
 # which knows the rules but not the generator's code.
 
-delve_map () { "$UTILITIES/delve_map/build/host/bin/delve_map" "$@"; }
+delve_map () {
+  "$PACKAGES/games-delve/delve_map/build/host/bin/delve_map" "$@"
+}
 
 bad=""
 for seed in $(seq 1 50); do

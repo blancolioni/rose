@@ -5,18 +5,26 @@ with Delve.Levels.Generation;
 with Delve.Monsters;
 with Delve.Vision;
 
-procedure Rose.Core.Games.Delve_Map
+procedure Games.Delve.Delve_Map
   (Seed  : Natural;
    Rooms : Boolean := False;
    Seen     : Boolean := False;
    Monsters : Boolean := False)
 is
-   use Delve.Levels;
+   --  The package Games.Delve, this procedure's parent, hides the package
+   --  Delve, so the game's packages are named from Standard (#2239).
 
-   Dice  : Delve.Dice.Generator;
+   package Bestiary renames Standard.Delve.Monsters;
+   package Dice_Rolls renames Standard.Delve.Dice;
+   package Levels renames Standard.Delve.Levels;
+   package Vision renames Standard.Delve.Vision;
+
+   use Levels;
+
+   Dice  : Dice_Rolls.Generator;
    Map   : Level;
-   Sight : Delve.Vision.Sight_Map;
-   Rats  : Delve.Monsters.Monster_List;
+   Sight : Vision.Sight_Map;
+   Rats  : Bestiary.Monster_List;
 
    function Glyph
      (X : X_Coordinate;
@@ -50,10 +58,10 @@ is
       if Monsters then
          declare
             Index : constant Natural :=
-              Delve.Monsters.Monster_At (Rats, (X, Y));
+              Bestiary.Monster_At (Rats, (X, Y));
          begin
             if Index /= 0 then
-               return Delve.Monsters.Symbol (Rats.Element (Index).Kind);
+               return Bestiary.Symbol (Rats.Element (Index).Kind);
             end if;
          end;
       end if;
@@ -89,11 +97,11 @@ is
    end Image;
 
 begin
-   Delve.Dice.Reset (Dice, Seed);
-   Delve.Levels.Generation.Generate (Map, Dice);
-   Delve.Monsters.Place (Map, Dice, Rats);
-   Delve.Vision.Look
-     (Map, Map.Start, Delve.Vision.Default_Radius, Sight);
+   Dice_Rolls.Reset (Dice, Seed);
+   Levels.Generation.Generate (Map, Dice);
+   Bestiary.Place (Map, Dice, Rats);
+   Vision.Look
+     (Map, Map.Start, Vision.Default_Radius, Sight);
 
    for Y in Y_Coordinate loop
       declare
@@ -123,4 +131,4 @@ begin
    end if;
 
    Ada.Text_IO.Flush;
-end Rose.Core.Games.Delve_Map;
+end Games.Delve.Delve_Map;

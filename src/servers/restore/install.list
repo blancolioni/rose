@@ -386,8 +386,6 @@ http_reader        bin      save
 serve              bin      save
 head               bin      save
 tail               bin      save
-delve_map          bin      save
-delve              bin      save
 petal              bin      save    requires_input_stream
 
 # The library (ADR 0050): Zork I, for aragain (#1039), which stays in the
@@ -568,6 +566,8 @@ language-leander/modules/Trellis/Host.skix   library  copy
 # The packages (ADR 0077, section 8; #2079), last, after the base commands
 # and the library: init gives each archive, NAME.zip in
 # /rose/install/packages, to the packages server for the system's layer.
-# Games.Aragain has the aragain command, which has no line of its own.
+# Games.Aragain has the aragain command, and Games.Delve the commands
+# delve and delve_map (#2239), which have no lines of their own.
 
 games-aragain      package  install
+games-delve        package  install

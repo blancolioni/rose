@@ -23,7 +23,8 @@ EXEMPT=""
 
 status=0
 
-for project in src/drivers/*/*.gpr src/utilities/*/*.gpr; do
+for project in src/drivers/*/*.gpr src/utilities/*/*.gpr \
+    src/packages/*/*.gpr src/packages/*/*/*.gpr; do
     grep -q 'rts/user/' "$project" || continue
     dir=$(dirname "$project")
     name=$(basename "$dir")

@@ -4,7 +4,7 @@ project Aragain_Tests is
    --  on the host with its own GNAT and run-time system:
    --
    --     gprbuild -P aragain_tests.gpr
-   --     ./build/test_aragain ../../../../stories/zork1.z3 zork1.commands
+   --     ./build/test_aragain ../../../../../stories/zork1.z3 zork1.commands
    --
    --  or "make test-aragain" at the top, which compares the output with
    --  zork1.expected. The core needs nothing from Rose; its switches are

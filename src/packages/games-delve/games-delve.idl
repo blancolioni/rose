@@ -1,0 +1,17 @@
+--  delve, the roguelike (#1040), and delve_map, which writes a level of
+--  it as text: the second package that the install media installs from
+--  its archive, and the first with two commands (ADR 0077, section 8;
+--  #2239). The package keeps its IDL here, in its own directory, with its
+--  commands, rather than in interfaces/, so that the user library never
+--  generates it, and the package can leave the core without changing it
+--  (ADR 0076). The commands are delve and delve_map, and their qualified
+--  names are games.delve.delve and games.delve.delve_map. Its version is
+--  the package's, which the Makefile's delve-package reads from here, so
+--  that petal, which reads a command's package and version from its
+--  metadata, finds its major. The other aspects come from Games.
+
+package Games.Delve
+  with Title   => "Delve",
+       Version => "0.1.0"
+is
+end Games.Delve;
