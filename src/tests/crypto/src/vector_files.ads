@@ -5,7 +5,7 @@ package Vector_Files is
    --  Reading the lines of the files that wycheproof.py writes (#1859,
    --  #1860): fields separated by spaces, bytes in hex.
 
-   Max_Fields : constant := 8;
+   Max_Fields : constant := 10;
 
    type Field is
       record

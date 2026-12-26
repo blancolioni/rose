@@ -3,6 +3,7 @@ with Ada.Text_IO;
 
 with System.Storage_Elements;
 
+with AES_GCM_Tests;
 with Big_Number_Tests;
 with ChaCha20_Poly1305_Tests;
 with ChaCha20_Tests;
@@ -10,6 +11,7 @@ with ECDSA_Tests;
 with HKDF_Tests;
 with RSA_Tests;
 
+with Rose.Crypto.AES;
 with Rose.Crypto.HKDF;
 with Rose.Crypto.HMAC_SHA_256;
 with Rose.Crypto.HMAC_SHA_384;
@@ -21,12 +23,13 @@ with Rose.Crypto.SHA_512;
 --  Check Rose.Crypto against published test vectors (#455): FIPS 180-4's
 --  for SHA-256, SHA-384 and SHA-512 (#1855), RFC 4231's for HMAC-SHA-256
 --  and HMAC-SHA-384, RFC 5869's for HKDF, and the usual ones for
---  PBKDF2-HMAC-SHA-256; Wycheproof's for RSA (#1859) and ECDSA (#1860)
---  and HKDF, RFC 8439's for ChaCha20 (#1871), and RFC 8439's and
---  Wycheproof's for Poly1305 and ChaCha20-Poly1305 (#1856), from
---  rsa.txt, ecdsa.txt, hkdf.txt, chacha20.txt, poly1305.txt and
---  chacha20_poly1305.txt in the directory that the argument names,
---  vectors by default. It runs on the host.
+--  PBKDF2-HMAC-SHA-256; FIPS 197's for AES (#1857); Wycheproof's for RSA
+--  (#1859) and ECDSA (#1860) and HKDF, RFC 8439's for ChaCha20 (#1871),
+--  RFC 8439's and Wycheproof's for Poly1305 and ChaCha20-Poly1305
+--  (#1856), and NIST's and Wycheproof's for AES-GCM (#1857), from
+--  rsa.txt, ecdsa.txt, hkdf.txt, chacha20.txt, poly1305.txt,
+--  chacha20_poly1305.txt and aes_gcm.txt in the directory that the
+--  argument names, vectors by default. It runs on the host.
 
 procedure Crypto_Test is
 
@@ -345,6 +348,47 @@ begin
                  then 1 else 0)),
           "01");
 
+   declare
+      Plain    : constant Storage_Array (1 .. 16) :=
+                   (16#00#, 16#11#, 16#22#, 16#33#, 16#44#, 16#55#,
+                    16#66#, 16#77#, 16#88#, 16#99#, 16#AA#, 16#BB#,
+                    16#CC#, 16#DD#, 16#EE#, 16#FF#);
+      Key_128  : Rose.Crypto.AES.Key_128;
+      Key_256  : Rose.Crypto.AES.Key_256;
+      Expanded : Rose.Crypto.AES.Expanded_Key;
+      Data     : Storage_Array (1 .. 16);
+      Three    : Storage_Array (11 .. 58);
+   begin
+      for I in Key_256'Range loop
+         Key_256 (I) := Storage_Element (I - 1);
+      end loop;
+      Key_128 := Rose.Crypto.AES.Key_128 (Key_256 (1 .. 16));
+
+      --  FIPS 197, appendices C.1 and C.3.
+
+      Rose.Crypto.AES.Expand (Key_128, Expanded);
+      Data := Plain;
+      Rose.Crypto.AES.Encrypt (Expanded, Data);
+      Check ("aes128-fips197", Data, "69c4e0d86a7b0430d8cdb78070b4c55a");
+
+      --  Three blocks: a pair and then one on its own, at an index that
+      --  isn't 1.
+
+      Three := Plain & Plain & Plain;
+      Rose.Crypto.AES.Encrypt (Expanded, Three);
+      Check ("aes128-three-blocks", Three,
+             "69c4e0d86a7b0430d8cdb78070b4c55a"
+             & "69c4e0d86a7b0430d8cdb78070b4c55a"
+             & "69c4e0d86a7b0430d8cdb78070b4c55a");
+
+      Rose.Crypto.AES.Expand (Key_256, Expanded);
+      Data := Plain;
+      Rose.Crypto.AES.Encrypt (Expanded, Data);
+      Check ("aes256-fips197", Data, "8ea2b7ca516745bfeafc49904b496089");
+
+      Rose.Crypto.AES.Wipe (Expanded);
+   end;
+
    Big_Number_Tests (Failures);
 
    declare
@@ -360,6 +404,7 @@ begin
       ChaCha20_Poly1305_Tests (Directory & "/poly1305.txt", Failures);
       ChaCha20_Poly1305_Tests
         (Directory & "/chacha20_poly1305.txt", Failures);
+      AES_GCM_Tests (Directory & "/aes_gcm.txt", Failures);
    end;
 
    if Failures > 0 then
