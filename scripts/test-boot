@@ -269,6 +269,13 @@ if [ "$NETWORK_CARD" != none ]; then
     monitor "device_del usbstick"
 fi
 choose_last_entry
+# Hold_packages removes the test package and installs it again the first
+# time it is restored (#2193), and reports only once the install is done.
+# The install keeps the packages server, a zip and the disk busy for a
+# while, and petal, started during it, missed the login's wait on a slow
+# host (#2308). So the login waits for it. Its report is checked below.
+wait_for_console "hold_packages: restored" 300 \
+    || fail "hold_packages did not report the restore"
 log_in
 
 # The install's checkpoint was taken with the boot servers' endpoints at
