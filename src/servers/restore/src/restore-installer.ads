@@ -59,8 +59,9 @@ package Restore.Installer is
    --  Is_Driver: the program is from the drivers directory, so init may
    --  give it more caps than other programs (#115).  Install sets it.
    --  Provides_Clock: the program is the clock (ADR 0020), a Clock_Admin
-   --  whose ancestor, Clock, init gets. Is_Driver stays where it is in
-   --  the flag word, because init reads that bit.
+   --  whose ancestor, Clock, init gets, and its third result, Clock_Sync,
+   --  which init gives to ntp (ADR 0072, section 3; #1884). Is_Driver
+   --  stays where it is in the flag word, because init reads that bit.
    --  Requires_Framebuffer: init installs the program only if the boot
    --  loader gave a framebuffer, and otherwise replies with no caps; init
    --  reads this bit too. Provides_Screen: the program is the screen

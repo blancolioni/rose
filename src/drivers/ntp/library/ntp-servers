@@ -1,0 +1,14 @@
+# The time servers that ntp asks after the network's, always, a name or
+# an address a line (ADR 0072, section 5). ntp reads this file when it
+# starts and after a restore. Without it, ntp asks the four names below;
+# with no names in it, only the servers that the network gives (DHCP
+# option 42).
+#
+# Rose should have a vendor zone of the NTP Pool, rose.pool.ntp.org, as
+# the Pool asks operating systems to. Until then, these are its public
+# zones.
+
+0.pool.ntp.org
+1.pool.ntp.org
+2.pool.ntp.org
+3.pool.ntp.org
