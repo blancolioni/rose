@@ -273,14 +273,31 @@ cat http://example.org/notes
 
 The first makes \code{hello.txt} in the current directory, named after the URL's last segment, as \code{copy} into a directory does for a path; a query and a fragment aren't part of the name.
 
-Petal's one scheme is \code{http}.
+Petal's schemes are \code{http} and \code{https}.
 When petal starts, it asks the \code{http} process (see the servers chapter) for a scheme made from petal's own \code{Remote\_Hosts} and \code{Resolver}, so the scheme reaches the hosts that petal's network words reach, and no others.
 The scheme looks the host up and finds the service on the port before the command runs, so a host that doesn't resolve fails in petal, with \code{cannot be resolved}.
 Each reader is a transfer in an \code{http\_reader} process of its own, which connects at the command's first \code{Read}.
 A status that isn't 2xx, or a connection that fails, fails that \code{Read}, so a \code{copy} from a missing page fails and leaves its target as it was.
-For now \code{http} speaks plain HTTP/1.0 and HTTP/1.1, with no redirects, chunked encoding or HTTPS (\adr{0057}, section 5).
+For now \code{http} speaks HTTP/1.0 and HTTP/1.1, with no redirects or chunked encoding (\adr{0057}, section 5).
 
-Without a network petal has no \code{http} scheme, and refuses an \code{http:} word as it refuses any scheme it doesn't know.
+Petal's \code{https} scheme is made in the same way, with trust anchors as well: the Mozilla root bundle, which the install puts in \code{//library/rose-core/roots.pem} (\adr{0071}, section 3, \issue{1866}).
+There is no system-wide store of roots: a scheme trusts the anchors it was made with, and a program that makes one from a bundle of one certificate trusts only that one.
+The \code{http\_reader} of each transfer reads the bundle, and makes the TLS 1.3 handshake itself, so the keys of a connection are in that process alone, and end with it.
+An \code{https} transfer checks:
+
+\begin{itemize}
+\item that the server's chain of certificates ends at one of the anchors, each signed by the next;
+\item that the server's certificate is for the URL's host, which has to be a name: an \code{https} URL with an address is refused;
+\item that each certificate is valid now, by the clock, which has to be trusted: while its time is a guess, as when the RTC has lost it, or after a restore until \code{ntp} or a user sets the clock, every chain fails, with \code{the clock isn't trusted};
+\item that the connection ends with TLS's \code{close\_notify}, so that a body can't be cut short unseen.
+\end{itemize}
+
+It doesn't check revocation: a certificate that its authority has revoked, and that hasn't expired, is accepted.
+A chain with name constraints or certificate policies fails, rather than passing unchecked, and so does a server that won't speak TLS 1.3.
+The bundle changes with the system, and \code{scripts/update-roots} refreshes it before a release.
+A check that fails fails the first \code{Read}, and says why: \code{the certificate has expired}, \code{the certificate is for another host}, \code{the certificate's issuer isn't trusted}, and so on.
+
+Without a network petal has no \code{http} scheme, and refuses an \code{http:} word as it refuses any scheme it doesn't know, and without the bundle it has no \code{https} scheme.
 The run-time system never resolves schemes, so \code{Ada.Text\_IO} opens only files.
 
 \section{Commit and Rollback}

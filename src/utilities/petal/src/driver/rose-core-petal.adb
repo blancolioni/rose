@@ -99,6 +99,7 @@ begin
    Standard.Petal.Session.Start (User);
    Standard.Petal.Session.Set_System
      (System_Directory.Fixed_Directory_Cap);
+   Standard.Petal.Command_Launch.Add_Secure_Scheme;
    Standard.Petal.Session.Set_Viewing
      (Viewing_Kinds.Viewing_Kind_Table_Cap);
    Standard.Petal.Zones.Set_Zones (Zones_Service.Zones_Cap);
