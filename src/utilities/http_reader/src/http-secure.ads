@@ -92,8 +92,9 @@ private
 
    use type Ada.Streams.Stream_Element_Offset;
 
-   type Anchors_Access is
-     access constant System.Storage_Elements.Storage_Array;
+   type Anchors_Access is access System.Storage_Elements.Storage_Array;
+   --  To variables, so that the copy of the anchors can be made on the
+   --  heap and then filled in, never on the stack (#2339).
 
    type Connection_Access is access Rose.TLS.Client.Connection;
 
