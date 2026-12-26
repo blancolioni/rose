@@ -169,6 +169,17 @@ package body Net.Server is
       Index : Positive)
       return String;
 
+   overriding function Time_Server_Count
+     (Item : in out Stack_Object)
+      return Natural;
+
+   overriding function Time_Server
+     (Item  : in out Stack_Object;
+      Index : Positive)
+      return String;
+   --  Only those that DHCP gave: ntp has its own default list (ADR
+   --  0072, section 5).
+
    overriding procedure Set_Static
      (Item          : in out Stack_Object;
       Address       : String;
@@ -529,8 +540,10 @@ package body Net.Server is
 
    --  A handover (#1262).
 
-   Format : constant Rose.Words.Word_32 := 1;
-   --  The version of this server's part of the state.
+   Format : constant Rose.Words.Word_32 := 2;
+   --  The version of this server's part of the state. Format 2 added
+   --  the DHCP lease's time servers (#1882); a state in format 1 is
+   --  still read, without them.
 
    Taken_Over : Boolean := False;
    --  Read_State has read the state of the version that this one takes
@@ -1935,7 +1948,7 @@ package body Net.Server is
       Present : Boolean;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 .. Format then
          raise Rose.Replacement.Bad_State with "net: unknown format";
       end if;
 
@@ -1954,7 +1967,8 @@ package body Net.Server is
          IPv4_Address'Read (Stream, Name_Servers (I));
       end loop;
 
-      DHCP.Read_State (Random_32'Access, Stream);
+      DHCP.Read_State
+        (Random_32'Access, Stream, With_Time_Servers => Version >= 2);
 
       Natural'Read (Stream, Set_Count);
       for I in 1 .. Set_Count loop
@@ -2606,6 +2620,36 @@ package body Net.Server is
       Arm_Timer (Now);
       Start_Again := True;
    end Take_Over;
+
+   -----------------
+   -- Time_Server --
+   -----------------
+
+   overriding function Time_Server
+     (Item  : in out Stack_Object;
+      Index : Positive)
+      return String
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Index > DHCP.Time_Server_Count then
+         raise Constraint_Error with "net: no such time server";
+      end if;
+      return Image (DHCP.Time_Server (Index));
+   end Time_Server;
+
+   -----------------------
+   -- Time_Server_Count --
+   -----------------------
+
+   overriding function Time_Server_Count
+     (Item : in out Stack_Object)
+      return Natural
+   is
+      pragma Unreferenced (Item);
+   begin
+      return DHCP.Time_Server_Count;
+   end Time_Server_Count;
 
    --------------
    -- Use_Dhcp --

@@ -2933,8 +2933,51 @@ package body Init.Self_Tests is
       Ready       : Boolean := False;
       Committed   : Boolean := False;
 
+      function Start_Replacement return Replacements.Replacement_Client;
+      --  Ask mem to start the replacement. Mem refuses with
+      --  Request_Would_Block until a checkpoint has made room for the
+      --  handover (#2122): the tests before this one change pages up to
+      --  mem's limit. Wait on the timer, which lets the checkpoint run, and
+      --  ask again (#2263).
+
       function Wait_Until_Ready return Boolean;
       --  Ask Replacement until the old version is between calls
+
+      -----------------------
+      -- Start_Replacement --
+      -----------------------
+
+      function Start_Replacement return Replacements.Replacement_Client is
+         use type Rose.Invocation.Invocation_Error;
+         package Replacer_Client renames
+           Rose.Interfaces.Processes.Replacer.Client;
+         Said_So : Boolean := False;
+      begin
+         for Attempt in 1 .. Rose.Limits.Replacement_Room_Waits loop
+            declare
+               Result : constant Replacements.Replacement_Client :=
+                 Replacer_Client.Replace_Process (Replacer, Control);
+            begin
+               if not Replacer_Client.Has_Error
+                 or else Replacer_Client.Get_Last_Error
+                   /= Rose.Invocation.Request_Would_Block
+                 or else Attempt = Rose.Limits.Replacement_Room_Waits
+               then
+                  return Result;
+               end if;
+            end;
+
+            if not Said_So then
+               Init.Calls.Send_String
+                 ("init: waiting for a checkpoint to make room for a"
+                  & " replacement" & NL);
+               Said_So := True;
+            end if;
+            Init.Boot_Steps.Wait
+              (Rose.Limits.Replacement_Room_Wait_Milliseconds);
+         end loop;
+         return Replacer_Client.Replace_Process (Replacer, Control);
+      end Start_Replacement;
 
       ----------------------
       -- Wait_Until_Ready --
@@ -2963,9 +3006,7 @@ package body Init.Self_Tests is
 
       Rose.Interfaces.Processes.Replacer.Client
         .Open (Replacer, Replace_Process);
-      Replacement :=
-        Rose.Interfaces.Processes.Replacer.Client
-          .Replace_Process (Replacer, Control);
+      Replacement := Start_Replacement;
       if Replacements.Get_Interface_Cap (Replacement)
         = Rose.Capabilities.Null_Capability
       then
@@ -3732,6 +3773,65 @@ package body Init.Self_Tests is
         and then Params.Control.Flags (Rose.Invocation.Send_Words)
         and then Params.Data (0) = Completed;
    end Start_Page_Holder;
+
+   -------------------------
+   -- Start_Random_Holder --
+   -------------------------
+
+   function Start_Random_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "hold_random");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Launch_Cap = Rose.Capabilities.Null_Capability
+        or else Random = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its roles' caps, as src/utilities/hold_random/
+      --  rose-core-hold_random.idl declares them: Create_Endpoint,
+      --  Standard_Output, Create_Signal and Random_Service. The command
+      --  replies once it has asked the driver to say when it is seeded.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Random_Service");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Standard_Output,
+          Create_Signal,
+          Random));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+        and then Params.Data (0) = Completed;
+   end Start_Random_Holder;
 
    -----------------------
    -- Start_Task_Holder --

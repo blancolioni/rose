@@ -170,6 +170,9 @@ jobs:
       - name: Test the resolver's protocol code
         run: make test-dns
 
+      - name: Test the NTP client's protocol code
+        run: make test-ntp
+
       - name: Test the random driver's pool and generator
         run: make test-random
 
@@ -212,13 +215,14 @@ jobs:
       - name: Test the commands built for the host
         run: make test-host
 
-      - name: Build
-        run: ./clean-build.sh
-
       # The book's bit layouts against the records as GNAT lays them out
-      # (#692). It compiles with the user RTS, so it runs after the build.
+      # for i686 and x86_64 (#692, #2262). The host's compiler does it, so
+      # it needs no build.
       - name: Check the book's layouts
         run: make -C doc/rose-book check-layouts
+
+      - name: Build
+        run: ./clean-build.sh
 
       # Trellis's scripts and its boundary with them (ADR 0065), with the
       # images of Leander's library that the build made.
@@ -227,6 +231,11 @@ jobs:
 
       - name: Boot test
         run: make test
+
+      # The random driver across a restore on a processor with RDRAND and
+      # RDSEED (#1877); the boot test runs it on QEMU's default processor.
+      - name: Random restore test with RDRAND
+        run: make test-random-boot
 
       # The checkpoint of the series' first release, restored by this
       # build (#737). It passes with a message until that release has a

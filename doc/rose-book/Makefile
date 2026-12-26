@@ -1,19 +1,21 @@
-# The architecture the layouts are checked for (#1790).
-ARCH ?= i686
-ARCH_CFLAGS ?= -m32
-
 ROSE := $(abspath ../..)
 BITLAYOUT := python3 $(ROSE)/scripts/bitlayout.py -o build/layouts
-LAYOUT_CHECK := --check \
-	--ada-arg=$(ARCH_CFLAGS) --ada-arg=--RTS=$(ROSE)/rts/user/build/$(ARCH)-rose \
-	-I $(ROSE)/src/base -I $(ROSE)/src/library/capabilities
 
-# Layouts drawn for x86_64 are checked with the host's 64-bit GNAT and
-# its own RTS, as the host unit tests compile src/base, until there is
-# an x86_64 RTS to check them with (#1765, #189).
-X86_64_LAYOUTS := layouts/invocation-x86_64.yaml
-X86_64_LAYOUT_CHECK := --check --ada-arg=-m64 \
+# The layouts are checked with the host's GNAT, which lays the records
+# out for i686 with -m32 and for x86_64 with -m64, as Rose's compiler
+# does: a record's layout doesn't depend on the run-time system.  So the
+# check needs no build of Rose, and checks both architectures in any
+# tree (#2262).
+LAYOUT_CHECK := --check \
 	-I $(ROSE)/src/base -I $(ROSE)/src/library/capabilities
+I686_CHECK := $(LAYOUT_CHECK) --ada-arg=-m32
+X86_64_CHECK := $(LAYOUT_CHECK) --ada-arg=-m64
+
+# The layouts that are the same on both architectures, and those drawn
+# for one.
+SHARED_LAYOUTS := layouts/capabilities.yaml
+I686_LAYOUTS := layouts/invocation-i686.yaml
+X86_64_LAYOUTS := layouts/invocation-x86_64.yaml
 
 PROCESS_DIAGRAM := python3 $(ROSE)/scripts/process-diagram.py -o build/layouts
 
@@ -42,9 +44,8 @@ layouts:
 	done
 
 check-layouts:
-	$(BITLAYOUT) $(LAYOUT_CHECK) \
-	  $(filter-out $(X86_64_LAYOUTS),$(wildcard layouts/*.yaml))
-	$(BITLAYOUT) $(X86_64_LAYOUT_CHECK) $(X86_64_LAYOUTS)
+	$(BITLAYOUT) $(I686_CHECK) $(SHARED_LAYOUTS) $(I686_LAYOUTS)
+	$(BITLAYOUT) $(X86_64_CHECK) $(SHARED_LAYOUTS) $(X86_64_LAYOUTS)
 
 # The file of each ADR, for \adr: \adrfile{0044}{0044-petal-paths-....md}.
 build/adrs.tex: $(wildcard ../adr/[0-9]*.md)

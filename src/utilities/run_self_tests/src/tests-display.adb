@@ -27,7 +27,6 @@ with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Processes.Process_Control.Client;
 with Rose.Interfaces.Processes.Replacement;
-with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Screens.Display.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
@@ -1523,12 +1522,9 @@ package body Tests.Display is
    is
       Null_Cap    : constant Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
-      Replacer    : Rose.Interfaces.Processes.Replacer.Client
-        .Replacer_Client renames
-          Tests.Registry.Replacer_Client.all;
       Replacement : Rose.Interfaces.Processes.Replacement
         .Replacement_Object'Class :=
-          Replacer.Replace_Process (Control);
+          Tests.Registry.Start_Replacement (Control);
       Committed   : Boolean := False;
    begin
       if Replacement.Replacement_Cap = Null_Cap then

@@ -31,8 +31,11 @@ package body Zip_Trees.Times is
 
    function From_Unix (Bytes : Stream_Element_Array) return Time
      with Pre => Bytes'Length = 4;
-   --  A signed 32-bit count of seconds since 1970, as the extended
-   --  timestamp field gives it
+   --  An unsigned 32-bit count of seconds since 1970, as the extended
+   --  timestamp field gives it, so up to 2106-02-07 (#2039). Info-ZIP
+   --  describes the field as signed, which ends in 2038; read unsigned,
+   --  the times it gives up are before 1970, which Core.Units.Time can't
+   --  hold anyway (ADR 0053), and other unzip programs read it so too.
 
    function Little_Endian
      (Bytes : Stream_Element_Array)
@@ -233,11 +236,9 @@ package body Zip_Trees.Times is
    ---------------
 
    function From_Unix (Bytes : Stream_Element_Array) return Time is
-      Value : constant Interfaces.Integer_64 :=
-        Interfaces.Integer_64 (Little_Endian (Bytes));
    begin
-      return Time
-        ((if Value >= 2**31 then Value - 2**32 else Value) * Nanoseconds);
+      return Time (Interfaces.Integer_64 (Little_Endian (Bytes))
+                   * Nanoseconds);
    end From_Unix;
 
    -------------------

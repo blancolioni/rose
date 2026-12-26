@@ -14,7 +14,10 @@
 --  mem's changed pages are within Rose.Limits.Handover_Written_Pages of
 --  its limit of them. A handover could need a checkpoint then, and the
 --  kernel takes none during one (#2122). The caller waits, which lets
---  the checkpoint run, and asks again.
+--  the checkpoint run, and asks again, every
+--  Rose.Limits.Replacement_Room_Wait_Milliseconds, up to
+--  Rose.Limits.Replacement_Room_Waits times. Every caller does: any
+--  process may have changed pages up to the limit (#2263).
 --
 --  Mem doesn't call Old to test that the process is Replaceable: a call
 --  could wait for a page fault that mem has to serve. A process that

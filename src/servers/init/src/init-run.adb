@@ -862,6 +862,21 @@ package body Init.Run is
               (Console_Stream_Cap, "init: hold_timer did not start" & NL);
          end if;
 
+         --  A persistent holder of bytes from the random driver, which
+         --  says after a restore whether the driver refused to read until
+         --  it was seeded again, and whether its bytes differ (#1877).
+
+         if not Init.Self_Tests.Start_Random_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap,
+            Create_Signal   => Rose.Init_Capabilities.Create_Signal_Cap,
+            Random          => Random_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: hold_random did not start" & NL);
+         end if;
+
          --  A persistent holder of two open calls, one to a persistent
          --  server and one to a transient one, which checks after a
          --  restore that the first goes on and the second ends with

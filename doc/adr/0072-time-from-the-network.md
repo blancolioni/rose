@@ -95,10 +95,12 @@ For each reply (RFC 5905, section 8):
 
 - **Rejected** if it isn't mode 4 (server), if its origin timestamp isn't the one sent, if it is a Kiss-o'-Death, if its stratum is 0 or 16, if its leap indicator is 3 (not synchronised), if its transmit time is zero, or if its round-trip delay is over 1 second.
 - **Otherwise** its offset and delay are computed from the four timestamps, with the clock's `Realtime` for the local ones, in nanoseconds since 1970, across NTP's era boundary in 2036.
+- **Its version** isn't checked: replies of version 3 are taken, as most clients take them. Only the mode has to be server.
+- **A delay below zero is taken as zero.** With the clock's ticks of 10 ms, the local round trip can measure shorter than the time the server spent between receiving and replying; RFC 5905 takes such a delay as its precision.
 
 Then:
 
-- **Agreement:** at least two replies, from different servers, whose offsets are within 100 ms plus half their delays of each other. The offset used is the median of the largest agreeing set.
+- **Agreement:** at least two replies, from different servers, whose offsets are within 100 ms plus half their delays of each other. The offset used is the median of the largest agreeing set, the mean of the middle two when the set is even. If two different sets tie for the largest, such as two pairs that disagree, the servers disagree about the time, and there is no agreement (#1881).
 - **No agreement, no correction.** The clock stays as it is, trusted or not, and the next round is sooner.
 - **A correction** is made if the clock isn't trusted, or the offset is more than 0.5 s (section 1), with `Correct_Realtime`. If the clock refuses it (section 4), `ntp` doesn't try that offset again until a later round disagrees with it.
 

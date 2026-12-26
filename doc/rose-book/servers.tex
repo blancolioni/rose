@@ -553,7 +553,7 @@ The resolver (\adr{0007}, section 4, \issue{300}): it turns a name into a \code{
 
 \begin{description}
 \item[{Provides}] \code{Network.Resolver}, published, and \code{Restorable}.
-\item[{Requests}] \code{create-endpoint}, \code{create-signal}, \code{timer} and \code{get-ticks}. The installer gives it \code{net}'s \code{Remote\_Hosts} and \code{Status} after them (\code{requires\_network}). With the two streams, that is the four caps a launch message holds, so it has no console, and writes nothing.
+\item[{Requests}] \code{create-endpoint}, \code{create-signal}, \code{timer} and \code{get-ticks}, and the role \code{Entropy.Random\_Service}, for its query identifiers (\code{random}, \issue{1876}). The installer gives it \code{net}'s \code{Remote\_Hosts} and \code{Status} after them (\code{requires\_network}). With the two streams, that is the four caps a launch message holds, so it has no console, and writes nothing.
 \item[{Used by}] \code{init}, which the installer gives the \code{Resolver} (\code{provides\_resolver}), and which gives it to \code{run\_self\_tests} for its \code{Resolver\_Service} role, and to \code{supervisor}, which passes it on to petal. Petal looks up the names in network words with it, and gives it to the commands that have the role.
 \end{description}
 
@@ -719,6 +719,43 @@ It is true again after \code{Set\_Realtime}.
 It is the only way that the real time goes backwards.
 Only \code{init} and the rights broker hold \code{Clock\_Admin}, and nothing calls \code{Set\_Realtime} yet (\issue{552}).
 \end{itemize}
+
+\subsection{\code{random}}
+\label{_random}
+
+Serves random bytes that are good enough for secrets (\adr{0016}, \issue{476}).
+
+\begin{description}
+\item[{Provides}] \code{Entropy.Random}, whose \code{Read} gives random bytes, up to 4096 a call, once it is seeded, and whose \code{Is\_Seeded} and \code{Notify\_Seeded} say when that is; \code{Entropy.Sink}, whose \code{Add} mixes data into the pool without credit; \code{Entropy.Source}, one for each feed, whose \code{Add\_Credited} mixes and credits; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{create-signal}, the timer, \code{get-ticks}, the kernel's command line, \code{ata}'s \code{Entropy.Timings} and the boot console. The install gives it the clock's \code{Clock}.
+\item[{Used by}] \code{init}, which gets \code{Entropy.Random} and \code{Entropy.Sink} from the install and passes them to the supervisor, which passes them to petal; every command with the \code{Entropy.Random\_Service} or \code{Entropy.Sink\_Service} role, from the install or from petal (\code{net}, \code{dns}, \code{random\_test}); and the feeds \code{input}, \code{virtio\_net} and \code{e1000}, each with an \code{Entropy.Source} of its own (\code{requires\_entropy}).
+\end{description}
+
+There is no generator that every process can use: a process reads random bytes only if it holds a cap to \code{Entropy.Random}.
+Reading, mixing in and crediting are different rights, so they are three interfaces, and the install hands each out separately.
+
+\begin{itemize}
+\item \textbf{It is a persistent driver,} installed straight after \code{clock}, so that the caps that other persistent processes hold to it stay valid across a restore. An update can replace it (\adr{0032}).
+\item \textbf{The generator is ChaCha20} (\code{Rose.Crypto.ChaCha20}), with a 256-bit key that every \code{Read} replaces, so the bytes that a read gave can't be worked out from the key afterwards.
+\item \textbf{The pool is an HMAC-SHA-256 accumulator} with a credit in bits, up to 256. A reseed replaces the key with HMAC-SHA-256 of the pool's digest, keyed by the old key, and empties the pool.
+\item \textbf{It is seeded once a reseed has 256 bits of credit.} Until then, \code{Read} refuses with \code{Not\_Seeded}, and never waits: a client that has to wait asks \code{Notify\_Seeded} to signal it. After the first seed it reseeds after one second, then after twice as long each time, up to every minute.
+\item \textbf{The credit comes from the processor and the feeds.} \code{RDSEED} and \code{RDRAND}, when the processor has them, are credited in full, unless the kernel's command line has \code{distrust-cpu-random}. The feeds add the timestamp counter at each event: \code{ata} at each completion, which \code{random} takes from \code{ata} every second, since \code{ata} is on the pager path and must not call a persistent process; the network card at each interrupt; and \code{input} at each key and mouse event. Each event is credited one bit, and each source 64 bits a second at most. What a driver read, and a frame's contents, are never credited.
+\item \textbf{It says when it is seeded,} on the boot console: \code{random: seeded after N ms}, after it starts and after each restore. On QEMU's default processor, which has neither instruction, the disk's timings seed it in about 4 seconds, at the install and after a restore. The boot test fails if it takes more than 10.
+\item \textbf{A restore unseeds it.} The kernel calls \code{Restored} before any other message reaches it. The handler empties the pool and its credit, and rekeys the generator with fresh input that was never on the disk: the processor's generator, the timestamp counter, the tick count and the clock. So a restored machine never repeats the bytes that it gave after the checkpoint, and the disk doesn't hold its future output. \code{Read} refuses until the feeds, or the processor, have seeded it again, and then \code{Notify\_Seeded}'s caps are signalled again.
+\end{itemize}
+
+Programs use it through \code{Rose.Random} (\issue{1876}).
+The main that idle generates for a command with the \code{Entropy.Random\_Service} role opens it, as it opens the clock.
+
+\begin{itemize}
+\item \textbf{\code{Rose.Random.Fill}} reads from \code{random} once it is seeded. Before that, and in a program without the role, it falls back to \code{RDRAND}, or the timestamp counter, mixed: values that differ, which are good enough for salts and identifiers, but not for secrets. \code{Has\_Service} says whether the program has the role.
+\item \textbf{\code{Fill\_Secret}} never falls back, and fails if there is no role or \code{random} isn't seeded.
+\item \textbf{\code{Uniform}} gives a value in a range, each as likely as any other: it draws again rather than take a word that would favour some values.
+\item \textbf{\code{Ada.Numerics}' generators,} reset with no argument, are seeded from \code{random}, then from the clock, and otherwise with GNAT's fixed seed. They are not a source of secrets: their sequence can be worked out from enough of its values.
+\item \textbf{The store falls back.} It is on the pager path, and can't call \code{random}, so its observers' tokens come from \code{RDRAND} or the timestamp counter (\adr{0054}).
+\end{itemize}
+
+\code{make test-random} tests the pool and the generator on the host. The boot test's \code{hold\_random} keeps bytes from before the checkpoint, and checks after the restore that \code{random} refused until it was seeded again, and that its bytes differ (\issue{1877}). \code{make test-random-boot} runs the same install and restore on a processor with \code{RDRAND} and \code{RDSEED}.
 
 \subsection{\code{caps}}
 \label{_caps}

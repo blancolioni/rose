@@ -1,0 +1,22 @@
+command Rose.Core.Hold_Random
+  : Caps.Create_Endpoint, Streams.Standard_Output, Caps.Create_Signal,
+    Entropy.Random_Service
+  with Summary     => "Hold random bytes across a restore.",
+       Description => """
+          Hold_Random is a test of the random driver across a restore
+          (ADR 0016, #1877). Init launches it on a new install, with the
+          driver's Entropy.Random. Once the driver is seeded, it reads 32
+          bytes and keeps them, so that the checkpoint saves them, and
+          writes hold_random: holding 32 bytes.
+
+          Each time it is restored, it reads at once. The driver is
+          unseeded by the restore, and refuses until the feeds have
+          seeded it again, unless the processor's RDSEED seeds it first.
+          Hold_Random then waits for the driver to be seeded, reads 32
+          bytes again, and writes whether the read was refused, and
+          whether the bytes differ from those that it kept. It never
+          completes.
+          """,
+       Server      => Random_Holder.Start_Server
+is
+end Rose.Core.Hold_Random;
