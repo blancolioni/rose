@@ -3,13 +3,17 @@ with Ada.Text_IO;
 
 with Checks;
 with Framing_Tests;
+with RFC8448_Records_Tests;
 with RFC8448_Tests;
+with Records_Tests;
 with Schedule_Tests;
 
 --  Check Rose.TLS (#1863): RFC 8448's handshake, the key schedule of
---  every suite from schedule.txt, and the framing of records, messages
---  and alerts, from rfc8448.txt and schedule.txt in the directory that
---  the argument names, vectors by default. It runs on the host.
+--  every suite from schedule.txt, the framing of records, messages and
+--  alerts, and the protection of records, with RFC 8448's protected
+--  records of sections 3, 5 and 7, from rfc8448.txt, rfc8448-5.txt,
+--  rfc8448-7.txt and schedule.txt in the directory that the argument
+--  names, vectors by default. It runs on the host.
 
 procedure TLS_Test is
 
@@ -22,6 +26,10 @@ begin
    RFC8448_Tests (Directory & "/rfc8448.txt");
    Schedule_Tests (Directory & "/schedule.txt");
    Framing_Tests;
+   RFC8448_Records_Tests (Directory & "/rfc8448.txt");
+   RFC8448_Records_Tests (Directory & "/rfc8448-5.txt");
+   RFC8448_Records_Tests (Directory & "/rfc8448-7.txt");
+   Records_Tests;
 
    if Checks.Failures > 0 then
       Ada.Text_IO.Put_Line

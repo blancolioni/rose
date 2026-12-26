@@ -466,8 +466,9 @@ test-crypto:
 	    && ./obj/crypto_test vectors
 
 # The tests of Rose.TLS (#1863): RFC 8448's handshake, secret by secret,
-# the key schedule of every suite, and the framing of records, handshake
-# messages and alerts, built and run on the host.  CI runs them.
+# the key schedule of every suite, the framing of records, handshake
+# messages and alerts, and the protection of records, with RFC 8448's
+# protected records, built and run on the host.  CI runs them.
 test-tls:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
 	    && ./obj/tls_test vectors

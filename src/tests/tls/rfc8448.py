@@ -16,7 +16,8 @@ label has "_" for each space:
 
 in the order of the trace. A message is a handshake message with its
 header; a record's PAYLOAD is its plaintext, and COMPLETE the record as
-sent, protected or not. The key pairs are left out: X25519 is #1858.
+sent, protected or not. The key pairs are left out: X25519 is #1858,
+and Rose doesn't offer P-256 key shares.
 """
 
 import re
@@ -138,7 +139,7 @@ def main():
                 hexed(values["PRK"]), hexed(values["info"]),
                 hexed(values["expanded"]), hexed(values["finished"])))
             continue
-        if heading.startswith("create an ephemeral x25519 key pair"):
+        if heading.startswith("create an ephemeral "):
             continue
         raise ValueError("step not understood: " + heading)
 
