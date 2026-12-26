@@ -48,9 +48,10 @@ interface Screens.Terminal : Streams.Stream is
 
    procedure Enable_Line_Editing;
    --  Build lines from the keys that are typed, and echo them, and give
-   --  a Read only whole lines. This is the default. Petal turns line
-   --  editing and echo back on, and the attributes off, when a command
-   --  that it gave the console to ends.
+   --  a Read only whole lines. This is the default. Keys typed and not
+   --  read yet become the start of the line, except a Ctrl-C (#2284).
+   --  Petal turns line editing and echo back on, and the attributes off,
+   --  when a command that it gave the console to ends.
 
    procedure Enable_Echo;
    --  Echo what is typed, with line editing on. This is the default.
