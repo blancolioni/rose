@@ -387,6 +387,20 @@ package Rose.Command_Signatures is
    --  If it is not given, it is the shell's own standard input, or a
    --  pipe. A Reader without a default must be given.
 
+   function Defaults_To_Null
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Argument.Of_Type = Interface_Type
+       and then Argument.Mode = In_Mode
+       and then Argument.Has_Default
+       and then Value (Item, Argument.Default) = "null");
+   --  True if Argument is an in interface whose default is null
+   --  (idle#191, #2301): it may be left out, and then the command is
+   --  given the null cap for it, which it tests before it uses the
+   --  argument, as florist does for the archive that only install takes
+   --  (#2082).
+
    function Is_Output_Stream
      (Item     : Signature;
       Argument : Argument_Record)

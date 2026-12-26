@@ -2789,6 +2789,13 @@ package body Petal.Command_Launch is
                  (Is_Set => True,
                   Cap    => Input_Cap,
                   others => <>);
+            elsif Defaults_To_Null (Item, Argument) then
+
+               --  An optional interface that isn't given: the command
+               --  gets the null cap for it (#2301).
+
+               Values (Index) :=
+                 (Is_Set => True, From_Line => False, others => <>);
             elsif Argument.Has_Default then
                Set_Value (Index, Value (Item, Argument.Default),
                           Argument.Default, From_Line => False);
@@ -6366,6 +6373,8 @@ package body Petal.Command_Launch is
                then
                   Give (Argument.Index,
                         Rose.Standard_Streams.Standard_Output);
+               elsif Defaults_To_Null (Item, Argument) then
+                  null;
                else
                   Result := Needs_Argument;
                end if;

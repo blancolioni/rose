@@ -317,6 +317,31 @@ begin
              Has_Line (Text, "Usage: state_test"));
    end;
 
+   --  An interface argument whose default is null (idle#191, #2301) may
+   --  be left out, so the usage line shows it in brackets, and one with
+   --  no default must be given.
+
+   declare
+      Lines : constant String :=
+                Header
+                & "argument Source/type interface Files.File/place cap 0/"
+                & "help the file to read/"
+                & "argument Archive/type interface Files.File/place cap 1/"
+                & "default null/help the archive, if any/";
+      Item  : Rose.Command_Signatures.Signature;
+      Text  : constant String := Help_Text (Lines);
+   begin
+      Check ("an optional interface is in brackets",
+             Has_Line (Text, "Usage: state_test SOURCE [ARCHIVE]"));
+      Rose.Command_Signatures.Parse (Metadata (Lines), Item);
+      Check ("an interface without a default must be given",
+             not Rose.Command_Signatures.Defaults_To_Null
+                   (Item, Item.Arguments (1)));
+      Check ("an interface whose default is null may be left out",
+             Rose.Command_Signatures.Defaults_To_Null
+               (Item, Item.Arguments (2)));
+   end;
+
    if Failures > 0 then
       Ada.Text_IO.Put_Line (Natural'Image (Failures) & " failed");
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

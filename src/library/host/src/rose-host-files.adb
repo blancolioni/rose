@@ -23,6 +23,15 @@ package body Rose.Host.Files is
    --  A version of a file is written beside it, with this added to its
    --  name, so that Commit is a rename.
 
+   function Cap_Of
+     (Path : Unbounded_String)
+      return Rose.Capabilities.Capability
+   is (if Path = Null_Unbounded_String
+       then Rose.Capabilities.Null_Capability
+       else Rose.Host.Given_Cap);
+   --  What a cap function of a directory or file gives: Given_Cap once
+   --  it is opened, and the null cap before (#2301).
+
    procedure Fail (Message : String)
      with No_Return;
    --  Fail the call: raise Invocation_Error with Message.
@@ -353,7 +362,7 @@ package body Rose.Host.Files is
    overriding function Directory_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    ---------------------
    -- Discard_Version --
@@ -570,7 +579,7 @@ package body Rose.Host.Files is
    overriding function File_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    --------------
    -- Finalize --
@@ -642,7 +651,7 @@ package body Rose.Host.Files is
    overriding function Fixed_Directory_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    ----------------
    -- Get_Branch --
@@ -859,7 +868,7 @@ package body Rose.Host.Files is
    overriding function Kinded_Directory_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -----------------------------------
    -- Kinded_Writable_Directory_Cap --
@@ -868,7 +877,7 @@ package body Rose.Host.Files is
    overriding function Kinded_Writable_Directory_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    ----------------
    -- Line_Count --
@@ -884,7 +893,7 @@ package body Rose.Host.Files is
    overriding function Lines_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -----------------
    -- New_Version --
@@ -1009,7 +1018,7 @@ package body Rose.Host.Files is
    overriding function Readable_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -------------
    -- Release --
@@ -1070,7 +1079,7 @@ package body Rose.Host.Files is
    overriding function Resource_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -------------
    -- Rewrite --
@@ -1179,12 +1188,12 @@ package body Rose.Host.Files is
    overriding function Timestamped_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    overriding function Timestamped_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    --------------
    -- Tree_Cap --
@@ -1193,7 +1202,7 @@ package body Rose.Host.Files is
    overriding function Tree_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -----------------------
    -- Transactional_Cap --
@@ -1202,7 +1211,7 @@ package body Rose.Host.Files is
    overriding function Transactional_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -----------------------------
    -- Transactional_Lines_Cap --
@@ -1211,7 +1220,7 @@ package body Rose.Host.Files is
    overriding function Transactional_Lines_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -------------------------------------
    -- Transactional_Writable_File_Cap --
@@ -1220,7 +1229,7 @@ package body Rose.Host.Files is
    overriding function Transactional_Writable_File_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    ----------------------------
    -- Writable_Directory_Cap --
@@ -1229,7 +1238,7 @@ package body Rose.Host.Files is
    overriding function Writable_Directory_Cap
      (Item : in out Directory)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -----------------------
    -- Writable_File_Cap --
@@ -1238,7 +1247,7 @@ package body Rose.Host.Files is
    overriding function Writable_File_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    ------------------------
    -- Writable_Lines_Cap --
@@ -1247,7 +1256,7 @@ package body Rose.Host.Files is
    overriding function Writable_Lines_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
-   is (Rose.Capabilities.Null_Capability);
+   is (Cap_Of (Item.Path));
 
    -------------
    -- Time_Of --
