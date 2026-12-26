@@ -8,8 +8,10 @@
 # FIXTURE is a disk that make-restore-fixture wrote. Without it, the test
 # uses the fixture of this build's release series X.Y: the disk installed
 # by the release where the series froze its interfaces (scripts/
-# frozen-release: X.Y.0-rc1, or 0.4.1 for 0.4), rose-VERSION-hd0.qcow2,
-# which is uploaded to that release on GitHub. It is downloaded once, to
+# frozen-release: X.Y.0-rc1, or 0.4.1 for 0.4), which is uploaded to
+# that release on GitHub: rose-VERSION-hd0.qcow2 for i686, and
+# rose-VERSION-x86_64-hd0.qcow2 for x86_64, since a checkpoint belongs to
+# one architecture (scripts/arch.sh). It is downloaded once, to
 # images/fixtures. If the release has no fixture, which is so until it is
 # released, the test says so and passes.
 #
@@ -35,7 +37,8 @@
 # anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-BOOT_SET=$HERE/../build/${ARCH:-x86_64}/install/boot
+. "$HERE/arch.sh"
+BOOT_SET=$HERE/../build/$ARCH/install/boot
 
 if [ $# -ge 1 ]; then
     FIXTURE=$1
@@ -49,7 +52,7 @@ else
         exit 2
     }
     FROZEN=$(sh "$HERE/frozen-release" "$SERIES") || exit 2
-    NAME=rose-$FROZEN-hd0.qcow2
+    NAME=rose-$FROZEN$FIXTURE_SUFFIX-hd0.qcow2
     FIXTURE=$HERE/../images/fixtures/$NAME
     if [ ! -f "$FIXTURE" ]; then
         URL=https://github.com/blancolioni/rose/releases/download/v$FROZEN/$NAME
@@ -58,7 +61,7 @@ else
             mv -f "$FIXTURE.part" "$FIXTURE"
         else
             rm -f "$FIXTURE.part"
-            echo "No $FROZEN fixture yet ($URL); nothing to restore"
+            echo "No $FROZEN $ARCH fixture yet ($URL); nothing to restore"
             exit 0
         fi
     fi
@@ -71,7 +74,6 @@ for file in boot.img core.img boot.fat; do
         exit 2
     }
 done
-. "$HERE/arch.sh"
 command -v "$QEMU_SYSTEM" > /dev/null || {
     echo "$QEMU_SYSTEM not found"
     exit 2

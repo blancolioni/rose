@@ -45,7 +45,8 @@
 # and QEMU's files if anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ISO=${2:-$HERE/../images/${ARCH:-x86_64}/rose.iso}
+. "$HERE/arch.sh"
+ISO=${2:-$HERE/../images/$ARCH/rose.iso}
 
 if [ $# -ge 1 ]; then
     FIXTURE=$1
@@ -59,7 +60,7 @@ else
         exit 2
     }
     FROZEN=$(sh "$HERE/frozen-release" "$SERIES") || exit 2
-    NAME=rose-$FROZEN-hd0.qcow2
+    NAME=rose-$FROZEN$FIXTURE_SUFFIX-hd0.qcow2
     FIXTURE=$HERE/../images/fixtures/$NAME
     if [ ! -f "$FIXTURE" ]; then
         URL=https://github.com/blancolioni/rose/releases/download/v$FROZEN/$NAME
@@ -68,7 +69,7 @@ else
             mv -f "$FIXTURE.part" "$FIXTURE"
         else
             rm -f "$FIXTURE.part"
-            echo "No $FROZEN fixture yet ($URL); nothing to update"
+            echo "No $FROZEN $ARCH fixture yet ($URL); nothing to update"
             exit 0
         fi
     fi
@@ -76,7 +77,6 @@ fi
 
 [ -f "$FIXTURE" ] || { echo "no fixture: $FIXTURE"; exit 2; }
 [ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
-. "$HERE/arch.sh"
 command -v "$QEMU_SYSTEM" > /dev/null || {
     echo "$QEMU_SYSTEM not found"
     exit 2

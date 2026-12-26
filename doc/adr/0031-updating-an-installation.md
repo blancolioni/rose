@@ -162,6 +162,7 @@ Amended by #1929. From 0.5 on, a series is released first as release candidates,
 - **The tests use rc1's image.** `scripts/frozen-release` names X.Y.0-rc1. The fixture of section 6 is made from rc1's ISO and uploaded to its pre-release on GitHub, and `check-endpoint-ids` compares with its tag.
 - **A release branch from rc1.** `release/X.Y` is made at rc1's tag, and main moves to the next series. Fixes land on main first and are cherry-picked onto the branch, where the later candidates and X.Y.0 are tagged, and which then carries the X.Y.z releases. CI runs on pushes to `release/**` as well as to main.
 - **Publishing.** Each candidate is a GitHub pre-release with its ISO. `make publish-iso` publishes a version with `-rc` as `rose-rc.iso`, never as `rose.iso`, so the landing page offers it as a release candidate next to the last release until X.Y.0 is out.
+- **Both architectures.** From 0.6.0, each candidate and release has an ISO and a fixture for i686 and for x86_64 (ADR 0069, decision 7, #2264), since a checkpoint belongs to one architecture. The i686 ones keep their names: `rose-X.Y.Z.iso` and `rose-X.Y.0-rc1-hd0.qcow2` on GitHub, `rose.iso` and `rose-rc.iso` on the site. The x86_64 ones add `-x86_64` after the version: `rose-X.Y.Z-x86_64.iso` and `rose-X.Y.0-rc1-x86_64-hd0.qcow2`, and `rose-x86_64.iso` and `rose-x86_64-rc.iso` on the site. Each test finds the fixture for its `ARCH`.
 
 ## Consequences
 
