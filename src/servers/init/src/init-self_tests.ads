@@ -453,6 +453,20 @@ package Init.Self_Tests is
    --  restored, since the timer loses its timers at every boot, and says
    --  when it fires. True if it was launched and set its timer.
 
+   function Start_Random_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Random          : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_random command, found through Find_Cap, with
+   --  Create_Endpoint, Standard_Output, Create_Signal and Random, the
+   --  random driver's Entropy.Random, for its roles (#1877). It keeps
+   --  bytes from the driver, and each time it is restored, says whether
+   --  the driver refused to read until it was seeded again, and whether
+   --  its bytes differ from those kept. True if it was launched.
+
    function Start_Open_Call_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

@@ -112,6 +112,13 @@ start_qemu () {
     # port, to check it in //media (scripts/make-media-stick, ADR 0078,
     # #2035).
     #
+    # With ROSE_TEST_CPU set, QEMU emulates that processor (-cpu), and
+    # otherwise its default, which has no RDRAND or RDSEED. The tests keep
+    # the default, so that random is seeded by the timing feeds alone;
+    # test-random-boot runs once with RDRAND and RDSEED added to the
+    # default (qemu32 or qemu64), for the hardware path (ADR 0016, #1870,
+    # #1877).
+    #
     # An OHCI controller in slot 6, with nothing plugged in, for
     # mmio_probe, which reads its registers through its memory BAR
     # (#1776). usb-uhci asks only for UHCI controllers, so it leaves this
@@ -145,7 +152,8 @@ start_qemu () {
         -blockdev driver=raw,node-name=mediastick,file.driver=file,file.filename="$WORK/media-stick" \
         -monitor unix:"$MONITOR",server,nowait \
         -qmp unix:"$QMP",server,nowait -pidfile "$WORK/pid" \
-        -drive file="$DISK",index=0,if=ide,format=raw "$@" \
+        -drive file="$DISK",index=0,if=ide,format=raw \
+        ${ROSE_TEST_CPU:+-cpu "$ROSE_TEST_CPU"} "$@" \
         > "$WORK/qemu.log" 2>&1 &
     sleep 2
     if [ -n "${PS2_TRACE:-}" ]; then

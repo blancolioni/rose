@@ -225,6 +225,11 @@ jobs:
       - name: Boot test
         run: make test
 
+      # The random driver across a restore on a processor with RDRAND and
+      # RDSEED (#1877); the boot test runs it on QEMU's default processor.
+      - name: Random restore test with RDRAND
+        run: make test-random-boot
+
       # The checkpoint of the series' first release, restored by this
       # build (#737). It passes with a message until that release has a
       # fixture.
