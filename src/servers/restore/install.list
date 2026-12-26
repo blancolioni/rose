@@ -345,6 +345,7 @@ zone_test          bin      save    test_only
 # Entropy.Random_Service role, which test-boot runs (#1874).
 
 random_test        bin      save    test_only
+fixed_random       bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save

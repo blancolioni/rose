@@ -1,0 +1,21 @@
+command Rose.Core.Fixed_Random
+  : Caps.Create_Endpoint
+  with Summary     => "Serve a generator that always gives the same bytes.",
+       Description => """
+          Fixed_Random completes with an Entropy.Random, and then serves
+          it until its bank is destroyed. It is a fixed generator for
+          tests (ADR 0016, section 7), which a test gives to a command's
+          Entropy.Random_Service role with petal's prefix "with
+          random-service=fixed_random" (#2228).
+
+          It is always seeded. Its bytes are ChaCha20's keystream under a
+          key and a nonce of zeros (RFC 8439, appendix A.1), from block
+          0, so each read goes on from the last, and each run gives the
+          same bytes, which start 76 b8 e0 ad. They are no secret.
+          """,
+       Name        => "fixed_random",
+       Server      => Fixed_Random_Server.Start_Server
+is
+   Generator : out Entropy.Random
+     with Help => "the generator";
+end Rose.Core.Fixed_Random;

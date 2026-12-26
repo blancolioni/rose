@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-23
 - **Related:** [ADR 0001](0001-capability-revocation.md) (capability revocation), #118 (membrane library), #119 (petal runs commands inside a membrane), Petal Shell project
-- **Amended by:** [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md), where the mode is the direction, the interface type is the right, and the command is the transaction (sections 1, 4 and 5); [ADR 0044](0044-petal-paths-as-uri-references.md), where a path names a directory in the table as `//name/path`, and a relative path starts from the current directory (section 5); #142, background jobs (section 8)
+- **Amended by:** [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md), where the mode is the direction, the interface type is the right, and the command is the transaction (sections 1, 4 and 5); [ADR 0044](0044-petal-paths-as-uri-references.md), where a path names a directory in the table as `//name/path`, and a relative path starts from the current directory (section 5); #142, background jobs (section 8); #2228, a user binds a role with petal's `with` (section 1)
 
 ## Context
 
@@ -66,6 +66,13 @@ A program's arguments are declared in IDL (section 2), and its entry point is th
   - **Roles are not interfaces.** When an interface inherits from another, it provides the parent's operations. When a command inherits a role, it receives the role's caps, which is the opposite direction. So roles are a separate kind of declaration, and a command can inherit only from roles.
   - **Inherited members are arguments.** They come first in the signature, each role once, as with parent interfaces. They are passed in the launch invocation like any other argument (section 2), and the generated main gives the streams to the run-time system, so the command uses them through `Ada.Text_IO` as now.
   - **The shell binds them by role.** When a signature includes a stream role, the shell supplies the job's corresponding stream without the user naming it. The streams cross the job's membrane like any other cap.
+  - **A user can bind a role instead** (amended by #2228). The prefix `with ROLE=COMMAND`, before a command at the petal prompt, gives the command's role ROLE the cap that the command COMMAND completes with, in place of the one that petal would give, as in `with random-service=fixed_random random_test`. ROLE is written as an argument's long name is. One `with` binds at most two roles.
+    - **COMMAND is started as an interpreter's command is** (#1632): with its defaults and petal's streams, in a bank of its own, which petal destroys when the command ends, so the cap is good only while the command runs.
+    - **The cap is checked before anything runs.** COMMAND must complete with an `out` of the role's interface, by name, since petal knows nothing of inheritance.
+    - **Not every role can be bound.** A role with a category (ADR 0021) can't, because its authority comes from the rights broker, and a binding must not get around the broker. Nor can a stream, which a redirection gives, a kernel cap, the console, or a role that petal makes for each command, such as its bank, its surface or its directories. A role that petal has nothing for, and so refuses today, can be bound.
+    - **A pipeline or a background job can't bind roles yet.**
+
+    This is how a test gives a command a fixed generator for its `Entropy.Random_Service` role (ADR 0016, section 7).
   - **Typed streams fit the same model.** A command that writes typed values (section 6) inherits a role whose output stream has that element type, so the signature says what the command can be piped to.
   - **No streams, no I/O library.** For a command that inherits none of the stream roles, the generated configuration includes `pragma Restrictions (No_Dependence => Ada.Text_IO)`, so I/O is a compile-time error, not a failure when the command runs.
   - **Failure needs no standard error.** `Fail` is the reply to the launch invocation (section 2), so a command without standard error can still report an error.

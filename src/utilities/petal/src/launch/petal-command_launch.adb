@@ -382,8 +382,9 @@ package body Petal.Command_Launch is
    type Grant_Cap_Array is
      array (1 .. Max_Role_Caps) of Rose.Capabilities.Capability;
 
-   Max_Servers : constant := 2;
-   --  An interpreter that the command is given, and one that it serves.
+   Max_Servers : constant := 2 + Petal.Command_Lines.Max_Bindings;
+   --  An interpreter that the command is given, one that it serves, and
+   --  the commands that give the roles that "with" names (#2228).
 
    type Server_Bank_Array is
      array (1 .. Max_Servers)
@@ -700,10 +701,14 @@ package body Petal.Command_Launch is
    --  True if Argument is an in Commands.Interpreter, whose word names a
    --  command that serves one (#1632).
 
-   function Interpreter_Result (Item : Signature) return Natural;
-   --  The index in Item.Results of the Commands.Interpreter that the
-   --  command completes with, and then serves, or 0 if it has none
-   --  (#1632).
+   function Result_Of
+     (Item           : Signature;
+      Interface_Name : String)
+      return Natural;
+   --  The index in Item.Results of the cap of Interface_Name that the
+   --  command completes with, and then serves, or 0 if it has none: a
+   --  Commands.Interpreter (#1632), or the cap of a role that "with"
+   --  gives (#2228).
 
    function Is_Transactional_File
      (Item     : Signature;
@@ -779,13 +784,15 @@ package body Petal.Command_Launch is
       Stage        : Natural;
       Start_Before : access procedure (Started : out Boolean);
       Job          : Job_Access;
-      Place        : Surface_Place);
+      Place        : Surface_Place;
+      Bound        : Petal.Command_Lines.Binding_Set);
    --  Bind words 2 .. Count of Line to the arguments of Item, launch the
    --  command through Client, and call it. Sudo is the categories that
    --  the user named with sudo, separated by commas, or "" for no sudo.
    --  Output is where the command's standard output goes. Place is where
    --  its Surface_Service surface goes; a command with no such role can't
-   --  go in the toolbar.
+   --  go in the toolbar. Bound is the roles that "with" gives, each the
+   --  cap of a command that petal starts for it (#2228).
    --
    --  Stage is 0 for a command on its own, and its number for a stage of
    --  a pipeline (ADR 0055, section 3). Its input is then the pipe from
@@ -898,30 +905,33 @@ package body Petal.Command_Launch is
    --  Interrupt of the command that serves Interpreter, which prompt
    --  gives the console while each line runs (#1579).
 
-   type Interpreter_Start is
-     (Started, Not_Found, Not_A_Command, Not_An_Interpreter,
+   type Server_Start is
+     (Started, Not_Found, Not_A_Command, Wrong_Result,
       Needs_Argument, Needs_Console, Unsupported_Role, Missing_Role,
-      No_Bank, Not_Started, No_Interpreter);
+      No_Bank, Not_Started, No_Result);
 
-   procedure Start_Interpreter
-     (Name      : String;
-      H         : in out Held_Resources;
-      Cap       : out Rose.Capabilities.Capability;
-      Interrupt : out Rose.Capabilities.Capability;
-      Result    : out Interpreter_Start);
+   procedure Start_Server
+     (Name           : String;
+      Interface_Name : String;
+      H              : in out Held_Resources;
+      Cap            : out Rose.Capabilities.Capability;
+      Interrupt      : out Rose.Capabilities.Capability;
+      Result         : out Server_Start);
    --  Launch the command Name in a bank of its own, kept in H, with its
-   --  default arguments and petal's streams, and return the interpreter
-   --  that it completes with as Cap (#1632), and the signal cap for its
-   --  Interrupt as Interrupt, which H keeps too (#1579). The command
-   --  can't have the console, which the command it serves may have, nor
-   --  roles that petal gets for each command, such as a bank or a grant.
+   --  default arguments and petal's streams, and return the cap of
+   --  Interface_Name that it completes with, and goes on to serve, as
+   --  Cap: an interpreter (#1632), or a role's cap that "with" gives
+   --  (#2228). Return the signal cap for its Interrupt as Interrupt,
+   --  which H keeps too (#1579). The command can't have the console,
+   --  which the command it serves may have, nor roles that petal gets
+   --  for each command, such as a bank or a grant.
 
    Server_Signature : Signature;
-   --  The signature of the command that Start_Interpreter launches, which
-   --  is read while Current is the command it serves.
+   --  The signature of the command that Start_Server launches, which is
+   --  read while Current is the command it serves.
 
    Server_Buffer : Page_Buffer;
-   --  The buffer of Start_Interpreter's launch invocation.
+   --  The buffer of Start_Server's launch invocation.
 
    procedure Release_Bank_Of (H : in out Held_Resources);
    --  Destroy the bank in H, if the command was given one, and delete
@@ -958,13 +968,15 @@ package body Petal.Command_Launch is
       Stage        : Natural := 0;
       Start_Before : access procedure (Started : out Boolean) := null;
       Job          : Job_Access := null;
-      Place        : Surface_Place := In_Tile);
+      Place        : Surface_Place := In_Tile;
+      Bound        : Petal.Command_Lines.Binding_Set :=
+        Petal.Command_Lines.No_Bindings);
    --  Run the command that is word 1 of Line, with the arguments that are
    --  words 2 .. All_Count, less a redirection of its standard output:
    --  "> name" or ">> name", with or without the space, in words that
-   --  are not quoted (#338). Sudo, Stage, Start_Before, Job and Place are
-   --  as for Launch. Only the last stage of a pipeline can redirect its
-   --  output.
+   --  are not quoted (#338). Sudo, Stage, Start_Before, Job, Place and
+   --  Bound are as for Launch. Only the last stage of a pipeline can
+   --  redirect its output.
 
    procedure Split
      (Line  : String;
@@ -1249,22 +1261,6 @@ package body Petal.Command_Launch is
       return not Jobs.Is_Empty;
    end Has_Jobs;
 
-   ------------------------
-   -- Interpreter_Result --
-   ------------------------
-
-   function Interpreter_Result (Item : Signature) return Natural is
-   begin
-      for Index in 1 .. Item.Result_Count loop
-         if Value (Item, Item.Results (Index).Interface_Name)
-           = "Commands.Interpreter"
-         then
-            return Index;
-         end if;
-      end loop;
-      return 0;
-   end Interpreter_Result;
-
    -----------------
    -- Interrupted --
    -----------------
@@ -1325,7 +1321,8 @@ package body Petal.Command_Launch is
       Stage        : Natural;
       Start_Before : access procedure (Started : out Boolean);
       Job          : Job_Access;
-      Place        : Surface_Place)
+      Place        : Surface_Place;
+      Bound        : Petal.Command_Lines.Binding_Set)
    is
       --  Slices of the command line keep its indices, so a slice of a
       --  word is also a slice of Line.
@@ -1410,7 +1407,27 @@ package body Petal.Command_Launch is
       Gave_Console : Boolean := False;
       --  The command has the Console role.
 
-      Serving     : constant Natural := Interpreter_Result (Item);
+      Bound_Caps : Rose.Capabilities.Capability_Array
+        (1 .. Petal.Command_Lines.Max_Bindings) :=
+          (others => Rose.Capabilities.Null_Capability);
+      --  The cap that the command of each of Bound gave (#2228).
+
+      function Binding_Of
+        (Role : Role_Cap_Record;
+         From : Positive := 1)
+         return Natural
+      is (if From > Bound.Count then 0
+          elsif Petal.Command_Lines.Names_Role
+                  (Line (Bound.Items (From).Role.First
+                         .. Bound.Items (From).Role.Last),
+                   Value (Item, Role.Name))
+          then From
+          else Binding_Of (Role, From + 1));
+      --  The number of the binding of Bound, from From on, that gives
+      --  Role, or 0 if none does.
+
+      Serving     : constant Natural :=
+        Result_Of (Item, "Commands.Interpreter");
       Result_Caps : constant Natural :=
         (if Serving = 0 then 0 else Item.Results (Serving).Cap_Index + 1);
       --  The result that is the interpreter the command serves, if it
@@ -3361,6 +3378,111 @@ package body Petal.Command_Launch is
          end if;
       end if;
 
+      --  The roles that "with" gives (#2228). Each names one of the
+      --  command's roles that petal could give, with no category, which
+      --  only the rights broker gives (ADR 0021). Its command completes
+      --  with a cap of the role's interface, and runs in a bank that
+      --  petal destroys when the command ends, as an interpreter's
+      --  command does.
+
+      if Bound.Count > 0 and then not Failed
+        and then (Stage > 0 or else Job /= null)
+      then
+         Fail ("is given roles with ""with"", which a pipeline or a"
+               & " background job can't have yet");
+      end if;
+
+      for Index in 1 .. Bound.Count loop
+         exit when Failed;
+         declare
+            Typed   : constant String :=
+              Line (Bound.Items (Index).Role.First
+                    .. Bound.Items (Index).Role.Last);
+            Name    : constant String :=
+              Line (Bound.Items (Index).Server.First
+                    .. Bound.Items (Index).Server.Last);
+            Role_At : Natural := 0;
+         begin
+            for R in 1 .. Item.Role_Cap_Count loop
+               if Petal.Command_Lines.Names_Role
+                 (Typed, Value (Item, Item.Role_Caps (R).Name))
+               then
+                  Role_At := R;
+               end if;
+            end loop;
+
+            --  The streams aren't among the role caps: they are bound as
+            --  streams, and a redirection gives one.
+
+            if Role_At = 0
+              and then (Petal.Command_Lines.Names_Role
+                          (Typed, "Standard_Input")
+                        or else Petal.Command_Lines.Names_Role
+                                  (Typed, "Standard_Output")
+                        or else Petal.Command_Lines.Names_Role
+                                  (Typed, "Standard_Error"))
+            then
+               Fail ("petal can't give the stream " & Typed
+                     & " from a command");
+            elsif Role_At = 0 then
+               Fail ("has no role " & Typed);
+            else
+               declare
+                  Role      : Role_Cap_Record renames
+                    Item.Role_Caps (Role_At);
+                  Wanted    : constant String :=
+                    Value (Item, Role.Interface_Name);
+                  Interrupt : Rose.Capabilities.Capability;
+                  Result    : Server_Start;
+               begin
+                  if Is_Categorised (Role) then
+                     Fail ("the role " & Typed & " is privileged ("
+                           & Value (Item, Role.Category)
+                           & "), and only rights gives it");
+                  elsif not Petal.Command_Lines.Is_Bindable (Role.Kind)
+                    or else Wanted = ""
+                  then
+                     Fail ("petal can't give the role " & Typed
+                           & " from a command");
+                  else
+                     Start_Server
+                       (Name, Wanted, H, Bound_Caps (Index), Interrupt,
+                        Result);
+                     case Result is
+                        when Started =>
+                           null;
+                        when Not_Found =>
+                           Fail (Name & ": command not found");
+                        when Not_A_Command =>
+                           Fail (Name & ": not a command");
+                        when Wrong_Result =>
+                           Fail (Name & " doesn't complete with "
+                                 & Wanted);
+                        when Needs_Argument =>
+                           Fail (Name & " has an argument with no"
+                                 & " default, which with doesn't give");
+                        when Needs_Console =>
+                           Fail (Name & " needs the console, which a"
+                                 & " command that with starts can't"
+                                 & " have");
+                        when Unsupported_Role =>
+                           Fail (Name & " has a role that petal can't"
+                                 & " give a command that with starts");
+                        when Missing_Role =>
+                           Fail ("petal has no role to give " & Name);
+                        when No_Bank =>
+                           Fail ("petal has no bank for " & Name);
+                        when Not_Started =>
+                           Fail (Name & " did not start");
+                        when No_Result =>
+                           Fail (Name & " gave no " & Wanted);
+                     end case;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+
       --  The commands that serve the command's interpreters, each in a
       --  bank that petal destroys when the command ends (#1632).
 
@@ -3375,11 +3497,11 @@ package body Petal.Command_Launch is
                   Name   : constant String :=
                     Line (Values (Index).Text.First
                           .. Values (Index).Text.Last);
-                  Result : Interpreter_Start;
+                  Result : Server_Start;
                begin
-                  Start_Interpreter
-                    (Name, H, Values (Index).Cap, Values (Index).Interrupt,
-                     Result);
+                  Start_Server
+                    (Name, "Commands.Interpreter", H, Values (Index).Cap,
+                     Values (Index).Interrupt, Result);
                   case Result is
                      when Started =>
                         null;
@@ -3387,7 +3509,7 @@ package body Petal.Command_Launch is
                         Fail (Name & ": command not found");
                      when Not_A_Command =>
                         Fail (Name & ": not a command");
-                     when Not_An_Interpreter =>
+                     when Wrong_Result =>
                         Fail (Name & " doesn't serve an interpreter");
                      when Needs_Argument =>
                         Fail (Name & " has an argument with no default,"
@@ -3404,7 +3526,7 @@ package body Petal.Command_Launch is
                         Fail ("petal has no bank for " & Name);
                      when Not_Started =>
                         Fail (Name & " did not start");
-                     when No_Interpreter =>
+                     when No_Result =>
                         Fail (Name & " gave no interpreter");
                   end case;
                end;
@@ -3990,250 +4112,259 @@ package body Petal.Command_Launch is
          end if;
 
          for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
-            case Role.Kind is
-               when Create_Endpoint_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.System_Calls.Create_Endpoint_Capability;
-               when Delete_Cap =>
+            if Binding_Of (Role) > 0 then
 
-                  --  The role is retired (#1023): a command that still
-                  --  declares it is given a null cap.
+               --  A role that "with" gives, from its command (#2228).
 
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.Capabilities.Null_Capability;
-               when Rescind_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.System_Calls.Rescind_Cap_Capability;
-               when Find_Command_Cap =>
-                  Caps (Role.Cap_Index + 1) := Commands_Cap;
-               when Console_Cap =>
-                  if Job /= null then
-                     Fail ("has the console, which a background job can't"
-                           & " have");
-                  end if;
-                  if Terminal_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no console to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Terminal_Cap;
-                  Gave_Console := True;
-               when Clock_Service_Cap =>
-                  if Clock_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no clock to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Clock_Cap;
-               when Timer_Service_Cap =>
-                  if Timer_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no timer to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Timer_Cap;
-               when Create_Signal_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.System_Calls.Create_Signal_Capability;
-               when Handle_Signal_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.System_Calls.Handle_Signal_Capability;
-               when Storage_Service_Cap =>
-                  Caps (Role.Cap_Index + 1) := New_Command_Bank;
-               when Package_State_Cap =>
+               Caps (Role.Cap_Index + 1) := Bound_Caps (Binding_Of (Role));
+            else
+               case Role.Kind is
+                  when Create_Endpoint_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       Rose.System_Calls.Create_Endpoint_Capability;
+                  when Delete_Cap =>
 
-                  --  A package's command gets its major's state (ADR
-                  --  0077, section 9; #2078), a base command its
-                  --  package's.
+                     --  The role is retired (#1023): a command that still
+                     --  declares it is given a null cap.
 
-                  Caps (Role.Cap_Index + 1) :=
-                    Petal.Session.Package_State
-                      (Value (Item, Item.Package_Name),
-                       Petal.Session.Package_Major
-                         (Value (Item, Item.Package_Name),
-                          Value (Item, Item.Version)));
-                  if Caps (Role.Cap_Index + 1)
-                    = Rose.Capabilities.Null_Capability
-                  then
-                     Fail ("petal has no package state to give the command");
-                  end if;
-               when Package_Library_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    Petal.Session.Package_Library
-                      (Value (Item, Item.Package_Name),
-                       Petal.Session.Package_Major
-                         (Value (Item, Item.Package_Name),
-                          Value (Item, Item.Version)));
-                  if Caps (Role.Cap_Index + 1)
-                    = Rose.Capabilities.Null_Capability
-                  then
-                     Fail
-                       ("petal has no package library to give the command");
-                  end if;
-               when Library_Role_Cap =>
-
-                  --  A library role gives another package's directory in
-                  --  the library, as Package_Library gives the command's
-                  --  own: read-only, or the null directory if the package
-                  --  has nothing there (ADR 0062, section 3). A role
-                  --  that names a major gets that major's directory, if
-                  --  the system's layer has it (#2078).
-
-                  Caps (Role.Cap_Index + 1) :=
-                    Petal.Session.Package_Library
-                      (Value (Item, Role.Library),
-                       Value (Item, Role.Major));
-                  if Caps (Role.Cap_Index + 1)
-                    = Rose.Capabilities.Null_Capability
-                  then
-                     Fail ("petal has no library to give the command for "
-                           & Value (Item, Role.Library));
-                  end if;
-               when Current_Directory_Cap | Current_Fixed_Directory_Cap
-                  | Current_Writable_Directory_Cap
-               =>
-
-                  --  The current directory, narrowed to the view the role
-                  --  asks for. A writable one can't be had in a fixed
-                  --  directory, as for a Writable_Directory argument
-                  --  (ADR 0045, section 2).
-
-                  declare
-                     Found : Boolean;
-                  begin
-                     Petal.Session.Current_Grant
-                       ((case Role.Kind is
-                           when Current_Directory_Cap =>
-                              Petal.Session.Read_Only_View,
-                           when Current_Fixed_Directory_Cap =>
-                              Petal.Session.Fixed_View,
-                           when others =>
-                              Petal.Session.Writable_View),
-                        Caps (Role.Cap_Index + 1), Found);
-                     if not Found then
-                        Fail
-                          (if Petal.Session.Current_Directory_Name = ""
-                           then "there is no current directory to give"
-                             & " the command"
-                           elsif Petal.Session.Current_Directory_Is_Read_Only
-                           then "the command writes to the current"
-                             & " directory, which is read-only"
-                           else "the command writes to the current"
-                             & " directory, which is fixed");
-                     end if;
-                  end;
-               when Named_Directories_Cap =>
-
-                  --  The session's names server (#1396), which petal
-                  --  starts the first time. It answers whatever petal is
-                  --  doing, so a background job has the role too.
-
-                  Caps (Role.Cap_Index + 1) := Names_Service;
-                  if Caps (Role.Cap_Index + 1)
-                    = Rose.Capabilities.Null_Capability
-                  then
-                     Fail ("petal has no names server to give the command");
-                  end if;
-               when Remote_Hosts_Service_Cap =>
-                  if Hosts_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no network to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Hosts_Cap;
-               when Status_Service_Cap =>
-                  if Status_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no network to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Status_Cap;
-               when Resolver_Service_Cap =>
-                  if Resolver_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no resolver to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Resolver_Cap;
-               when Http_Service_Cap =>
-                  if Http_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no http to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Http_Cap;
-               when Zone_Service_Cap =>
-
-                  --  Without a zone, the command's local time is UTC, so
-                  --  it is given the null cap, and not refused (#2158).
-
-                  Caps (Role.Cap_Index + 1) := Petal.Zones.Session_Zone;
-               when Zones_Service_Cap =>
-                  Caps (Role.Cap_Index + 1) := Petal.Zones.Zones;
-               when Installed_Service_Cap =>
-
-                  --  Without packages, the command is given the null
-                  --  cap, as for Random_Service (#2078).
-
-                  Caps (Role.Cap_Index + 1) :=
-                    Petal.Session.Packages_Installed;
-               when Random_Service_Cap =>
-
-                  --  Without the random driver, the command is given
-                  --  the null cap, and not refused: it says what it
-                  --  can't do without random bytes (#1874).
-
-                  Caps (Role.Cap_Index + 1) := Random_Cap;
-               when Sink_Service_Cap =>
-
-                  --  As for Random_Service: null without random.
-
-                  Caps (Role.Cap_Index + 1) := Sink_Cap;
-               when System_Statistics_Service_Cap =>
-                  if Stats_Cap = Rose.Capabilities.Null_Capability then
-                     Fail ("petal has no statistics to give the command");
-                  end if;
-                  Caps (Role.Cap_Index + 1) := Stats_Cap;
-               when Session_Observer_Service_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    New_Command_Observer (Session_Scope);
-               when User_Observer_Service_Cap =>
-                  Caps (Role.Cap_Index + 1) :=
-                    New_Command_Observer (User_Scope);
-               when Window_Service_Cap =>
-
-                  --  Null when the console has no display server, which
-                  --  the command says (#1270).
-
-                  Caps (Role.Cap_Index + 1) := Windows_Cap;
-               when Surface_Service_Cap =>
-
-                  --  Null when the console has no display server, which
-                  --  the command says (#1330). A command that petal has
-                  --  refused gets none, so no tile opens for it (#1720).
-
-                  Caps (Role.Cap_Index + 1) :=
-                    (if Failed then Rose.Capabilities.Null_Capability
-                     else New_Command_Surface);
-               when Interpreter_Service_Cap =>
-
-                  --  Petal's own interpreter, the object that runs only
-                  --  background lines, which a toolbar button sends its
-                  --  line to (ADR 0063, section 8; #1720).
-
-                  Caps (Role.Cap_Index + 1) :=
-                    Petal_Interpreter.Command_Interpreter_Cap;
-               when Screen_Service_Cap | Cap_Set_Service_Cap
-                  | Replace_Process_Cap
-               =>
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.Capabilities.Null_Capability;
-               when Other_Role_Cap =>
-
-                  --  An optional role is asked for only if sudo named its
-                  --  category, and is otherwise the null cap, which the
-                  --  command checks for (ADR 0021, section 3).
-
-                  if Is_Categorised (Role)
-                    and then Role.Optional
-                    and then not Petal.Privileges.Covered
-                                   (Sudo, Value (Item, Role.Category))
-                  then
                      Caps (Role.Cap_Index + 1) :=
                        Rose.Capabilities.Null_Capability;
-                  elsif Is_Categorised (Role) then
-                     Request_Role (Role, Caps (Role.Cap_Index + 1));
-                  else
-                     Fail ("petal cannot supply role "
-                           & Value (Item, Role.Name));
-                  end if;
-            end case;
+                  when Rescind_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       Rose.System_Calls.Rescind_Cap_Capability;
+                  when Find_Command_Cap =>
+                     Caps (Role.Cap_Index + 1) := Commands_Cap;
+                  when Console_Cap =>
+                     if Job /= null then
+                        Fail ("has the console, which a background job can't"
+                              & " have");
+                     end if;
+                     if Terminal_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no console to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Terminal_Cap;
+                     Gave_Console := True;
+                  when Clock_Service_Cap =>
+                     if Clock_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no clock to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Clock_Cap;
+                  when Timer_Service_Cap =>
+                     if Timer_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no timer to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Timer_Cap;
+                  when Create_Signal_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       Rose.System_Calls.Create_Signal_Capability;
+                  when Handle_Signal_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       Rose.System_Calls.Handle_Signal_Capability;
+                  when Storage_Service_Cap =>
+                     Caps (Role.Cap_Index + 1) := New_Command_Bank;
+                  when Package_State_Cap =>
+
+                     --  A package's command gets its major's state (ADR
+                     --  0077, section 9; #2078), a base command its
+                     --  package's.
+
+                     Caps (Role.Cap_Index + 1) :=
+                       Petal.Session.Package_State
+                         (Value (Item, Item.Package_Name),
+                          Petal.Session.Package_Major
+                            (Value (Item, Item.Package_Name),
+                             Value (Item, Item.Version)));
+                     if Caps (Role.Cap_Index + 1)
+                       = Rose.Capabilities.Null_Capability
+                     then
+                        Fail ("petal has no package state to give the"
+                              & " command");
+                     end if;
+                  when Package_Library_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       Petal.Session.Package_Library
+                         (Value (Item, Item.Package_Name),
+                          Petal.Session.Package_Major
+                            (Value (Item, Item.Package_Name),
+                             Value (Item, Item.Version)));
+                     if Caps (Role.Cap_Index + 1)
+                       = Rose.Capabilities.Null_Capability
+                     then
+                        Fail
+                          ("petal has no package library to give the command");
+                     end if;
+                  when Library_Role_Cap =>
+
+                     --  A library role gives another package's directory in
+                     --  the library, as Package_Library gives the command's
+                     --  own: read-only, or the null directory if the package
+                     --  has nothing there (ADR 0062, section 3). A role
+                     --  that names a major gets that major's directory, if
+                     --  the system's layer has it (#2078).
+
+                     Caps (Role.Cap_Index + 1) :=
+                       Petal.Session.Package_Library
+                         (Value (Item, Role.Library),
+                          Value (Item, Role.Major));
+                     if Caps (Role.Cap_Index + 1)
+                       = Rose.Capabilities.Null_Capability
+                     then
+                        Fail ("petal has no library to give the command for "
+                              & Value (Item, Role.Library));
+                     end if;
+                  when Current_Directory_Cap | Current_Fixed_Directory_Cap
+                     | Current_Writable_Directory_Cap
+                  =>
+
+                     --  The current directory, narrowed to the view the role
+                     --  asks for. A writable one can't be had in a fixed
+                     --  directory, as for a Writable_Directory argument
+                     --  (ADR 0045, section 2).
+
+                     declare
+                        Found : Boolean;
+                     begin
+                        Petal.Session.Current_Grant
+                          ((case Role.Kind is
+                              when Current_Directory_Cap =>
+                                 Petal.Session.Read_Only_View,
+                              when Current_Fixed_Directory_Cap =>
+                                 Petal.Session.Fixed_View,
+                              when others =>
+                                 Petal.Session.Writable_View),
+                           Caps (Role.Cap_Index + 1), Found);
+                        if not Found then
+                           Fail
+                             (if Petal.Session.Current_Directory_Name = ""
+                              then "there is no current directory to give"
+                                & " the command"
+                              elsif
+                                Petal.Session.Current_Directory_Is_Read_Only
+                              then "the command writes to the current"
+                                & " directory, which is read-only"
+                              else "the command writes to the current"
+                                & " directory, which is fixed");
+                        end if;
+                     end;
+                  when Named_Directories_Cap =>
+
+                     --  The session's names server (#1396), which petal
+                     --  starts the first time. It answers whatever petal is
+                     --  doing, so a background job has the role too.
+
+                     Caps (Role.Cap_Index + 1) := Names_Service;
+                     if Caps (Role.Cap_Index + 1)
+                       = Rose.Capabilities.Null_Capability
+                     then
+                        Fail ("petal has no names server to give the command");
+                     end if;
+                  when Remote_Hosts_Service_Cap =>
+                     if Hosts_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no network to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Hosts_Cap;
+                  when Status_Service_Cap =>
+                     if Status_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no network to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Status_Cap;
+                  when Resolver_Service_Cap =>
+                     if Resolver_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no resolver to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Resolver_Cap;
+                  when Http_Service_Cap =>
+                     if Http_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no http to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Http_Cap;
+                  when Zone_Service_Cap =>
+
+                     --  Without a zone, the command's local time is UTC, so
+                     --  it is given the null cap, and not refused (#2158).
+
+                     Caps (Role.Cap_Index + 1) := Petal.Zones.Session_Zone;
+                  when Zones_Service_Cap =>
+                     Caps (Role.Cap_Index + 1) := Petal.Zones.Zones;
+                  when Installed_Service_Cap =>
+
+                     --  Without packages, the command is given the null
+                     --  cap, as for Random_Service (#2078).
+
+                     Caps (Role.Cap_Index + 1) :=
+                       Petal.Session.Packages_Installed;
+                  when Random_Service_Cap =>
+
+                     --  Without the random driver, the command is given
+                     --  the null cap, and not refused: it says what it
+                     --  can't do without random bytes (#1874).
+
+                     Caps (Role.Cap_Index + 1) := Random_Cap;
+                  when Sink_Service_Cap =>
+
+                     --  As for Random_Service: null without random.
+
+                     Caps (Role.Cap_Index + 1) := Sink_Cap;
+                  when System_Statistics_Service_Cap =>
+                     if Stats_Cap = Rose.Capabilities.Null_Capability then
+                        Fail ("petal has no statistics to give the command");
+                     end if;
+                     Caps (Role.Cap_Index + 1) := Stats_Cap;
+                  when Session_Observer_Service_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       New_Command_Observer (Session_Scope);
+                  when User_Observer_Service_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       New_Command_Observer (User_Scope);
+                  when Window_Service_Cap =>
+
+                     --  Null when the console has no display server, which
+                     --  the command says (#1270).
+
+                     Caps (Role.Cap_Index + 1) := Windows_Cap;
+                  when Surface_Service_Cap =>
+
+                     --  Null when the console has no display server, which
+                     --  the command says (#1330). A command that petal has
+                     --  refused gets none, so no tile opens for it (#1720).
+
+                     Caps (Role.Cap_Index + 1) :=
+                       (if Failed then Rose.Capabilities.Null_Capability
+                        else New_Command_Surface);
+                  when Interpreter_Service_Cap =>
+
+                     --  Petal's own interpreter, the object that runs only
+                     --  background lines, which a toolbar button sends its
+                     --  line to (ADR 0063, section 8; #1720).
+
+                     Caps (Role.Cap_Index + 1) :=
+                       Petal_Interpreter.Command_Interpreter_Cap;
+                  when Screen_Service_Cap | Cap_Set_Service_Cap
+                     | Replace_Process_Cap
+                  =>
+                     Caps (Role.Cap_Index + 1) :=
+                       Rose.Capabilities.Null_Capability;
+                  when Other_Role_Cap =>
+
+                     --  An optional role is asked for only if sudo named its
+                     --  category, and is otherwise the null cap, which the
+                     --  command checks for (ADR 0021, section 3).
+
+                     if Is_Categorised (Role)
+                       and then Role.Optional
+                       and then not Petal.Privileges.Covered
+                                      (Sudo, Value (Item, Role.Category))
+                     then
+                        Caps (Role.Cap_Index + 1) :=
+                          Rose.Capabilities.Null_Capability;
+                     elsif Is_Categorised (Role) then
+                        Request_Role (Role, Caps (Role.Cap_Index + 1));
+                     else
+                        Fail ("petal cannot supply role "
+                              & Value (Item, Role.Name));
+                     end if;
+               end case;
+            end if;
             Cap_Count := Natural'Max (Cap_Count, Role.Cap_Index + 1);
          end loop;
 
@@ -4515,6 +4646,7 @@ package body Petal.Command_Launch is
       Offer ("sudo");
       Offer ("toolbar");
       Offer ("wait");
+      Offer ("with");
 
       --  The registry's names in order, from the first that is Prefix or
       --  after it, until one doesn't start with Prefix.
@@ -5006,6 +5138,8 @@ package body Petal.Command_Launch is
          when Missing_Command =>
             if Lower (Bad) = "toolbar" then
                Error ("toolbar needs an end, a width and a command");
+            elsif Lower (Bad) = "with" then
+               Error ("with needs ROLE=COMMAND and a command");
             else
                Error ("sudo needs categories and a command");
             end if;
@@ -5017,6 +5151,14 @@ package body Petal.Command_Launch is
                    & ", not '" & Bad & "'");
          when Repeated_Prefix =>
             Error (Lower (Bad) & " is given twice");
+         when Bad_Binding =>
+            Error ("with: '" & Bad & "' isn't ROLE=COMMAND");
+         when Too_Many_Bindings =>
+            Error ("with: at most"
+                   & Petal.Command_Lines.Max_Bindings'Image
+                   & " roles, not '" & Bad & "' too");
+         when Repeated_Role =>
+            Error ("with: the role of '" & Bad & "' is given twice");
       end case;
    end Report_Prefixes;
 
@@ -5033,6 +5175,26 @@ package body Petal.Command_Launch is
       when Invocation_Error =>
          Error ("cannot reset the console");
    end Reset_Console;
+
+   ---------------
+   -- Result_Of --
+   ---------------
+
+   function Result_Of
+     (Item           : Signature;
+      Interface_Name : String)
+      return Natural
+   is
+   begin
+      for Index in 1 .. Item.Result_Count loop
+         if Value (Item, Item.Results (Index).Interface_Name)
+           = Interface_Name
+         then
+            return Index;
+         end if;
+      end loop;
+      return 0;
+   end Result_Of;
 
    ---------
    -- Run --
@@ -5063,10 +5225,13 @@ package body Petal.Command_Launch is
          Length   : Natural;
          Sudo     : String;
          Place    : Surface_Place;
-         Pipeline : Boolean := False);
+         Pipeline : Boolean := False;
+         Bound    : Petal.Command_Lines.Binding_Set :=
+           Petal.Command_Lines.No_Bindings);
       --  Run the command that is Command (1 .. Length), in the
       --  background if Background, or the pipeline that is Words
-      --  (1 .. Count) if Pipeline (#1723).
+      --  (1 .. Count) if Pipeline (#1723), with the roles that Bound
+      --  gives (#2228).
 
       -----------
       -- Start --
@@ -5077,7 +5242,9 @@ package body Petal.Command_Launch is
          Length   : Natural;
          Sudo     : String;
          Place    : Surface_Place;
-         Pipeline : Boolean := False)
+         Pipeline : Boolean := False;
+         Bound    : Petal.Command_Lines.Binding_Set :=
+           Petal.Command_Lines.No_Bindings)
       is
          function Image (N : Positive) return String;
 
@@ -5130,7 +5297,9 @@ package body Petal.Command_Launch is
             if Pipeline then
                Run_Pipeline (Line, Words, Count);
             else
-               Run_Command (Line, Command, Length, Sudo, Place => Place);
+               Run_Command
+                 (Line, Command, Length, Sudo, Place => Place,
+                  Bound => Bound);
             end if;
             return;
          end if;
@@ -5165,7 +5334,8 @@ package body Petal.Command_Launch is
                Run_Pipeline (Line, Words, Count, Job);
             else
                Run_Command
-                 (Line, Command, Length, Sudo, Job => Job, Place => Place);
+                 (Line, Command, Length, Sudo, Job => Job, Place => Place,
+                  Bound => Bound);
             end if;
 
             if Job.Started then
@@ -5228,8 +5398,9 @@ package body Petal.Command_Launch is
       --  authority of the categories, which are separated by commas
       --  (ADR 0021, section 2). toolbar END WIDTH COMMAND [ARGUMENT]...
       --  runs it with its surface in the display server's toolbar (ADR
-      --  0058, section 7). They are prefixes, which go before a command in
-      --  either order.
+      --  0058, section 7). with ROLE=COMMAND... COMMAND [ARGUMENT]... runs
+      --  it with each ROLE given by its COMMAND (#2228). They are
+      --  prefixes, which go before a command in any order.
 
       if First_Word = "sudo"
         and then (Count < 3 or else Word_Text (2) = "--help")
@@ -5249,7 +5420,18 @@ package body Petal.Command_Launch is
            ("Run COMMAND with its surface in the display server's "
             & "toolbar, WIDTH pixels wide, at its left or right end.");
 
-      elsif First_Word = "sudo" or else First_Word = "toolbar" then
+      elsif First_Word = "with"
+        and then (Count < 3 or else Word_Text (2) = "--help")
+      then
+         Ada_Text_IO.Put_Line
+           ("Usage: with ROLE=SERVER... COMMAND [ARGUMENT]...");
+         Ada_Text_IO.Put_Line
+           ("Run COMMAND with each ROLE given by the cap that the command"
+            & " SERVER completes with.");
+
+      elsif First_Word = "sudo" or else First_Word = "toolbar"
+        or else First_Word = "with"
+      then
          declare
             use all type Petal.Command_Lines.Prefix_Result;
             Prefixes : Petal.Command_Lines.Prefix_Set;
@@ -5269,7 +5451,7 @@ package body Petal.Command_Launch is
                   (if Prefixes.Has_Sudo
                    then Line (Prefixes.Sudo.First .. Prefixes.Sudo.Last)
                    else ""),
-                  Place_Of (Prefixes));
+                  Place_Of (Prefixes), Bound => Prefixes.Bindings);
             end if;
          end;
 
@@ -5405,7 +5587,9 @@ package body Petal.Command_Launch is
       Stage        : Natural := 0;
       Start_Before : access procedure (Started : out Boolean) := null;
       Job          : Job_Access := null;
-      Place        : Surface_Place := In_Tile)
+      Place        : Surface_Place := In_Tile;
+      Bound        : Petal.Command_Lines.Binding_Set :=
+        Petal.Command_Lines.No_Bindings)
    is
       Words  : Word_Array;
       Count  : Natural := 0;
@@ -5539,7 +5723,7 @@ package body Petal.Command_Launch is
          else
             Launch
               (Name, Current, Client, Line, Words, Count, Sudo, Output,
-               Stage, Start_Before, Job, Place);
+               Stage, Start_Before, Job, Place, Bound);
 
             --  The command commits its versions itself (ADR 0026), so
             --  they are released whether it completed, failed, or wasn't
@@ -5850,11 +6034,13 @@ package body Petal.Command_Launch is
       is (Line (Stage_Words (Index).First .. Stage_Words (Index).Last));
 
    begin
-      --  The prefixes sudo CATEGORIES and toolbar END WIDTH, as for a
-      --  command on its own (Run).
+      --  The prefixes sudo CATEGORIES, toolbar END WIDTH and with
+      --  ROLE=COMMAND, as for a command on its own (Run). Launch refuses
+      --  with in a pipeline.
 
       if Lower (Word_Text (First)) = "sudo"
         or else Lower (Word_Text (First)) = "toolbar"
+        or else Lower (Word_Text (First)) = "with"
       then
          declare
             use all type Petal.Command_Lines.Prefix_Result;
@@ -5877,7 +6063,8 @@ package body Petal.Command_Launch is
                (if Prefixes.Has_Sudo
                 then Line (Prefixes.Sudo.First .. Prefixes.Sudo.Last)
                 else ""),
-               Stage, Start_Before, Job, Place => Place_Of (Prefixes));
+               Stage, Start_Before, Job, Place => Place_Of (Prefixes),
+               Bound => Prefixes.Bindings);
          end;
       else
          for I in First .. Last loop
@@ -6007,16 +6194,17 @@ package body Petal.Command_Launch is
       Sink_Cap := Sink;
    end Set_Sink;
 
-   -----------------------
-   -- Start_Interpreter --
-   -----------------------
+   ------------------
+   -- Start_Server --
+   ------------------
 
-   procedure Start_Interpreter
-     (Name      : String;
-      H         : in out Held_Resources;
-      Cap       : out Rose.Capabilities.Capability;
-      Interrupt : out Rose.Capabilities.Capability;
-      Result    : out Interpreter_Start)
+   procedure Start_Server
+     (Name           : String;
+      Interface_Name : String;
+      H              : in out Held_Resources;
+      Cap            : out Rose.Capabilities.Capability;
+      Interrupt      : out Rose.Capabilities.Capability;
+      Result         : out Server_Start)
    is
       Item        : Signature renames Server_Signature;
       Buffer      : Storage_Array renames Server_Buffer.Bytes;
@@ -6145,8 +6333,8 @@ package body Petal.Command_Launch is
       if not Item.Valid then
          Result := Not_A_Command;
       else
-         Serving := Interpreter_Result (Item);
-         Result := (if Serving = 0 then Not_An_Interpreter else Started);
+         Serving := Result_Of (Item, Interface_Name);
+         Result := (if Serving = 0 then Wrong_Result else Started);
       end if;
 
       --  Its arguments are their defaults, and a stream that isn't given
@@ -6307,8 +6495,8 @@ package body Petal.Command_Launch is
          end;
       end if;
 
-      --  The call completes with the interpreter, and the command goes on
-      --  to serve it.
+      --  The call completes with the cap, and the command goes on to
+      --  serve it.
 
       if Result = Started then
          Rose.System_Calls.Initialize_Send (Params, Endpoint);
@@ -6349,7 +6537,7 @@ package body Petal.Command_Launch is
                  Rose.Invocation.Capability_Index
                    (Item.Results (Serving).Cap_Index));
             if Cap = Rose.Capabilities.Null_Capability then
-               Result := No_Interpreter;
+               Result := No_Result;
             else
                H.Server_Caps (H.Server_Count) := Cap;
             end if;
@@ -6361,7 +6549,7 @@ package body Petal.Command_Launch is
       when Invocation_Error =>
          Cap := Rose.Capabilities.Null_Capability;
          Result := Not_Started;
-   end Start_Interpreter;
+   end Start_Server;
 
    -------------------
    -- Wait_For_Jobs --

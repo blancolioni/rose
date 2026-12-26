@@ -21,6 +21,15 @@ command Rose.Core.Random_Test
           the random driver's Entropy.Sink, which petal gives too
           (#1875), and writes sink: added, or sink: none without one.
           The boot test runs it.
+
+          With SHOW, its first read, once it is seeded, is of 16 bytes,
+          which it writes in hex, as random: first bytes, followed by
+          32 digits. The boot test runs it with petal's prefix "with
+          random-service=fixed_random", and checks that they are the
+          fixed generator's (#2228).
           """
 is
+   Show : Boolean := False
+     with Short_Name => 's',
+          Help       => "write the first 16 bytes read, in hex";
 end Rose.Core.Random_Test;

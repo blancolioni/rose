@@ -73,16 +73,17 @@ package body Petal.Completion_Words is
             end if;
          end loop;
 
-         --  The command's name, which the prefixes "sudo CATEGORIES" and
-         --  "toolbar END WIDTH" go before, in either order (ADR 0058,
-         --  section 7). In_Prefix is True if this word is one of a
-         --  prefix's.
+         --  The command's name, which the prefixes "sudo CATEGORIES",
+         --  "toolbar END WIDTH" (ADR 0058, section 7) and "with
+         --  ROLE=COMMAND..." (#2228) go before, in any order. In_Prefix is
+         --  True if this word is one of a prefix's: after "with", each
+         --  word with an = in it is, and so is the first word after it.
 
          declare
             Name_At   : Positive := Stage;
             In_Prefix : Boolean := False;
          begin
-            for Prefix in 1 .. 2 loop
+            for Prefix in 1 .. 3 loop
                exit when Name_At > Count;
                if Word (Name_At) = "sudo" then
                   In_Prefix := Name_At + 1 > Count;
@@ -90,6 +91,18 @@ package body Petal.Completion_Words is
                elsif Word (Name_At) = "toolbar" then
                   In_Prefix := Name_At + 2 > Count;
                   Name_At := Name_At + 3;
+               elsif Word (Name_At) = "with" then
+                  declare
+                     Next : Positive := Name_At + 1;
+                  begin
+                     while Next <= Count
+                       and then (for some Ch of Word (Next) => Ch = '=')
+                     loop
+                        Next := Next + 1;
+                     end loop;
+                     In_Prefix := Next = Name_At + 1;
+                     Name_At := Next;
+                  end;
                else
                   exit;
                end if;
