@@ -558,6 +558,30 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
               (Rose.Kernel.Processes.Current_Process_Id,
                Rose.Kernel.Processes.Ready);
 
+         when Set_Background_Endpoint =>
+            if not Params.Control.Flags (Rose.Invocation.Send_Words) then
+               Rose.Kernel.Processes.Return_Error
+                 (Params, Rose.Invocation.Request_Error);
+               return;
+            end if;
+
+            declare
+               use type Rose.Words.Word;
+               On : constant Boolean := Params.Data (0) /= 0;
+            begin
+               Rose.Kernel.Processes.Set_Background
+                 (Rose.Kernel.Processes.Current_Process_Id, On);
+            end;
+
+            Params.all :=
+              (Control =>
+                 (Flags  => (Rose.Invocation.Reply => True, others => False),
+                  others => <>),
+               others  => <>);
+            Rose.Kernel.Processes.Set_Current_State
+              (Rose.Kernel.Processes.Current_Process_Id,
+               Rose.Kernel.Processes.Ready);
+
          when End_Page_Copies_Endpoint =>
             if not Params.Control.Flags (Rose.Invocation.Send_Buffer)
               or else not Params.Control.Flags

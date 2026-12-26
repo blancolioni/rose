@@ -71,15 +71,19 @@ package body Mem.Checkpoints is
    --  0030, section 5).
 
    procedure Write_Tables
-     (Append     : not null access procedure (Buffer : System.Address);
-      Has_Shared : Boolean);
+     (Append       : not null access procedure (Buffer : System.Address);
+      Serve_Faults : not null access procedure;
+      Has_Shared   : Boolean);
    --  Append the memory server's table pages.  Has_Shared says that the
-   --  pages of shared segments follow them.
+   --  pages of shared segments follow them. Serve_Faults is called after
+   --  each process's page (#2255).
 
    procedure Write_Shared_Pages
-     (Append : not null access procedure (Buffer : System.Address));
+     (Append       : not null access procedure (Buffer : System.Address);
+      Serve_Faults : not null access procedure);
    --  Append the shared header pages, and the shared pages they list as
-   --  saved (ADR 0025).
+   --  saved (ADR 0025). Serve_Faults is called after a page if a fault
+   --  waits (#2255).
 
    ----------------
    -- Checkpoint --
@@ -205,16 +209,16 @@ package body Mem.Checkpoints is
       Mem.Page_Table.Iterate_Dirty_Pages (Write_Page'Access);
 
       if not Failed then
-         Mem.Log_Index.Write_Index (Batch, Index_Written);
+         Mem.Log_Index.Write_Index (Batch, Serve_Faults, Index_Written);
          Failed := not Index_Written;
       end if;
 
       if not Failed then
-         Write_Tables (Append'Access, Has_Shared);
+         Write_Tables (Append'Access, Serve_Faults, Has_Shared);
       end if;
 
       if not Failed and then Has_Shared then
-         Write_Shared_Pages (Append'Access);
+         Write_Shared_Pages (Append'Access, Serve_Faults);
       end if;
 
       --  A failed checkpoint's pages are dropped from the log, so the
@@ -307,7 +311,8 @@ package body Mem.Checkpoints is
    ------------------------
 
    procedure Write_Shared_Pages
-     (Append : not null access procedure (Buffer : System.Address))
+     (Append       : not null access procedure (Buffer : System.Address);
+      Serve_Faults : not null access procedure)
    is
       use type Rose.Words.Word_32;
 
@@ -388,16 +393,21 @@ package body Mem.Checkpoints is
          Physical : Rose.Addresses.Physical_Page_Address)
       is
          Fault_Waiting : Boolean;
-         pragma Warnings (Off, Fault_Waiting);
-         --  A fault that comes while the shared pages are written waits
-         --  until mem's part is done (ADR 0030, section 7, as amended by
-         --  #1336).
       begin
          Next_Tag :=
            (Kind  => Tag_Shared_Page,
             Owner => 0,
             Item  => Rose.Words.Word_64 (Page));
          Save_Page_Contents (Physical, Append, Fault_Waiting);
+
+         --  As between the private pages. A fault on a shared page is
+         --  held, and serving another neither adds nor drops a shared
+         --  page, so the list that the header gave doesn't change (ADR
+         --  0030, section 7, as amended by #2255).
+
+         if Fault_Waiting then
+            Serve_Faults.all;
+         end if;
       end Write_Page;
 
    begin
@@ -422,8 +432,9 @@ package body Mem.Checkpoints is
    ------------------
 
    procedure Write_Tables
-     (Append     : not null access procedure (Buffer : System.Address);
-      Has_Shared : Boolean)
+     (Append       : not null access procedure (Buffer : System.Address);
+      Serve_Faults : not null access procedure;
+      Has_Shared   : Boolean)
    is
       use type Rose.Words.Word_32;
       Count : Natural := 0;
@@ -450,6 +461,11 @@ package body Mem.Checkpoints is
          Table_Page := (others => 0);
          Mem.Processes.Save_Process (Pid, Process_Entry);
          Append (Table_Page'Address);
+
+         --  Serving a fault ends no process and starts none, so the
+         --  count in the header stays right (#2255).
+
+         Serve_Faults.all;
       end Write_Process;
 
    begin

@@ -464,6 +464,24 @@ package body Mem.Calls is
       return Params.Data (2);
    end Running_Checkpoint;
 
+   --------------------
+   -- Set_Background --
+   --------------------
+
+   procedure Set_Background (On : Boolean) is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Set_Background_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Set_Background_Cap);
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word (Boolean'Pos (On)));
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Set_Background;
+
    -----------------
    -- Unload_Page --
    -----------------

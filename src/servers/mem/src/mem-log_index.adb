@@ -823,8 +823,9 @@ package body Mem.Log_Index is
    -----------------
 
    procedure Write_Index
-     (Batch   : Mem.Page_Log.Batch_Map;
-      Success : out Boolean)
+     (Batch        : Mem.Page_Log.Batch_Map;
+      Serve_Faults : not null access procedure;
+      Success      : out Boolean)
    is
       Log_Page : Word_32 := 0;
       --  Where the last page appended went.
@@ -913,6 +914,14 @@ package body Mem.Log_Index is
             end if;
          end if;
          Key := Next;
+
+         --  A fault waits for the index too, which can be long after a
+         --  restore. Serving one uses neither Leaf nor Directory, reads
+         --  only the committed directories, and appends nothing, since
+         --  paging out stops during a checkpoint (ADR 0030, section 7,
+         --  as amended by #2255).
+
+         Serve_Faults.all;
       end loop;
    end Write_Index;
 

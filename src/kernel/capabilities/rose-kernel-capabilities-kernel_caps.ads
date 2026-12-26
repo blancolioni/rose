@@ -178,6 +178,15 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  which maps each restored cap to a boot server by them (ADR 0080).
    --  Only restore has this cap.
 
+   Set_Background_Endpoint : constant Rose.Objects.Endpoint_Index := 34;
+   --  Put the calling process in the background if data word 0 is not
+   --  0, or take it out if it is (Rose.Kernel.Processes.Set_Background).
+   --  In the background, the process runs at a launched process's
+   --  priority while no work waits for it, and at its own while some
+   --  does: for mem, a page fault. Mem writes its part of a checkpoint
+   --  in the background, so that launched processes run meanwhile (ADR
+   --  0030, section 7, as amended by #2255). Only mem has this cap.
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);

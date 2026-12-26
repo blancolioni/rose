@@ -137,7 +137,13 @@ package Rose.Init_Capabilities is
    --  before the restore server restores a process, so that the kernel
    --  maps the processes' caps to them by endpoint id (ADR 0080).
 
-   Last_Cap               : constant := 46;
+   Set_Background_Cap     : constant := 47;
+   --  Puts the caller in the background, or takes it out: there it runs
+   --  at a launched process's priority while no work waits for it. Mem
+   --  has it, and writes its part of a checkpoint in the background
+   --  (ADR 0030, section 7, as amended by #2255).
+
+   Last_Cap               : constant := 47;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;

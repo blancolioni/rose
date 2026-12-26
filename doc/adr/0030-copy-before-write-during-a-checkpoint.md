@@ -2,7 +2,7 @@
 
 - **Status:** Accepted. Implemented in #1160; see [Implementation](#implementation) for where it differs from the text below.
 - **Date:** 2026-11-09
-- **Amended by:** #1336, where `mem` serves faults while it writes a checkpoint (sections 7 and 9); #2055, where the reserve grows to 512 frames (section 6)
+- **Amended by:** #1336, where `mem` serves faults while it writes a checkpoint (sections 7 and 9); #2055, where the reserve grows to 512 frames (section 6); #2255, where `mem` writes its part in the background, and serves faults in every part (sections 7 and 9)
 - **Related:** #795 (this decision), #807 (its duplicate), #543 and #714 (replies held during a checkpoint), #314 (buffers of calls in progress), [ADR 0005](0005-persistent-console.md) (device pages), [ADR 0007](0007-networking.md) (networking), [ADR 0008](0008-install-boot-and-pager-path.md) (the pager path), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0028](0028-paging-to-the-log.md) (paging to the log, which this amends)
 
 ## Context
@@ -126,6 +126,14 @@ Amended by #1336. **`mem` serves a fault between the pages it saves,** so a page
 
 Under ADR 0028, the pages of a driver that must keep up must still not be paged out. How a driver asks for that is still left to the network work.
 
+Amended by #2255. **`mem` writes its part of a checkpoint in the background.** At its own priority, 2, the highest a process has, `mem` held the CPU for most of a checkpoint, and the launched processes, at 15, didn't run until it ended. In `test-screen`, the screen process sat ready for about 200 ticks of the 2.2 s first checkpoint after a restore, and QEMU's PS/2 queue dropped keys (#2055).
+
+- **The background.** A new call on `mem`'s kernel cap, `Set_Background`, puts the caller in the background or takes it out. In the background, a process runs at a launched process's priority while no work waits for it, and at its own priority while some does. The kernel keeps the process's own priority apart from the one it runs at. A checkpoint saves its own, and a restored process starts out of the background.
+- **The pass.** `mem` goes into the background just before it saves its pages, and comes out as soon as its part is written, before it ends the queued processes and replays the held faults. It takes its turn with the launched processes, so one that never blocks slows the pass down but can't stop it.
+- **The raise.** In the background, `mem`'s work is a fault that waits for it. When a fault is marked `Fault_Pending`, the kernel moves `mem` to its own priority, and when `mem` has taken the last one, back to the background's. So a fault is served as soon as before, at the next point where `mem` looks.
+- **More places to look.** `mem` also serves the waiting faults after each leaf of its index, after each process's page of its tables, and between the shared pages, as it does between the private pages. Serving one there changes nothing that those parts go through: it uses none of the index's buffers, reads only the committed directories, ends and starts no process, and adds or drops no shared page, since a fault on a shared page is still held. The last of the faults that still wait, listed above, one that comes while `mem` writes its index, its tables or the shared pages, no longer waits.
+- **Short of memory, the pass leaves the background.** A fault that finds no more than `mem`'s reserve of pages free (`Rose.Limits.Reserve_Low_Pages`) has `mem` free one, by dropping a clean page of another process, which then faults on it in turn. With the processes running beside the pass, they faulted on each other's pages for as long as the pass looked for faults, and at 64 MiB a checkpoint never ended. So the first such fault takes `mem` out of the background for the rest of the pass, which then runs as it did before. The fault is still served: holding it until the pass ended instead would stop a driver that touches a new page while memory is short, as #1336 found.
+
 ### 8. What doesn't change
 
 - **Device pages** aren't managed by `mem`, and aren't protected or copied (ADR 0005).
@@ -144,6 +152,7 @@ Under ADR 0028, the pages of a driver that must keep up must still not be paged 
 - **Removed:** `Checkpoint_Reply_Held`, and the waiting at `Leave_Checkpoint` of processes that are only waiting for a reply.
 - **`Checkpoint_Page_Fault` stays,** for a writer that finds the reserve or the table of written pages full.
 - Amended by #1336: **`Copy_Saved_Page` also returns whether a fault is waiting,** and **`Next_Pending_Fault`** is a new call on `mem`'s kernel cap, which gives a waiting fault (section 7).
+- Amended by #2255: **`Set_Background (On)`** is a new call on `mem`'s kernel cap, which puts `mem` in the background or takes it out (section 7).
 - **ADR 0028, section 10, is amended.** Persistent processes can change pages during a checkpoint. Their changes go to their own frames, and the copies come from the kernel's reserve, not from `mem`'s free pages. The pages they write go into `mem`'s table of changes at `End_Page_Copies`.
 
 ## Consequences

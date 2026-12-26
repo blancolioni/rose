@@ -830,6 +830,8 @@ package body Rose.Kernel.Processes.Snapshot is
          end loop;
 
          P.Priority := Process_Priority'Val (Item.Priority);
+         P.Base_Priority := P.Priority;
+         P.Background := False;
          P.Default_Cap := Rose.Capabilities.Capability (Item.Default_Cap);
          P.Receive_Cap := Rose.Capabilities.Capability (Item.Receive_Cap);
          P.Send_Cap := Rose.Capabilities.Capability (Item.Send_Cap);
@@ -1607,7 +1609,9 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.Name := P.Name;
       Item.State := Process_State'Pos (P.State);
       Item.Flags := Flags;
-      Item.Priority := Word_32 (P.Priority);
+      Item.Priority := Word_32 (P.Base_Priority);
+      --  Its own priority, not the background's: a restored process
+      --  starts out of the background (#2255).
       Item.Default_Cap := Word_32 (P.Default_Cap);
       Item.Receive_Cap := Word_32 (P.Receive_Cap);
       Item.Send_Cap := Word_32 (P.Send_Cap);

@@ -24,6 +24,11 @@ package Rose.Kernel.Processes is
 
    type Process_Priority is range 1 .. Process_Priority_Count;
 
+   Launched_Process_Priority : constant Process_Priority :=
+                                 Process_Priority'Last - 1;
+   --  The priority of a process that a boot module launches. Only the
+   --  idle process is below it.
+
    type Process_Id is private;
    Null_Process_Id : constant Process_Id;
 
@@ -418,6 +423,17 @@ package Rose.Kernel.Processes is
    --  True if a process has a page fault that waits for mem to receive
    --  (Fault_Pending). While mem writes a checkpoint, it takes them with
    --  Take_Pending_Fault (ADR 0030, section 7, as amended by #1336).
+
+   procedure Set_Background
+     (Pid : Process_Id;
+      On  : Boolean);
+   --  Put Pid in the background, or take it out. In the background, Pid
+   --  runs at Launched_Process_Priority while no work waits for it, and
+   --  at its own priority while some does: for mem, a page fault that
+   --  waits for it to serve. Mem writes its part of a checkpoint in the
+   --  background, so that launched processes go on running, and serves
+   --  the faults that come meanwhile at its own priority (ADR 0030,
+   --  section 7, as amended by #2255).
 
    procedure Take_Pending_Fault
      (Params : in out Rose.Invocation.Invocation_Record);
@@ -1181,6 +1197,15 @@ private
          Page_Ranges       : Page_Range_Array;
          Page_Flags        : Page_Flag_Array;
          Priority          : Process_Priority;
+         --  The priority that the process runs at now, whose queue it is
+         --  in.
+         Base_Priority     : Process_Priority;
+         Background        : Boolean := False;
+         --  The process's own priority, and whether it is in the
+         --  background, where it runs at Launched_Process_Priority while
+         --  no work waits for it (Set_Background, #2255). A checkpoint
+         --  saves Base_Priority, and a restored process starts with
+         --  Background off.
          Quantum_Ticks     : Rose.Words.Word_32 := 10;
          Remaining_Ticks   : Rose.Words.Word_32 := 10;
          Queue_Next        : Kernel_Process_Access;

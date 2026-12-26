@@ -89,6 +89,13 @@ private package Mem.Calls is
    --  the first since boot, or 0 outside a checkpoint or without the
    --  kernel's caps for copies (#1959).
 
+   procedure Set_Background (On : Boolean);
+   --  Put mem in the background if On, or take it out. In the
+   --  background, the kernel runs mem at a launched process's priority
+   --  while no page fault waits for it, and at its own while one does
+   --  (ADR 0030, section 7, as amended by #2255). Nothing happens if mem
+   --  has no cap for it.
+
    function In_Checkpoint
      (Physical : Rose.Addresses.Physical_Page_Address)
       return Boolean;

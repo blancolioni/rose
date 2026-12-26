@@ -26,6 +26,11 @@ package Mem is
    --  Takes a page fault that waits for mem while it writes a checkpoint
    --  (ADR 0030, section 7, as amended by #1336).
 
+   Set_Background_Cap : Rose.Capabilities.Capability := 0;
+   --  Puts mem in the background while it writes its part of a
+   --  checkpoint, and takes it out again (ADR 0030, section 7, as
+   --  amended by #2255).
+
    type Process_Id is mod 2 ** 16;
    Null_Process_Id : constant Process_Id := 0;
 

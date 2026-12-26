@@ -273,6 +273,13 @@ package body Rose.Kernel.Processes is
    function Can_Send_To_Memory return Boolean;
    --  True if mem is in a receive, so that a request can go to it now.
 
+   procedure Update_Priority (Pid : Process_Id);
+   --  Set the priority that Pid runs at from its own, and whether it is
+   --  in the background with no work waiting, and move it to the queue
+   --  of that priority if it changed (#2255). Called wherever one of
+   --  those changes: Set_Background, and a page fault that starts or
+   --  stops waiting for mem.
+
    procedure Send_Heap_Request;
    --  Ask mem for Heap_Request_Amount of memory.
 
@@ -1112,7 +1119,9 @@ package body Rose.Kernel.Processes is
       Owed_Tables := Owed_Tables + Page_Tables_Per_Process;
 
       Assign_Object_Id (Pid);
-      Proc.Priority := Process_Priority'Last - 1;
+      Proc.Priority := Launched_Process_Priority;
+      Proc.Base_Priority := Launched_Process_Priority;
+      Proc.Background := False;
 
       if Name'Length <= Proc_Name'Length then
          Proc_Name (1 .. Name'Length) := Name;
@@ -1561,6 +1570,7 @@ package body Rose.Kernel.Processes is
                      P.Pending_Fault_Write := True;
                      P.Pending_Fault_Execute := False;
                      P.Flags (Fault_Pending) := True;
+                     Update_Priority (Mem_Process);
                   else
                      Handle_Page_Fault
                        (Pid               => P.Pid,
@@ -2120,6 +2130,11 @@ package body Rose.Kernel.Processes is
          Send_Page_Fault (Pid);
       else
          Entry_Of (Pid).Flags (Fault_Pending) := True;
+
+         --  Mem may be writing a checkpoint in the background: it serves
+         --  the fault at its own priority (#2255).
+
+         Update_Priority (Mem_Process);
       end if;
 
    end Handle_Page_Fault;
@@ -3720,6 +3735,11 @@ package body Rose.Kernel.Processes is
    begin
       Proc.Flags (Fault_Pending) := False;
 
+      --  Once mem has taken the last fault that waited, it goes back to
+      --  the background, if it is there (#2255).
+
+      Update_Priority (Mem_Process);
+
       Send_Object_Id (Params, To_Object_Id (Pid));
       Send_Word (Params, Rose.Words.Word (Proc.Pending_Fault_Page));
 
@@ -5284,6 +5304,19 @@ package body Rose.Kernel.Processes is
       return Open_Call_Index'First;
    end Sending_Slot;
 
+   --------------------
+   -- Set_Background --
+   --------------------
+
+   procedure Set_Background
+     (Pid : Process_Id;
+      On  : Boolean)
+   is
+   begin
+      Entry_Of (Pid).Background := On;
+      Update_Priority (Pid);
+   end Set_Background;
+
    -------------
    -- Set_Cap --
    -------------
@@ -6500,6 +6533,31 @@ package body Rose.Kernel.Processes is
    begin
       return (if Available > Owed then Available - Owed else 0);
    end Unowed_Heap;
+
+   ---------------------
+   -- Update_Priority --
+   ---------------------
+
+   procedure Update_Priority (Pid : Process_Id) is
+      P            : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Quiet        : constant Boolean :=
+                       P.Background
+                       and then not (Pid = Mem_Process
+                                     and then Has_Pending_Fault);
+      --  In the background with no work waiting. Mem's work is a fault
+      --  that waits for it; only mem goes in the background today.
+      New_Priority : constant Process_Priority :=
+                       (if Quiet
+                        then Process_Priority'Max
+                          (P.Base_Priority, Launched_Process_Priority)
+                        else P.Base_Priority);
+   begin
+      if New_Priority /= P.Priority then
+         Rose.Kernel.Processes.Queue.Dequeue_Process (Pid);
+         P.Priority := New_Priority;
+         Rose.Kernel.Processes.Queue.Queue_Process (Pid);
+      end if;
+   end Update_Priority;
 
    --------------
    -- Use_Tick --

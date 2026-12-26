@@ -194,6 +194,11 @@ A process that touches a page that isn't mapped, such as one that nothing has to
 \code{mem} serves such a fault between the pages it saves (\adr{0030}, section 7, as amended by \issue{1336}): \code{Copy\_Saved\_Page} says that a fault waits, and \code{mem} takes it with \code{Next\_Pending\_Fault}.
 It maps the page clean, so the checkpoint that is running doesn't save it.
 A fault on a page that is mapped, or of a shared segment, or that finds no free frame, waits until \code{mem} has saved its pages, since making a page dirty or paging one out would change the pages that the checkpoint is going through.
+\item \textbf{Priority.}
+\code{mem} writes its part of the checkpoint in the background (\issue{2255}).
+The kernel runs it at a launched process's priority, so that the launched processes go on running, and at \code{mem}'s own while a fault waits for it.
+\code{mem} looks for waiting faults between the pages it saves, and between the pages of its index, its tables and the shared segments, and goes back to the background when it has taken them all.
+Once memory is short, the rest of the pass runs at \code{mem}'s own priority, since a fault then drops a page that another process may fault on in turn.
 \item \textbf{New pages.}
 A page that \code{mem} maps during the checkpoint is not in it: \code{mem} tells the kernel when it fills a frame (\code{Load\_Page}), and leaves such a page dirty for the next checkpoint.
 \end{itemize}

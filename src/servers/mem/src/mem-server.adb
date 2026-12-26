@@ -89,6 +89,10 @@ package body Mem.Server is
    --  The kernel's number of the last checkpoint that mem saved its part
    --  of (Mem.Calls.Running_Checkpoint).
 
+   Pass_In_Background : Boolean := False;
+   --  Mem is writing its part of a checkpoint in the background, and
+   --  memory hasn't run short since the pass started (#2255).
+
    function Unsaved_Checkpoint return Boolean;
    --  True between the kernel's snapshot and mem's save of its part: a
    --  checkpoint is running that mem hasn't saved yet. Mem then ends no
@@ -739,7 +743,22 @@ package body Mem.Server is
          Mem.Cleaning.Prepare_Checkpoint;
          Mem.Virtual_Map.Start_Checkpoint;
          Commit_Sequence := Mem.Page_Log.Space.Last_Sequence + 1;
+
+         --  The pass runs in the background, below the launched
+         --  processes, which would otherwise not run until it ends: keys
+         --  typed meanwhile were lost (#2255). The kernel raises mem to
+         --  its own priority while a fault waits for it, which the pass
+         --  serves between its pages (Serve_Pending_Faults). Mem leaves
+         --  the background before it ends the queued processes and
+         --  replays the held faults, which are its usual work.
+
+         Mem.Calls.Set_Background (On => True);
+         Pass_In_Background := True;
          Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
+         if Pass_In_Background then
+            Mem.Calls.Set_Background (On => False);
+            Pass_In_Background := False;
+         end if;
          Awaiting_Commit := True;
          Saved_Checkpoint := Saving;
       end;
@@ -880,6 +899,7 @@ package body Mem.Server is
       Copy_Saved_Page_Cap := Get_Cap (13);
       End_Page_Copies_Cap := Get_Cap (14);
       Next_Pending_Fault_Cap := Get_Cap (15);
+      Set_Background_Cap := Get_Cap (17);
 
       --  Nothing reads the cap set again (#826).
 
@@ -1351,6 +1371,27 @@ package body Mem.Server is
                Mem.Processes.Count_Fault
                  (Pid, Mem.Processes.Cached_Fault, Rose.Trace.Ticks - Start);
                return;
+            end if;
+
+            --  A fault that needs mem to free a page drops a clean page
+            --  of another process, which faults on it in turn. With the
+            --  pass in the background, beside the processes it serves,
+            --  they faulted on each other's pages for as long as the pass
+            --  looked for faults, and at 64 MiB a checkpoint never ended.
+            --  So once memory is short, the rest of the pass runs at mem's
+            --  own priority, as it did before (ADR 0030, section 7, as
+            --  amended by #2255).
+
+            if In_Checkpoint
+              and then Pass_In_Background
+              and then Natural (Mem.Physical_Map.Available_Pages)
+                         <= Rose.Limits.Reserve_Low_Pages
+            then
+               Mem.Calls.Set_Background (On => False);
+               Pass_In_Background := False;
+               Rose.Console_IO.Put_Line
+                 ("mem: memory is short: the checkpoint leaves the"
+                  & " background");
             end if;
 
             Mem.Virtual_Map.Allocate_Page (Page, Have_Page);
