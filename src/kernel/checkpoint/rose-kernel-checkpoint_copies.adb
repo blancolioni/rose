@@ -183,6 +183,13 @@ package body Rose.Kernel.Checkpoint_Copies is
       return Reserve_Index
    is
    begin
+      --  Save_Frame asks for every page the checkpoint saves, and most
+      --  checkpoints copy none.
+
+      if Free_Count = Natural (Reserve_Last) then
+         return 0;
+      end if;
+
       for I in 1 .. Reserve_Last loop
          if Reserve (I).Original = Frame then
             return I;

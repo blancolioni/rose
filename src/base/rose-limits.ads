@@ -109,10 +109,15 @@ package Rose.Limits is
    --  for one would never be released, and the handover would never end
    --  (#2122). The log's reserve has room for them too.
 
-   Checkpoint_Copy_Frames : constant := 64;
+   Checkpoint_Copy_Frames : constant := 512;
    --  The frames the memory server gives the kernel at start-up, for
    --  copies of pages written during a checkpoint before they are saved
-   --  (ADR 0030, section 6).
+   --  (ADR 0030, section 6): 2 MiB. 64 ran out about 100 ms into the
+   --  first checkpoint after a restore on the framebuffer, where the
+   --  console draws into its surface and the install's tests write
+   --  their pages again, and then the screen driver waited for the
+   --  rest of the checkpoint to write its own stack, with the keys
+   --  behind it (#2055).
 
    Reserve_Low_Pages  : constant := 64;
    Reserve_High_Pages : constant := 128;
