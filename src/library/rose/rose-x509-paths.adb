@@ -94,9 +94,15 @@ package body Rose.X509.Paths is
       Child    : Positive;
       Depth    : Positive;
       State    : in out Search;
-      Done     : out Boolean);
+      Into     : in out Storage_Array;
+      Done     : out Boolean)
+     with Pre => Into'First = 1 and then Into'Last = Max_Anchor_Length;
    --  Look for a path from the certificate Child of the chain, the Depth'th
    --  of the path so far, to an anchor. Done is True if one was found.
+   --  Into is where each anchor is decoded. It is the caller's, and the
+   --  same at every depth, so that the recursion keeps no buffer of its
+   --  own on the stack in each frame (#2339): each depth is done with it
+   --  before it goes deeper.
 
    --------------
    -- CA_Check --
@@ -182,6 +188,7 @@ package body Rose.X509.Paths is
       Child    : Positive;
       Depth    : Positive;
       State    : in out Search;
+      Into     : in out Storage_Array;
       Done     : out Boolean)
    is
       Leaf      : constant Slice := Chain (Chain'First);
@@ -194,7 +201,6 @@ package body Rose.X509.Paths is
 
       declare
          Next   : Storage_Offset := Anchors'First;
-         Into   : Storage_Array (1 .. Max_Anchor_Length);
          Last   : Storage_Offset;
          Found  : Rose.X509.PEM.Status;
          Anchor : Certificate;
@@ -284,7 +290,7 @@ package body Rose.X509.Paths is
                   else
                      Used (I) := True;
                      Extend (Data, Chain, Certs, Used, Anchors, Now,
-                             I, Depth + 1, State, Done);
+                             I, Depth + 1, State, Into, Done);
                      Used (I) := False;
                      if Done then
                         return;
@@ -444,6 +450,8 @@ package body Rose.X509.Paths is
       Certs  : Certificate_Array;
       Used   : Used_Array := (others => False);
       State  : Search;
+      Into   : Storage_Array (1 .. Max_Anchor_Length) := (others => 0);
+      --  Where Extend decodes each anchor, at every depth (#2339).
       Done   : Boolean;
       Valid  : Status;
       Reason : Failure;
@@ -507,7 +515,8 @@ package body Rose.X509.Paths is
       end;
 
       Used (1) := True;
-      Extend (Data, Chain, Certs, Used, Anchors, Now, 1, 1, State, Done);
+      Extend
+        (Data, Chain, Certs, Used, Anchors, Now, 1, 1, State, Into, Done);
 
       if not Done then
          Result := State.Best;
