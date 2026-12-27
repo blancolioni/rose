@@ -116,6 +116,18 @@ A program with a script of its own gives \code{Sdk.Target\_Switches}, its \code{
 \item \textbf{The warnings are errors} (\code{-gnatwae}), and the style checks are Rose's.
 \end{itemize}
 
+\subsection{Outside the tree}
+\label{_outside_the_tree}
+
+A program can also be built outside the Rose tree, against a \code{rose-sdk} archive (\adr{0076}, \issue{2241}).
+\code{make ARCH=x86\_64 sdk} makes one from a built tree, as \code{build/sdk/rose-sdk-VERSION-x86\_64.tar.xz}, and each release attaches one for each architecture.
+It holds the SDK's projects, the userland run-time system and the user library, built for that architecture, the IDL in \code{interfaces}, the packaging scripts, and \code{mk/sdk.mk}.
+
+The program's project file withs \code{"sdk.gpr"} instead of \code{../../../projects/sdk.gpr}, and its Makefile sets \code{ROSE\_SDK} to the unpacked archive and includes \code{\$(ROSE\_SDK)/mk/sdk.mk} instead of \code{mk/common.mk}.
+\code{sdk.mk} gives the same \code{USER\_IDLE} and \code{GPRBUILD\_CARGS}, and puts the SDK's projects on \code{GPR\_PROJECT\_PATH}.
+The archive's \code{SDK} file names the GCC that built it: the run-time system takes GNAT's own units from that GCC, so \code{sdk.mk} refuses another major version.
+\code{make test-sdk} builds \code{delve} this way, and checks that the result is identical to the tree's.
+
 \subsection{The other files}
 \label{_the_other_files}
 

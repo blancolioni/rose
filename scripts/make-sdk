@@ -1,0 +1,112 @@
+#!/bin/sh
+# make-sdk: make the rose-sdk archive for ARCH (x86_64 by default) from a
+# built tree (ADR 0076, step 4; #2241), and print its path.
+#
+# The archive is build/sdk/rose-sdk-VERSION-ARCH.tar.xz. It holds what a
+# program outside the tree needs to be built for Rose, laid out as in the
+# tree, so that projects/sdk.gpr and the projects it withs work unchanged:
+#
+#   projects/          sdk.gpr and what it withs, the linker scripts, the
+#                      configuration pragmas and sdk-units.txt
+#   rts/user/          the userland run-time system, built for ARCH
+#   build/ARCH/user/   the user library, built, and the interface packages
+#   src/library/rose   the user library's sources (specs, and the bodies
+#                      of generics)
+#   interfaces/        the IDL, for idle to generate a program's own
+#                      packages from, and endpoint-ids.txt
+#   mk/sdk.mk          for a program's Makefile: ARCH, IDLE, USER_IDLE and
+#                      GPR_PROJECT_PATH
+#   scripts/           make-package, check-package and make-package-key
+#   SDK                what the archive is: the Rose version, ARCH, the
+#                      commit, and the GCC and idle that built it
+#
+# There is one archive for each architecture. Its projects/arch.gpr
+# defaults to that architecture, so a program built against it needs no
+# ARCH. A release attaches both to its GitHub release.
+
+cd "$(dirname "$0")/.." || exit 2
+
+ARCH=${ARCH:-x86_64}
+IDLE=${IDLE:-idle}
+
+fail() {
+    echo "make-sdk: $*" >&2
+    exit 1
+}
+
+version=$(sed -n 's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
+    src/base/rose-version.ads)
+[ -n "$version" ] || fail "no Version_String in src/base/rose-version.ads"
+
+rts=rts/user/build/$ARCH-rose
+library=build/$ARCH/user/library
+generated=build/$ARCH/user/interfaces/generated
+for built in "$rts/adalib" "$rts/start.o" "$library/lib/librose_user.a" \
+             "$library/units.lst" "$generated"
+do
+    [ -e "$built" ] || fail "no $built: build the tree for $ARCH first (make ARCH=$ARCH)"
+done
+
+name=rose-sdk-$version-$ARCH
+stage=build/sdk/$name
+archive=build/sdk/$name.tar.xz
+rm -rf "$stage" "$archive"
+mkdir -p "$stage" || exit 1
+
+# The files from git, and the built ones. Only this architecture's
+# directory of src/library/rose/arch goes in.
+{
+    git ls-files projects/sdk.gpr projects/arch.gpr projects/checks.gpr \
+        projects/user_library.gpr projects/user-pragmas.config \
+        projects/sdk-units.txt projects/linker rts/user/rose_rts.gpr \
+        src/library/rose interfaces src/base/rose-version.ads mk/sdk.mk \
+        scripts/make-package scripts/check-package \
+        scripts/make-package-key scripts/package-format.py \
+        | grep -v '^src/library/rose/arch/'
+    git ls-files "src/library/rose/arch/$ARCH"
+    find "$rts/adainclude" "$rts/adalib" "$library/lib" "$generated" \
+        \( -type f -o -type l \)
+    echo "$rts/start.o"
+    echo "$rts/rose-units.lst"
+    echo "$library/units.lst"
+} | sort -u > "$stage.files" || exit 1
+
+# The run-time system's adainclude is links into rts/user/src and the
+# GCC sources: the archive holds the files themselves.
+tar -chf - -T "$stage.files" | tar -C "$stage" -xf - || exit 1
+rm -f "$stage.files"
+
+# arch.gpr defaults to this archive's architecture.
+grep -q 'external ("ARCH", "x86_64")' "$stage/projects/arch.gpr" \
+    || fail "projects/arch.gpr has no default ARCH to set"
+sed -i "s/external (\"ARCH\", \"x86_64\")/external (\"ARCH\", \"$ARCH\")/" \
+    "$stage/projects/arch.gpr" || exit 1
+
+# The idle that built it has no version, only the commit of its
+# checkout, if it is in one.
+idle_path=$(command -v "$IDLE" 2>/dev/null)
+idle_commit=unknown
+if [ -n "$idle_path" ]; then
+    idle_dir=$(dirname "$(readlink -f "$idle_path")")
+    idle_commit=$(git -C "$idle_dir" rev-parse --short=12 HEAD 2>/dev/null \
+        || echo unknown)
+fi
+
+commit=$(git describe --always --dirty --abbrev=12)
+cat > "$stage/SDK" <<EOF
+rose-sdk: 1
+version: $version
+arch: $ARCH
+commit: $commit
+gcc: $(gcc -dumpfullversion)
+idle: $idle_commit
+EOF
+
+# The same tree always gives the same archive: names sorted, one owner,
+# and every time the commit's.
+mtime=$(git log -1 --format=%cI)
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$mtime" \
+    -C build/sdk -cf - "$name" | xz -T0 -6 > "$archive" || exit 1
+rm -rf "$stage"
+
+echo "$archive"
