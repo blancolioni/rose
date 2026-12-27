@@ -129,7 +129,8 @@ echo "Raising the level again, and erasing the disk"
 python3 "$HERE/set-checkpoint-level.py" "$DISK" --add 1 \
     || fail "cannot change the checkpoint's interface level"
 boot_erase_entry erase
-wait_for_install 400 || fail "the install over the old system did not finish"
+wait_for_install "$install_seconds" \
+    || fail "the install over the old system did not finish"
 sleep 15
 stop_qemu
 
@@ -169,7 +170,8 @@ echo "The disk is unchanged"
 
 echo "Erasing the disk with the later release's log"
 boot_erase_entry erase
-wait_for_install 400 || fail "the install over the later log did not finish"
+wait_for_install "$install_seconds" \
+    || fail "the install over the later log did not finish"
 sleep 15
 stop_qemu
 
