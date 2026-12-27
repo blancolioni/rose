@@ -17,6 +17,11 @@ package body Rose.Kernel.Capabilities.Receive is
                       Rose.Kernel.Processes.Current_Process_Id;
    begin
 
+      --  A process that receives again serves no one until a call
+      --  arrives (ADR 0081, section 3; #2364).
+
+      Rose.Kernel.Processes.Stop_Serving (Receiver_Id);
+
       if Rose.Kernel.Processes.Has_Pending_Memory_Request (Receiver_Id) then
          Rose.Kernel.Processes.Send_Pending_Memory_Request;
          Rose.Kernel.Processes.Get_Current_Invocation

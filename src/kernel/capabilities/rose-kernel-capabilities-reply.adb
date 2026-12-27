@@ -24,6 +24,11 @@ package body Rose.Kernel.Capabilities.Reply is
                    Rose.Capabilities.Layout.Call_Of (Cap);
    begin
 
+      --  Replying ends the serving, whatever becomes of the reply (ADR
+      --  0081, section 3; #2364).
+
+      Rose.Kernel.Processes.Stop_Serving (From_Pid);
+
       --  A reply to a caller that has gone, or to a call that its caller
       --  has gone on from, is dropped, and the server sees success, as it
       --  would if the caller had been given it (#1076). Nothing is

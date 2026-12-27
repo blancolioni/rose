@@ -1,4 +1,5 @@
 with Rose.Words;
+with Rose.Kernel.Accounts;
 with Rose.Kernel.Clock;
 with Rose.Kernel.Debug;
 with Rose.Kernel.Panic;
@@ -37,8 +38,21 @@ package body Rose.Kernel.Processes.Queue is
       --  without a choice, so its cycles are charged at the next one.
 
       if Current_Process /= null and then Last_Counter /= 0 then
-         Current_Process.CPU_Cycles :=
-           Current_Process.CPU_Cycles + (Now - Last_Counter);
+         declare
+            Cycles : constant Rose.Words.Word_64 := Now - Last_Counter;
+         begin
+            Current_Process.CPU_Cycles :=
+              Current_Process.CPU_Cycles + Cycles;
+
+            --  And to the account it is charged to, and the account whose
+            --  call it serves (ADR 0081, section 4; #2364).
+
+            Rose.Kernel.Accounts.Charge_Cycles
+              (Charged  => Current_Process.Account,
+               Served   => Current_Process.Serving_Account,
+               Endpoint => Current_Process.Serving_Endpoint,
+               Cycles   => Cycles);
+         end;
       end if;
       Last_Counter := Now;
 

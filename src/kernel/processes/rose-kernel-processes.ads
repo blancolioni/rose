@@ -6,6 +6,7 @@ with Rose.Process_Readings;
 with Rose.Signals;
 with Rose.Words;
 
+private with Rose.Kernel.Accounts;
 private with Rose.Kernel.Arch;
 private with Rose.Kernel.Cap_Tables;
 private with Rose.Kernel.Derivations;
@@ -68,6 +69,18 @@ package Rose.Kernel.Processes is
    --  Pid has started an invocation, so any receive it made before is
    --  over: it is not receiving until this invocation receives (#1229).
    --  Invoke_Capability calls it before the cap's handler.
+
+   procedure Inherit_Account
+     (Child   : Process_Id;
+      Creator : Process_Id);
+   --  Child, which Creator has just made, is charged to Creator's account:
+   --  the account that Creator serves, if any, or else the one it is
+   --  charged to (ADR 0081, section 2; #2364).
+
+   procedure Stop_Serving (Pid : Process_Id);
+   --  Pid serves no account now: it has replied, it receives again, or,
+   --  for mem, it has resumed the process whose fault it served (ADR 0081,
+   --  section 3; #2364).
 
    procedure Get_Current_Invocation
      (Pid        : Process_Id;
@@ -1205,6 +1218,11 @@ private
          Queued_Cap_Id     : Rose.Objects.Capability_Identifier;
          Queued_Kind       : Message_Kind := Unknown;
          Queued_From       : Process_Id := Null_Process_Id;
+         Queued_Account    : Rose.Kernel.Accounts.Account_Reference :=
+                               Rose.Kernel.Accounts.No_Account;
+         --  The account that the queued message carries, if it is a call
+         --  with a reply cap (ADR 0081, section 3; #2364). Not saved in a
+         --  checkpoint.
          --  What the queued message is, and who sent it: kept only to
          --  report a lost message, and not saved in a checkpoint.
          Code_Page        : Rose.Addresses.Physical_Page_Address;
@@ -1287,6 +1305,17 @@ private
          --  included (ADR 0081, section 4; #2363). Not saved in a
          --  checkpoint: cycles from before a restore mean nothing after
          --  it.
+         Account           : Rose.Kernel.Accounts.Account_Reference :=
+                               Rose.Kernel.Accounts.No_Account;
+         --  The account the process is charged to, from its creator (ADR
+         --  0081, section 2; #2364).
+         Serving_Account   : Rose.Kernel.Accounts.Account_Reference :=
+                               Rose.Kernel.Accounts.No_Account;
+         Serving_Endpoint  : Rose.Objects.Endpoint_Id := 0;
+         --  The account whose call the process serves, and the call's
+         --  endpoint, from the call's delivery until the process replies
+         --  or receives again (section 3). None of the three is saved in
+         --  a checkpoint: accounts don't survive a restore.
       end record;
 
    function Current_Tick return Rose.Words.Word_64;
