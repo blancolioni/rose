@@ -8,6 +8,8 @@ with Http.Responses;
 
 with Rose.Version;
 
+with Serve_Packages;
+
 procedure Test_Serve is
 
    --  The tests of serve's HTTP code (#1441), run on the host. Each check
@@ -45,6 +47,7 @@ procedure Test_Serve is
    procedure Test_Fields;
    procedure Test_Head;
    procedure Test_Methods;
+   procedure Test_Packages_Page;
    procedure Test_Request_Line;
    procedure Test_Targets;
 
@@ -233,6 +236,134 @@ procedure Test_Serve is
              Parse ("get / HTTP/1.1" & CRLF & CRLF).Method = Other);
    end Test_Methods;
 
+   ------------------------
+   -- Test_Packages_Page --
+   ------------------------
+
+   procedure Test_Packages_Page is
+
+      type Mode_Kind is (Listed, Empty, No_Packages, No_Needs);
+
+      Mode : Mode_Kind := Listed;
+
+      --  The fake list: a line too short to read, a name to escape,
+      --  a need of a package that isn't listed, and a need that
+      --  names its package in another case.
+
+      function Installed_At (Position : Positive) return String;
+      function Need_At (Position : Positive) return String;
+
+      function Has (Page, Text : String) return Boolean;
+      --  Whether Text is in Page.
+
+      ---------
+      -- Has --
+      ---------
+
+      function Has (Page, Text : String) return Boolean is
+      begin
+         for I in Page'First .. Page'Last - Text'Length + 1 loop
+            if Page (I .. I + Text'Length - 1) = Text then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Has;
+
+      ------------------
+      -- Installed_At --
+      ------------------
+
+      function Installed_At (Position : Positive) return String is
+      begin
+         case Mode is
+            when Empty =>
+               return "";
+            when No_Packages =>
+               raise Serve_Packages.Read_Error;
+            when Listed | No_Needs =>
+               case Position is
+                  when 1 => return "Editors.Kilo 0.1 0.1.0";
+                  when 2 => return "Games.Aragain 0.3 0.3.0";
+                  when 3 => return "Broken";
+                  when 4 => return "Rose.Core.Package_Needs_Test 1 1.0.0";
+                  when 5 => return "Rose.Core.Package_Test 1 1.0.0";
+                  when 6 => return "Odd<Name> 2 2.0.0";
+                  when others => return "";
+               end case;
+         end case;
+      end Installed_At;
+
+      -------------
+      -- Need_At --
+      -------------
+
+      function Need_At (Position : Positive) return String is
+      begin
+         if Mode = No_Needs then
+            raise Serve_Packages.Read_Error;
+         end if;
+         case Position is
+            when 1 =>
+               return "Rose.Core.Package_Needs_Test 1 "
+                 & "Rose.Core.Package_Test 1";
+            when 2 => return "Gone.Package 1 Rose.Core.Package_Test 1";
+            when 3 => return "Odd<Name> 2 rose.core.package_test 1";
+            when 4 => return "Short line";
+            when others => return "";
+         end case;
+      end Need_At;
+
+      function Page is new Serve_Packages.Page (Installed_At, Need_At);
+
+   begin
+      declare
+         Text : constant String := Page;
+      begin
+         Check ("packages title",
+                Has (Text, "<h1>Rose: installed packages</h1>"));
+         Check ("packages version", Has (Text, Rose.Version.Full_Name));
+         Check ("packages row",
+                Has (Text, "<tr><td>Games.Aragain</td><td>0.3</td>"
+                     & "<td>0.3.0</td><td>nothing</td><td>nothing</td>"
+                     & "</tr>"));
+         Check ("packages needs",
+                Has (Text, "<tr><td>Rose.Core.Package_Needs_Test</td>"
+                     & "<td>1</td><td>1.0.0</td>"
+                     & "<td>Rose.Core.Package_Test 1</td>"
+                     & "<td>nothing</td></tr>"));
+         Check ("packages needed by, case and gone needer",
+                Has (Text, "<tr><td>Rose.Core.Package_Test</td>"
+                     & "<td>1</td><td>1.0.0</td><td>nothing</td>"
+                     & "<td>Rose.Core.Package_Needs_Test 1, "
+                     & "Odd&lt;Name&gt; 2</td></tr>"));
+         Check ("packages escaped",
+                Has (Text, "<td>Odd&lt;Name&gt;</td>")
+                and then not Has (Text, "Odd<Name>"));
+         Check ("packages short line left out",
+                not Has (Text, "Broken") and then not Has (Text, "Short"));
+         Check ("packages gone needer left out",
+                not Has (Text, "Gone.Package"));
+         Check ("packages relative links",
+                Has (Text, "<a href=""status"">")
+                and then Has (Text, "<a href=""./"">"));
+         Check ("packages refresh",
+                Has (Text, "<meta http-equiv=""refresh"" content=""60"">"));
+      end;
+
+      Mode := Empty;
+      Check ("packages none", Has (Page, "No packages are installed."));
+
+      Mode := No_Packages;
+      Check ("packages unreadable",
+             Has (Page, "The packages can't be read now."));
+
+      Mode := No_Needs;
+      Check ("packages needs unreadable",
+             Has (Page, "<tr><td>Games.Aragain</td><td>0.3</td>"
+                  & "<td>0.3.0</td><td>-</td><td>-</td></tr>"));
+   end Test_Packages_Page;
+
    -----------------------
    -- Test_Request_Line --
    -----------------------
@@ -313,6 +444,7 @@ begin
    Test_Head;
    Test_Content_Type;
    Test_Escape;
+   Test_Packages_Page;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

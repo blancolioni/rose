@@ -365,7 +365,8 @@ package body Serve_Status is
       Add ("<p>The processes of the user that runs serve.</p>");
       Add_Processes;
       Add_Columns;
-      Add ("<p><a href=""./"">Home</a></p>");
+      Add ("<p><a href=""packages"">Installed packages</a> &middot; "
+           & "<a href=""./"">Home</a></p>");
       Add ("</body></html>");
       return To_String (Text);
    end Page;

@@ -6,7 +6,8 @@ with Rose.Replacement;
 package NTP.Server is
 
    --  The NTP client's process (ADR 0072, sections 2 and 6). It serves
-   --  nothing but its restore notice and its Replaceable interface: it
+   --  its restore notice, its Replaceable interface and
+   --  Time.Time_Servers_Admin, which sets the servers it asks (#1885). It
    --  asks the network's time servers, and the defaults, in rounds that
    --  NTP.Polling schedules, and corrects the clock through Clock_Sync
    --  when they agree.
@@ -49,6 +50,8 @@ package NTP.Server is
       Resolver_Cap    : Rose.Capabilities.Capability;
       Clock_Sync_Cap  : Rose.Capabilities.Capability;
       Library_Cap     : Rose.Capabilities.Capability;
+      Settings_Cap    : Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Open the roles' caps and the timer, attach the restore notice, and
    --  set a timer, at whose signal the first round starts, or a new
@@ -56,8 +59,11 @@ package NTP.Server is
    --  Replaceable cap, Control. Cap_Set_Service is the cap set server's
    --  Constructor, for the handover; Hosts_Cap and Status_Cap are net's
    --  Remote_Hosts and Status, Resolver_Cap dns's Resolver, Clock_Sync_Cap
-   --  the clock's Clock_Sync, and Library_Cap the library's rose-core
-   --  directory, read-only, whose ntp-servers file is the default list.
+   --  the clock's Clock_Sync, Library_Cap the library's rose-core
+   --  directory, read-only, whose ntp-servers file is the default list,
+   --  and Settings_Cap its rose-core/settings, writable, whose
+   --  ntp-servers file, if there is one, replaces it. Admin is the
+   --  Time.Time_Servers_Admin that writes that file.
 
    procedure Start_Server;
    --  Serve, and never return.

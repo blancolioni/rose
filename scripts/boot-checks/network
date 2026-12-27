@@ -29,6 +29,9 @@ cat notes.txt
 echo == serve-status
 copy http://127.0.0.1/status status.html
 cat status.html
+echo == serve-packages
+copy http://127.0.0.1/packages packages.html
+cat packages.html
 echo == serve-404
 copy http://127.0.0.1/missing.txt missing.txt
 cat missing.txt

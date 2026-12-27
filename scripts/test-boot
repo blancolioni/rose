@@ -269,6 +269,13 @@ if [ "$NETWORK_CARD" != none ]; then
     monitor "device_del usbstick"
 fi
 choose_last_entry
+# Hold_packages removes the test package and installs it again the first
+# time it is restored (#2193), and reports only once the install is done.
+# The install keeps the packages server, a zip and the disk busy for a
+# while, and petal, started during it, missed the login's wait on a slow
+# host (#2308). So the login waits for it. Its report is checked below.
+wait_for_console "hold_packages: restored" 300 \
+    || fail "hold_packages did not report the restore"
 log_in
 
 # The install's checkpoint was taken with the boot servers' endpoints at
@@ -1890,9 +1897,10 @@ if [ "$NETWORK_CARD" != none ]; then
     # under sudo network, which the rights broker grants with net's
     # Local_Ports, and serves a directory of the library on 127.0.0.1,
     # which copy reads back through the http scheme: a file, a
-    # directory's index, a file one directory down, and the status page,
-    # which lists the user's processes, serve among them. A 404 fails
-    # the copy, as the fixture's does.
+    # directory's index, a file one directory down, the status page,
+    # which lists the user's processes, serve among them, and the
+    # packages page, which lists the system's packages, aragain among
+    # them (#2317). A 404 fails the copy, as the fixture's does.
     echo "Serving a directory"
     check_section serve-start 60
     in_section "^serve: listening on port 80" \
@@ -1915,6 +1923,13 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "serve's status page did not link its icon"; }
     in_section "<dt>Called</dt>" \
         || { show_section; fail "serve's status page did not explain its columns"; }
+    in_section '<a href="packages">' \
+        || { show_section; fail "serve's status page did not link its packages page"; }
+    check_section serve-packages 60
+    in_section "<h1>Rose: installed packages</h1>" \
+        || { show_section; fail "serve did not build its packages page"; }
+    in_section "<tr><td>Games.Aragain</td><td>0.3</td><td>0.3.0</td>" \
+        || { show_section; fail "serve's packages page did not list aragain"; }
     check_section serve-404 60
     in_section "Not Found" \
         && { show_section; fail "a 404 from serve was copied"; }

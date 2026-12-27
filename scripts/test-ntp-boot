@@ -1,0 +1,242 @@
+#!/bin/sh
+# Boot test of the NTP client (ADR 0072, #1885), under QEMU, against two
+# NTP servers on the host.
+#
+#   scripts/test-ntp-boot [ISO]
+#
+# ISO is the install image, images/ARCH/rose.iso by default. The servers
+# are scripts/ntp-fixture.py, on two ports of the host's loopback that
+# the kernel chooses, so that tests side by side don't share them. The
+# guest reaches them as 10.0.2.2:PORT through QEMU's user-mode network,
+# and the test gives them to ntp with sudo time time_servers, which
+# replaces the default list (#1885), so nothing is asked of the Internet.
+# Setting the list starts ntp again, as a restore does, so each step's
+# round starts at once.
+#
+# The test:
+#
+#   1. installs Rose on a new disk, boots from it, and logs in;
+#   2. sets the clock an hour behind the host's with set_date, and
+#      checks that the clock doesn't move while the servers answer with
+#      stratum 16, and then with a Kiss-o'-Death (DENY);
+#   3. checks that the clock is corrected to the host's time when they
+#      answer with it, and that time_servers shows them;
+#   4. checks that the clock doesn't step back while it is trusted, when
+#      they answer ten minutes behind it (ADR 0072, section 4);
+#   5. waits for a checkpoint, and restores it with the machine's clock
+#      two hours behind, so that the clock is held at the checkpoint's
+#      time and isn't trusted, and checks that the servers' time is
+#      taken at once, and trusted;
+#   6. restores again while the servers answer with a time a day before
+#      the checkpoint, and checks that the clock stays untrusted, and
+#      isn't set before the checkpoint, the restore floor; and that it is
+#      corrected and trusted once they answer with the host's time.
+#
+# It takes about eight minutes, and needs $QEMU_SYSTEM, qemu-img and
+# python3. It exits with 0 if everything passed, and keeps the disk image
+# and QEMU's files if anything failed.
+
+ISO=${1:-images/${ARCH:-x86_64}/rose.iso}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+tolerance=3
+# How far, in seconds, date may be from the time expected.
+
+FIXTURE=$WORK/ntp
+mkdir -p "$FIXTURE"
+python3 "$HERE/ntp-fixture.py" "$FIXTURE" &
+fixture_pid=$!
+trap 'kill "$fixture_pid" 2> /dev/null' EXIT
+
+for i in $(seq 20); do
+    [ -f "$FIXTURE/ports" ] && break
+    sleep 0.5
+done
+[ -f "$FIXTURE/ports" ] || fail "the NTP servers did not start"
+read -r port1 port2 < "$FIXTURE/ports"
+servers="10.0.2.2:$port1 10.0.2.2:$port2"
+echo "NTP servers on the host's ports $port1 and $port2"
+
+run_command () {
+    # run_command COMMAND: type COMMAND at petal's prompt, and wait until
+    # petal prompts again after it, for up to a minute. Unlike
+    # run_to_prompt, this doesn't need the prompt to end the console: a
+    # line from a server, such as the checkpoint's, can follow it.
+    command_mark=$(console_mark)
+    type_text "$1
+"
+    deadline=$(( $(date +%s) + 60 ))
+    while :; do
+        console_since "$command_mark" | tr -d '\r' \
+            | awk -v c="$1" 'index($0, c) { seen = NR }
+                             seen && NR > seen && /^petal>/ { found = 1 }
+                             END { exit !found }' \
+            && return 0
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
+set_mode () {
+    # set_mode MODE...: how the servers answer from now on
+    echo "$*" > "$FIXTURE/mode"
+}
+
+request_count () {
+    if [ -f "$FIXTURE/requests" ]; then
+        wc -l < "$FIXTURE/requests"
+    else
+        echo 0
+    fi
+}
+
+wait_for_round () {
+    # wait_for_round BEFORE SECONDS: wait until both servers have been
+    # asked since there were BEFORE requests, and then for the round to
+    # end and the clock to take the answer
+    deadline=$(( $(date +%s) + $2 ))
+    while [ "$(request_count)" -lt $(( $1 + 2 )) ]; do
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] \
+            || fail "ntp did not ask both servers within $2 seconds"
+        sleep 1
+    done
+    sleep 3
+}
+
+set_servers () {
+    # set_servers: give ntp the two servers, which starts a round at once
+    before=$(request_count)
+    mark=$(console_mark)
+    run_command "sudo time time_servers $servers" \
+        || fail "time_servers did not finish"
+    if console_since "$mark" | grep -a -q "time_servers:\|needs elevation"
+    then
+        console_since "$mark"
+        fail "time_servers failed"
+    fi
+    wait_for_round "$before" 30
+}
+
+read_clock () {
+    # read_clock: run date -I, and set shown to its time in seconds since
+    # 1970, and trusted to whether it doesn't say that it is a guess
+    mark=$(console_mark)
+    run_command "date -I" || fail "date did not finish"
+    output=$(console_since "$mark" | tr -d '\r')
+    time=$(echo "$output" \
+        | grep -a -o '[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:]\{8\}Z' \
+        | tail -1)
+    [ -n "$time" ] || fail "date wrote no time"
+    shown=$(date -u -d "$time" +%s)
+    if echo "$output" | grep -a -q "the clock has not been set"; then
+        trusted=no
+    else
+        trusted=yes
+    fi
+}
+
+check_clock () {
+    # check_clock OFFSET WHAT: date has to be OFFSET seconds from the
+    # host's clock, to within the tolerance, and trusted
+    read_clock
+    expected=$(( $(date -u +%s) + $1 ))
+    difference=$(( shown - expected ))
+    [ $difference -lt 0 ] && difference=$(( 0 - difference ))
+    echo "$2: date says $time, $difference s from the time expected"
+    [ $difference -le $tolerance ] \
+        || fail "$2: date is $difference seconds from the time expected"
+    [ "$trusted" = yes ] || fail "$2: date says the clock is a guess"
+}
+
+boot_restore () {
+    # boot_restore: boot from the disk with the machine's clock two hours
+    # behind the host's, earlier than the checkpoint, so that the restore
+    # holds the clock at the checkpoint's time, untrusted, until ntp
+    # corrects it
+    start_qemu -rtc base="$(date -u -d "@$(( $(date -u +%s) - 7200 ))" \
+        +%Y-%m-%dT%H:%M:%S)"
+    choose_last_entry
+    log_in
+}
+
+install_rose "$ISO"
+
+echo "Booting from the disk, which restores the install's checkpoint"
+start_qemu
+choose_last_entry
+log_in
+
+echo "Setting the clock an hour behind the host's"
+target=$(( $(date -u +%s) - 3600 ))
+run_command "sudo time set_date $(date -u -d "@$target" +%Y-%m-%dT%H:%M:%SZ)" \
+    || fail "set_date did not finish"
+# Typing the command takes a few seconds, so the clock is a little more
+# than an hour behind by the time it runs: take how far behind it is from
+# date, as the offset that it must keep while the servers are refused.
+read_clock
+behind=$(( shown - $(date -u +%s) ))
+echo "set_date: date says $time, $behind s from the host's clock"
+[ $behind -ge -3630 ] && [ $behind -le -3590 ] \
+    || fail "set_date: the clock is $behind s from the host's"
+[ "$trusted" = yes ] || fail "set_date: date says the clock is a guess"
+
+set_mode stratum16
+set_servers
+check_clock $behind "servers at stratum 16"
+
+set_mode kod DENY
+set_servers
+check_clock $behind "servers sending a Kiss-o'-Death"
+
+set_mode good
+set_servers
+check_clock 0 "servers with the host's time"
+
+mark=$(console_mark)
+run_command "sudo time time_servers" || fail "time_servers did not finish"
+console_since "$mark" | grep -a -q "^10.0.2.2:$port2" \
+    || fail "time_servers did not show the servers"
+
+set_mode offset -600
+set_servers
+check_clock 0 "servers ten minutes behind"
+
+echo "Waiting for a checkpoint, then restoring it"
+set_mode good
+wait_for_checkpoint 120 || fail "no checkpoint"
+stop_qemu
+boot_restore
+sleep 10
+check_clock 0 "after a restore"
+
+echo "Restoring a checkpoint again, with the servers a day behind"
+read_clock
+before_checkpoint=$shown
+wait_for_checkpoint 120 || fail "no checkpoint"
+set_mode at $(( $(date -u +%s) - 86400 ))
+stop_qemu
+boot_restore
+sleep 10
+read_clock
+echo "after a restore, with the servers a day behind: date says $time"
+[ "$trusted" = no ] \
+    || fail "the clock was trusted with the servers a day behind"
+[ "$shown" -ge "$before_checkpoint" ] \
+    || fail "the clock went back before the checkpoint"
+
+set_mode good
+set_servers
+check_clock 0 "after the servers' time is right again"
+
+stop_qemu
+rm -rf "$WORK"
+echo "PASS"

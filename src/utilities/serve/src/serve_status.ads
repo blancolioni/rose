@@ -18,8 +18,8 @@ package Serve_Status is
       Observer   : in out Rose.Interfaces.Processes.Observer
         .Observer_Object'Class)
       return String;
-   --  The page, as HTML, read from Statistics and Observer now. Its only
-   --  link is relative, so that it works under any path that a proxy
+   --  The page, as HTML, read from Statistics and Observer now. Its
+   --  links are relative, so that it works under any path that a proxy
    --  puts it at. A total that can't be read is shown as "-", and a
    --  process that ends while it is read is left out.
 
