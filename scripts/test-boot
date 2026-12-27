@@ -269,6 +269,13 @@ if [ "$NETWORK_CARD" != none ]; then
     monitor "device_del usbstick"
 fi
 choose_last_entry
+# Hold_packages removes the test package and installs it again the first
+# time it is restored (#2193), and reports only once the install is done.
+# The install keeps the packages server, a zip and the disk busy for a
+# while, and petal, started during it, missed the login's wait on a slow
+# host (#2308). So the login waits for it. Its report is checked below.
+wait_for_console "hold_packages: restored" 300 \
+    || fail "hold_packages did not report the restore"
 log_in
 
 # The install's checkpoint was taken with the boot servers' endpoints at
@@ -1871,13 +1878,29 @@ if [ "$NETWORK_CARD" != none ]; then
     in_section "names something to read, not a file" \
         || { show_section; fail "cd to a URL was not refused"; }
 
+    # Petal has an https scheme too (ADR 0071, section 3; #1866), made
+    # with the root bundle in //library/rose-core/roots.pem. The fixture
+    # speaks no TLS, but http_reader refuses an address as an https host
+    # before the handshake, and only once it has connected, read the
+    # bundle, and has random numbers and the clock, so the refusal shows
+    # that the transfer was launched with all of them. The message,
+    # "https needs a host name, not 10.0.2.100" after copy's and
+    # http_reader's names, is wider than the console, so only the part on
+    # its first line is matched.
+    check_section url-https 60
+    in_section "names something to read, not a file" \
+        || { show_section; fail "petal has no https scheme"; }
+    in_section "http_reader: https needs a host" \
+        || { show_section; fail "an https transfer did not get as far as its host"; }
+
     # serve (#1441) is the first command that listens. It runs as a job
     # under sudo network, which the rights broker grants with net's
     # Local_Ports, and serves a directory of the library on 127.0.0.1,
     # which copy reads back through the http scheme: a file, a
-    # directory's index, a file one directory down, and the status page,
-    # which lists the user's processes, serve among them. A 404 fails
-    # the copy, as the fixture's does.
+    # directory's index, a file one directory down, the status page,
+    # which lists the user's processes, serve among them, and the
+    # packages page, which lists the system's packages, aragain among
+    # them (#2317). A 404 fails the copy, as the fixture's does.
     echo "Serving a directory"
     check_section serve-start 60
     in_section "^serve: listening on port 80" \
@@ -1900,6 +1923,13 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "serve's status page did not link its icon"; }
     in_section "<dt>Called</dt>" \
         || { show_section; fail "serve's status page did not explain its columns"; }
+    in_section '<a href="packages">' \
+        || { show_section; fail "serve's status page did not link its packages page"; }
+    check_section serve-packages 60
+    in_section "<h1>Rose: installed packages</h1>" \
+        || { show_section; fail "serve did not build its packages page"; }
+    in_section "<tr><td>Games.Aragain</td><td>0.3</td><td>0.3.0</td>" \
+        || { show_section; fail "serve's packages page did not list aragain"; }
     check_section serve-404 60
     in_section "Not Found" \
         && { show_section; fail "a 404 from serve was copied"; }

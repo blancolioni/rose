@@ -749,6 +749,33 @@ procedure Test_NTP is
       NTP.Server_Lists.Parse ("only" & ASCII.CR & LF, Names, Count);
       Check ("server list: a CRLF line",
              Count = 1 and then Image (Names (1)) = "only");
+
+      NTP.Server_Lists.Parse
+        ("10.0.2.2:41231" & LF & "time.example:123" & LF & "x:0" & LF
+         & "y:65536" & LF & ":5" & LF & "z:" & LF & "a:1:2" & LF
+         & "b:1x" & LF & "c:65535" & LF,
+         Names, Count);
+      Check ("server list: ports from 1 to 65535",
+             Count = 3
+             and then Image (Names (1)) = "10.0.2.2:41231"
+             and then Image (Names (2)) = "time.example:123"
+             and then Image (Names (3)) = "c:65535");
+
+      Check ("server list: a server's host and port",
+             NTP.Server_Lists.Host ("10.0.2.2:41231") = "10.0.2.2"
+             and then NTP.Server_Lists.Port ("10.0.2.2:41231") = 41231
+             and then NTP.Server_Lists.Host ("time.example")
+                        = "time.example"
+             and then NTP.Server_Lists.Port ("time.example") = 123);
+
+      Check ("server list: the first bad line",
+             NTP.Server_Lists.First_Bad_Line ("") = 0
+             and then NTP.Server_Lists.First_Bad_Line
+               ("# servers" & LF & LF & "a:1 # one" & LF & "b") = 0
+             and then NTP.Server_Lists.First_Bad_Line
+               ("a" & LF & "b c" & LF & "d:0") = 2
+             and then NTP.Server_Lists.First_Bad_Line
+               ("a" & LF & "b" & LF & "d:0") = 3);
    end Test_Server_Lists;
 
 begin

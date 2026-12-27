@@ -1,4 +1,5 @@
---  The http process (ADR 0057, section 3), which serves the http scheme.
+--  The http process (ADR 0057, section 3), which serves the http and
+--  https schemes (ADR 0071, section 3).
 --  It holds no network caps of its own: each scheme it makes reaches only
 --  the hosts of the Remote_Hosts it was made from, so it can't widen a
 --  program's authority.
@@ -12,5 +13,16 @@ interface Network.HTTP is
    --  The http scheme, for URLs whose hosts are in Hosts. Names are
    --  looked up with Resolver, and the address each gives must be in
    --  Hosts too. Resolver may be null, and then only addresses resolve.
+
+   function Get_Secure_Scheme
+     (Hosts    : interface Network.Remote_Hosts;
+      Resolver : interface Network.Resolver;
+      Anchors  : interface Streams.Readable)
+      return interface Files.Scheme;
+   --  The https scheme, for URLs whose hosts are in Hosts, as Get_Scheme's
+   --  are, over TLS 1.3 (ADR 0071, section 3). Its transfers trust the
+   --  certificates that Anchors reads as, in PEM form: a bundle with one
+   --  certificate pins that one. Http never reads Anchors: each transfer
+   --  reads it. Anchors can't be null.
 
 end Network.HTTP;

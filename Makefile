@@ -102,6 +102,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose-core/login.html \
     rose-core/login.css \
     rose-core/ntp-servers \
+    rose-core/roots.pem \
     time-zones
 GENERATED_LIBRARY_DIR=build/library-generated
 # The tz database (ADR 0079, section 2; #2155): the source release that
@@ -274,6 +275,7 @@ all:
     test-x509 \
     test-random \
     test-random-boot \
+    test-ntp-boot \
     test-store \
     test-ps2 \
     test-net \
@@ -599,14 +601,12 @@ test-tls:
 	    && ./obj/tls_test vectors
 
 # Rose.TLS.Client against real servers (#1864), over the host's network
-# and with its own CA bundle, asking each for /.  CI doesn't run it, as
-# it needs the network; a server that won't speak TLS 1.3 with X25519
-# fails with handshake_failure (alert 40) received.
+# and with the root bundle that Rose installs (#1866), asking each for /.
+# CI doesn't run it, as it needs the network; a server that won't speak
+# TLS 1.3 with X25519 fails with handshake_failure (alert 40) received.
 TLS_LIVE_HOSTS ?= www.google.com example.com github.com rose-os.org \
     letsencrypt.org www.kernel.org cloudflare.com
-TLS_CA_BUNDLE ?= $(firstword $(wildcard \
-    /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
-    /etc/ssl/certs/ca-certificates.crt))
+TLS_CA_BUNDLE ?= $(CURDIR)/src/drivers/http/library/roots.pem
 
 test-tls-live:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
@@ -638,6 +638,11 @@ test-random:
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
+
+# The NTP client against two servers on the host (#1885), which the guest
+# reaches through QEMU's user-mode network (scripts/ntp-fixture.py).
+test-ntp-boot:
+	sh ./scripts/test-ntp-boot
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -984,6 +989,16 @@ $(GENERATED_LIBRARY_DIR)/rose-core/%: src/utilities/login/library/%
 
 $(GENERATED_LIBRARY_DIR)/rose-core/ntp-servers: \
     src/drivers/ntp/library/ntp-servers
+	mkdir -p $(dir $@)
+	cp $< $@
+
+# The default trust anchors of petal's https scheme (ADR 0071, section 3;
+# #1866): the Mozilla root bundle, as curl extracts it, which
+# scripts/update-roots refreshes. In the same directory, so that the
+# install makes no directory for it.
+
+$(GENERATED_LIBRARY_DIR)/rose-core/roots.pem: \
+    src/drivers/http/library/roots.pem
 	mkdir -p $(dir $@)
 	cp $< $@
 

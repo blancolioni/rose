@@ -6,11 +6,12 @@ command Rose.Core.NTP :
        Description => """
           NTP keeps the real time set from the network's time servers
           (ADR 0072). It asks the servers that net's Status gives (DHCP
-          option 42) and then the default list,
-          //library/rose-core/ntp-servers, a few at a time, over a
-          datagram endpoint for each, which it opens on its own
-          Remote_Hosts, or on the host that dns's Resolver gives for a
-          name. When two or more agree, it corrects the clock through
+          option 42) and then the administrator's list,
+          //library/rose-core/settings/ntp-servers, or if there is none
+          the default list, //library/rose-core/ntp-servers, a few at a
+          time, over a datagram endpoint for each, which it opens on its
+          own Remote_Hosts, or on the host that dns's Resolver gives for
+          a name. When two or more agree, it corrects the clock through
           Clock_Sync, if the time isn't trusted or is more than half a
           second off. The clock keeps the rules of what it accepts (ADR
           0072, section 4).
@@ -19,26 +20,35 @@ command Rose.Core.NTP :
           seconds, and at once after a restore, since the clock may then
           be held at the checkpoint's time.
 
+          Its Time.Time_Servers_Admin writes the administrator's list
+          (#1885), whose servers are names or addresses, a colon and a
+          port after one if it isn't 123, and starts again as after a
+          restore. Init gives it to the rights broker, which grants it
+          under sudo time, for time_servers.
+
           Init launches it once, at the install (#1884), with net's
           Remote_Hosts and Status, dns's Resolver, the clock's Clock_Sync,
-          which init gives no one else (ADR 0072, section 3), and the
-          library's rose-core directory. The caps of ntp.driver are
+          which init gives no one else (ADR 0072, section 3), the
+          library's rose-core directory, and its rose-core/settings,
+          writable, which zones writes too. The caps of ntp.driver are
           install caps, in fixed slots (src/drivers/ntp/src/
           ntp-server.ads), which an update keeps for the new version
           (#1094), so a new version uses the same slots, and can't ask
           for more (#1742).
 
           A new version of the program can take over from a running one
-          (ADR 0032, #1094). Its state is the identifier of its restore
-          notice and its schedule: its servers, their intervals, and
-          when the next round is due. A round in progress takes no more
-          replies, and the next is scheduled as after one that didn't
-          agree. Its roles and Library are its arguments, which the
-          handover passes on (#901), so a new version is launched with
-          Previous alone. The default list is read again when ntp starts
-          and after a restore; if the library has none, ntp asks
-          0.pool.ntp.org to 3.pool.ntp.org, and if it has one with no
-          names, only the network's servers.
+          (ADR 0032, #1094). Its state is the identifiers of its restore
+          notice and its Time.Time_Servers_Admin, and its schedule: its
+          servers, their intervals, and when the next round is due. A
+          round in progress takes no more replies, and the next is
+          scheduled as after one that didn't agree. Its roles, Library and
+          Settings are its arguments, which the handover passes on (#901),
+          so a new version is launched with Previous alone. The lists are
+          read again when ntp starts, after a restore, and when its
+          Time.Time_Servers_Admin sets the servers; if neither the
+          settings nor the library has one, ntp asks 0.pool.ntp.org to
+          3.pool.ntp.org, and if the one it reads has no servers, only the
+          network's.
 
           A request's transmit timestamp is 64 bits from Rose.Random,
           which reads the random driver's Entropy.Random, its
@@ -49,6 +59,10 @@ command Rose.Core.NTP :
 is
    Library : in Files.Directory
      with Help => "the library's rose-core directory, read-only";
+   Settings : in Files.Writable_Directory
+     with Help => "the library's rose-core/settings, for the servers' list";
+   Admin : out Time.Time_Servers_Admin
+     with Help => "its Time_Servers_Admin, which sets the servers it asks";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface";
 end Rose.Core.NTP;

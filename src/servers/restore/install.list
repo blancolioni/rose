@@ -283,6 +283,7 @@ clear              bin      save
 date               bin      save
 set_date           bin      save
 zone               bin      save
+time_servers       bin      save
 florist            bin      save
 uptime             bin      save
 stats              bin      save
@@ -407,6 +408,12 @@ stories/zork1.z3   library  copy
 # makes for login's page already.
 
 rose-core/ntp-servers  library  copy
+
+# The default trust anchors of petal's https scheme, the Mozilla root
+# bundle (ADR 0071, section 3; #1866), in the same directory. Each https
+# transfer reads it.
+
+rose-core/roots.pem  library  copy
 
 # The display's default settings (ADR 0051, section 4), which init gives
 # the console, and the console trellis. The image is built from GRUB's

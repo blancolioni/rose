@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-20
 - **Related:** #1879 (the tracking issue), #1880 (this ADR), #1881 to #1885 (the pieces), #1826 (the clock after a restore under load), #476 (random numbers for secrets), #193 (a finer clock), #1853 (TLS), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0006](0006-signals.md) (signals), [ADR 0007](0007-networking.md) (networking), [ADR 0016](0016-random-numbers.md) (random numbers), [ADR 0020](0020-clock.md) (the clock), [ADR 0021](0021-privilege.md) (privilege), [ADR 0071](0071-tls-1-3.md) (TLS 1.3)
+- **Amended by:** #1885, an administrator's list of servers, which can give ports, set with `time_servers` (sections 2, 5 and 6)
 
 ## Context
 
@@ -42,6 +43,7 @@ A new driver, `src/drivers/ntp`, launched once at the install, persistent and re
 - **A timer,** for polling (section 6).
 - **`Time.Clock_Sync`,** to correct the clock (section 3), for the role `Time.Clock_Sync_Service`. It holds no `Clock_Admin`.
 - **The library's `rose-core` directory,** read-only, for the default list (section 5).
+- **The library's `rose-core/settings`,** writable, for the administrator's list (section 5, as amended by #1885). Init gives it to `zones` already, for the system's zone (ADR 0079, section 8), so it costs no new library directory.
 
 It writes nothing to the console, except on a test install, as `dns` does.
 
@@ -82,6 +84,12 @@ It accepts any step forward, and any step at all while the time isn't trusted, d
 - **A default list, always as well.** A text file of server names in `//library`, installed with the system, as the display's defaults are (ADR 0051): `//library/rose-core/ntp-servers`, in the base package's directory (ADR 0060), a name or an address a line, with `#` comments. `ntp` reads it when it starts and after a restore. Without the file it asks the four names below; with a file that has no names, only the network's servers. Rose should apply for a vendor zone of the NTP Pool (`rose.pool.ntp.org`), as the Pool asks operating systems to; until then, the list is `0.pool.ntp.org` to `3.pool.ntp.org`.
 - **Up to four servers a round,** each from a different name or address, resolved again each round through `dns`, which keeps answers for their lifetime.
 
+Amended by #1885. An administrator sets the servers, and a server can give a port:
+
+- **An administrator's list, in place of the default list.** `//library/rose-core/settings/ntp-servers` has the form of the default list. When it is there, `ntp` asks its servers after the network's, and not the default list's. `ntp` writes it, through its `rose-core/settings`, and serves `Time.Time_Servers_Admin`: `Set_Servers` writes the list, or removes it when the list is empty, and `Servers` gives the servers that `ntp` asks now. Init gives the interface to the rights broker, which grants it for the role `Time.Time_Servers_Admin_Service`, in the category `time`, as it grants `Clock_Admin`. The command `time_servers` shows the servers, and with `sudo time`, sets them, or with `--default` goes back to the default list.
+- **A server can give a port,** after a colon, as `10.0.2.2:41231`; without one it is NTP's port, 123. A line that isn't a server is left out of a list that `ntp` reads, and `Set_Servers` refuses a list that has one.
+- **Two servers differ in their address or their port.** Two ports of one address are two servers only when a list names them so, as a test does to reach two servers on the host through QEMU, whose only address for the host is 10.0.2.2.
+
 ### 6. When it asks
 
 - **At start, and at every restore.** `ntp` implements `Restorable` (ADR 0004). On `Restored` it starts a round at once, since the clock may be held at the checkpoint's time and untrusted. That is what lets https work again soon after a restore.
@@ -89,6 +97,7 @@ It accepts any step forward, and any step at all while the time isn't trusted, d
 - **Then rarely:** a round every 1,024 seconds, and never more than one request to a server in 64 seconds.
 - **A Kiss-o'-Death** `RATE` doubles the interval for that server; `DENY` and `RSTR` drop it until the next restore.
 - **Each round is short.** `ntp` sends to every server of the round, and takes the replies that arrive within 2 seconds, on its datagrams' signals (ADR 0006), so it never waits in `net`.
+- **When an administrator sets the servers** (section 5, as amended by #1885), `ntp` starts again as after a restore: it reads the lists again, asks a server again that a Kiss-o'-Death dropped, and starts a round at once.
 
 ### 7. A round
 
@@ -139,7 +148,7 @@ That is trust in agreeing servers that aren't authenticated: an attacker on the 
 
 - **A network with one reachable time server,** such as one whose firewall blocks the Pool: Rose never agrees, and the clock is never set from the network. A setting that lets the administrator trust one named server is a possible answer.
 - **The NTP Pool vendor zone:** applying for `rose.pool.ntp.org`, and its terms.
-- **How a user changes the server list,** beyond editing the file in `//library`.
+- **How a user changes the server list:** answered by #1885, with `time_servers` (section 5).
 - **Whether a correction should be logged** where an administrator sees it, as setting the time might be (ADR 0020, open questions).
 
 ## Implementation
@@ -150,4 +159,4 @@ The tracking issue is #1879:
 2. DHCP option 42 in `net`, and `Network.Status.Time_Server_Count` and `Time_Server` (#1882).
 3. `Time.Clock_Sync` in `clock`, with the rules of section 4, and the `ntp` driver (#1883). The clock's command returns `Clock_Sync` as its third result, after `Clock_Admin` and `Replaceable`, and keeps the restore floor in its handover state. `ntp` was to take net's `Remote_Hosts` and `Status`, dns's `Resolver` and `Clock_Sync` as install caps; step 4 gives them as roles instead. Its schedule, from section 6, is `NTP.Polling`, tested on the host with the packet and selection code. Until step 4 the install saves `ntp` without launching it, and `ntp` asks `0.pool.ntp.org` to `3.pool.ntp.org` after the network's servers.
 4. Installing `ntp`, its caps and the default list (#1884). The install gives init the clock's `Clock_Sync`, as the third cap of the message that gives it the clock. After the install, init launches `ntp` with the roles of section 2 and the library's `rose-core` directory, and deletes its `Clock_Sync`. `ntp`'s install caps are only those of `ntp.driver`. The install copies the list to `rose-core/ntp-servers`, in a directory that it makes already: init has room for 32 library directories, and a test install uses them all (#1504).
-5. A boot test against a responder on the host, and a section in the Rose Book (#1885).
+5. A boot test against a responder on the host, and a section in the Rose Book (#1885). QEMU's user-mode network passes a datagram for 10.0.2.2 to the host's loopback, and `scripts/ntp-fixture.py` answers on two ports there that the kernel chooses, so that tests side by side don't share them. A guest can't reach port 123 that way, and needs two servers to agree, which is why the administrator's list and its ports are in this step (section 5, as amended). `make test-ntp-boot` checks that the clock doesn't move for answers at stratum 16 or a Kiss-o'-Death, is corrected to the servers' time, doesn't step back while it is trusted, is trusted again at once after a restore, and doesn't go below the restore floor.

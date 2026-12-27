@@ -620,6 +620,53 @@ package body Tests.Network is
                 not Resolves (Scheme, Fixture & ":0/"));
          Check ("a user name resolves",
                 not Resolves (Scheme, "http://user@" & Echo_Server & "/"));
+         Check ("an https URL resolves in the http scheme",
+                not Resolves (Scheme, "https://" & Echo_Server & "/"));
+
+         --  The https scheme (ADR 0071, section 3; #1866) can't be made
+         --  without anchors. Made with some, here a URL of the fixture,
+         --  which http doesn't read, it resolves https URLs and refuses
+         --  http ones. A transfer of the fixture's plain http fails, as
+         --  its address isn't a name that a certificate can be for.
+
+         declare
+            No_Anchors : Rose.Interfaces.Streams.Readable.Client
+              .Readable_Client :=
+                Rose.Interfaces.Streams.Readable.Client.From_Cap
+                  (Rose.Capabilities.Null_Capability);
+         begin
+            declare
+               Refused : constant Rose.Interfaces.Files.Scheme
+                 .Scheme_Object'Class :=
+                   Root.Get_Secure_Scheme (Hosts, Resolver, No_Anchors);
+               pragma Unreferenced (Refused);
+            begin
+               Check ("an https scheme was made without anchors", False);
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         declare
+            Anchors : Rose.Interfaces.Streams.Readable
+              .Readable_Object'Class :=
+                Scheme.Get_Readable (Fixture & "/hello.txt");
+            Secure  : constant Rose.Interfaces.Files.Scheme
+              .Scheme_Object'Class :=
+                Root.Get_Secure_Scheme (Hosts, Resolver, Anchors);
+            Web     : Rose.Interfaces.Files.Scheme.Client.Scheme_Client :=
+              Rose.Interfaces.Files.Scheme.Client.From_Cap
+                (Secure.Scheme_Cap);
+         begin
+            Check ("an https URL doesn't resolve in the https scheme",
+                   Resolves (Web, "https://" & Echo_Server & "/hello.txt"));
+            Check ("an http URL resolves in the https scheme",
+                   not Resolves (Web, Fixture & "/hello.txt"));
+            Check ("https to an address can be read",
+                   not Read_All
+                     (Web, "https://" & Echo_Server & ":80/hello.txt", Got));
+         end;
       end;
 
       return Passed;

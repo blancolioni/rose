@@ -18,8 +18,10 @@ procedure Test_URLs is
       Host_Text  : String;
       Field_Text : String;
       Port       : Natural;
-      Target     : String);
-   --  Check that Reference parses, with these parts.
+      Target     : String;
+      Secure     : Boolean := False);
+   --  Check that Reference parses, with these parts, and is an https URL
+   --  if Secure.
 
    procedure Bad (Reference : String; Failure : Failure_Kind);
    --  Check that Reference is refused, for Failure.
@@ -59,7 +61,8 @@ procedure Test_URLs is
       Host_Text  : String;
       Field_Text : String;
       Port       : Natural;
-      Target     : String)
+      Target     : String;
+      Secure     : Boolean := False)
    is
       Item : constant URL := Parse (Reference);
    begin
@@ -77,6 +80,9 @@ procedure Test_URLs is
              Item.Port = Port);
       Check ("'" & Reference & "' has target '" & Target & "'",
              Http.URLs.Target (Reference, Item) = Target);
+      Check ("'" & Reference & "' is "
+             & (if Secure then "https" else "http"),
+             Item.Secure = Secure);
    end Good;
 
 begin
@@ -103,7 +109,26 @@ begin
       Good (Line (6 .. 21), "host", "host:81", 81, "/f");
    end;
 
-   Bad ("https://example.org/", Not_Http);
+   --  https (ADR 0071, section 3; #1866): its port is 443 unless the
+   --  URL names one, and the Host field leaves 443 out but not 80.
+
+   Good ("https://example.org/notes", "example.org", "example.org", 443,
+         "/notes", Secure => True);
+   Good ("HTTPS://Example.ORG", "Example.ORG", "Example.ORG", 443, "/",
+         Secure => True);
+   Good ("https://host:443/x", "host", "host", 443, "/x", Secure => True);
+   Good ("https://host:80/x", "host", "host:80", 80, "/x", Secure => True);
+   Good ("https://host:8443/x?y", "host", "host:8443", 8443, "/x?y",
+         Secure => True);
+   Good ("https://host:/x", "host", "host", 443, "/x", Secure => True);
+   Good ("http://host:443/x", "host", "host:443", 443, "/x");
+
+   Bad ("httpss://example.org/", Not_Http);
+   Bad ("https:/example.org/", Not_Http);
+   Bad ("https://user@example.org/", Has_User_Info);
+   Bad ("https://", Bad_Host);
+   Bad ("https://host:0/", Bad_Port);
+   Bad ("https://host/a b", Bad_Path);
    Bad ("ftp://example.org/", Not_Http);
    Bad ("http:/example.org/", Not_Http);
    Bad ("http:", Not_Http);

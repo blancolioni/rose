@@ -1,6 +1,7 @@
 command Rose.Core.Serve
   : Streams.Standard_Output, Network.Local_Ports_Service,
-    Processes.System_Statistics_Service, Processes.User_Observer_Service
+    Processes.System_Statistics_Service, Processes.User_Observer_Service,
+    Packages.Installed_Service
   with Summary     => "Serve a directory over HTTP, with a status page.",
        Description => """
           Serve listens on PORT and answers HTTP/1.0 and HTTP/1.1 GET and
@@ -13,9 +14,11 @@ command Rose.Core.Serve
           405, requests that can't be read 400, and missing files 404.
           The path /status is never a file: serve builds it on each
           request, from the whole system's totals and the user's own
-          processes (ADR 0054), and the page reloads itself. Listening
-          needs the network category: run it with "sudo network serve",
-          and with & to keep the prompt. It writes one line when it
+          processes (ADR 0054), and the page reloads itself. Nor is the
+          path /packages: serve builds it from the system's installed
+          packages, with what each needs and what needs it (ADR 0077,
+          #2317). Listening needs the network category: run it with
+          "sudo network serve", and with & to keep the prompt. It writes one line when it
           starts, and runs until its job is ended.
           """
 is
