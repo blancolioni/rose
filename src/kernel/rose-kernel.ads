@@ -115,7 +115,7 @@ private
 
    Boot_Module_Pages : Natural :=
      18 + 4 + 8 + 8 + 4
-     + 64 + 9 + 2
+     + 64 + 9 + 2 + 4
      + (Rose.Limits.Change_Table_Bytes + Rose.Limits.Page_Size - 1)
      / Rose.Limits.Page_Size
      + Rose.Limits.Page_Out_Batch_Pages + 1;
@@ -133,9 +133,11 @@ private
    --  page tables that map the memory server's table of mapped pages,
    --  which it maps itself when it starts (Mem.Page_Table, #998), 2 for
    --  those that map its tables of processes and of index directories,
-   --  which it maps itself too, a chunk at a time (#1466), and the pages
-   --  of its table of changes and the window it pages out through
-   --  (#974). Set by boot-module-pages on the command line.
+   --  which it maps itself too, a chunk at a time (#1466), 4 for init's
+   --  table of library directories, which has room for 64 (#1504), and
+   --  the pages of the memory server's table of changes and the window
+   --  it pages out through (#974). Set by boot-module-pages on the
+   --  command line.
    --
    --  Until #1466 the memory server's table of processes was in its
    --  image, and this kept 40 pages for every 64 of its entries.

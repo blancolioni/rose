@@ -76,14 +76,16 @@ package body Init.Library is
 
    Completed : constant Rose.Words.Word := 0;
 
-   Max_Directories : constant := 32;
+   Max_Directories : constant := 64;
    --  The library and the directories below it. Each is a process. A
-   --  test install has 22: the library, stories, three for the display's
-   --  settings, three for trellis's scripts (#1475), two for the
-   --  samples, three for the state test's package (ADR 0060), three for
-   --  Raven's Scheme libraries (#1524), four for Leander's modules
-   --  (#1483) and two for the system's zone setting (#2161). #1504
-   --  removes the limit.
+   --  test install has 32: the library itself; eight for the display's
+   --  settings and trellis's scripts; five for Leander's modules; eight
+   --  for rose-core-tests; three for Raven's Scheme libraries; two for
+   --  rose-core, with the system's zone setting (#2161); two for the
+   --  samples; and one each for rose-core-demos, stories and ui-html.
+   --  Once these trees are installed as packages, whose libraries the
+   --  packages server links in from their archives, init launches only
+   --  the library, and the table goes (#1504).
 
    type Directory_Entry is
       record

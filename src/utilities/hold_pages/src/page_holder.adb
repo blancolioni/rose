@@ -1,6 +1,7 @@
 with Ada.Text_IO;
 
 with Rose.Capabilities;
+with Rose.Limits;
 with Rose.Server;
 with Rose.Words;
 
@@ -13,9 +14,11 @@ package body Page_Holder is
    Page_Size  : constant := 4096;
    Page_Words : constant := Page_Size / 4;
 
-   Held_Pages : constant := 24_576;
-   --  96 MiB, more than the 64 MiB machine of the boot tests has
-   --  (scripts/qemu-test-lib.sh), so that mem has to page them out.
+   Held_Pages : constant := Rose.Limits.Min_Memory_MB * 384;
+   --  One and a half times the least memory that Rose runs in, 144 MiB
+   --  on i686 and 192 MiB on x86_64: more than the machine of the boot
+   --  tests has (scripts/qemu-test-lib.sh), so that mem has to page
+   --  them out.
 
    Rewrite_Share : constant := 4;
    --  After each restore, one page in Rewrite_Share is written again.

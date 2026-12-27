@@ -114,6 +114,16 @@ package Rose.Threads is
       return Rose.Capabilities.Capability;
    --  Invoke Signal after Milliseconds, and return a cap for the timer,
    --  which the library deletes when it no longer needs it.
+   --
+   --  The library sets a timer while it waits for an event, on the stack
+   --  of the thread that is going to wait, and the run-time system takes
+   --  that thread's task for the running one. So the setter mustn't make
+   --  the run-time system act for the task: an object of a class-wide
+   --  limited type, for one, could have tasks in it, and the compiler
+   --  activates and completes a master around it, which sets the task's
+   --  state to Runnable. A task asleep in an entry call then isn't woken
+   --  when the call is served, and waits until its timeout, if it has one
+   --  (#2261).
 
    procedure Use_Timer (Set_Timer : not null Timer_Setter);
    --  Set timers with Set_Timer, and wait in Delay_Until for the delays

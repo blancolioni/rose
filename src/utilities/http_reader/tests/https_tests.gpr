@@ -8,7 +8,9 @@ project Https_Tests is
    --     ./build/test_https ../../../tests/tls/vectors
    --
    --  or "make test-http" at the top. Http.Secure needs Rose.TLS and the
-   --  units under it, from src/library/rose, which are pure.
+   --  units under it, from src/library/rose, which are pure. Stack
+   --  checking is on, so that a task whose stack is too small for the
+   --  handshake raises Storage_Error (#2339).
 
    for Source_Dirs use
      (".", "../src", "../../../library/rose", "../../../base",
@@ -57,7 +59,7 @@ project Https_Tests is
    package Compiler is
       for Default_Switches ("ada") use
         ("-g", "-gnat12", "-gnata", "-gnato", "-gnatwae", "-gnatVa",
-         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+         "-gnatyabcefhiklmnoprst", "-gnatyM79", "-fstack-check");
    end Compiler;
 
 end Https_Tests;
