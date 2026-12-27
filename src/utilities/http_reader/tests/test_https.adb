@@ -21,7 +21,9 @@ procedure Test_Https is
    --  recorded (#1864), in the directory that the argument names, given
    --  to Http.Secure through a channel that plays the server's side, and
    --  the messages it fails with. Each check is reported, and the exit
-   --  status is 1 if any failed.
+   --  status is 1 if any failed. A second argument names the root bundle
+   --  that the install puts in the library, src/drivers/http/library/
+   --  roots.pem by default.
 
    use Ada.Streams;
    use Ada.Strings.Unbounded;
@@ -33,8 +35,18 @@ procedure Test_Https is
                   then "../../../tests/tls/vectors"
                   else Ada.Command_Line.Argument (1));
 
+   Roots_Path : constant String :=
+                  (if Ada.Command_Line.Argument_Count < 2
+                   then "../../../drivers/http/library/roots.pem"
+                   else Ada.Command_Line.Argument (2));
+
    Year         : constant Rose.DER.Seconds := 366 * 86_400;
    Max_Bytes    : constant := 65_536;
+
+   Small_Stack  : constant := 128 * 1_024;
+   --  Half of a Rose process's stack, which is 256 KiB (Stack_Size in
+   --  src/servers/elf/src/elf-loader.adb): the rest is for the frames
+   --  above Http.Secure.Start in http_reader (#2339).
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
@@ -117,6 +129,14 @@ procedure Test_Https is
    --  and the byte Flip changed if not zero: the start must fail with
    --  Message, and the last thing sent must be an alert, protected, if
    --  Alert.
+
+   procedure Test_Bundle_On_Small_Stack;
+   --  Replay rsa-pss256, whose path has an intermediate, with the root
+   --  bundle and then the test anchor as the anchors, in a task with a
+   --  stack of Small_Stack bytes. The bundle is bigger than that stack,
+   --  so neither it nor anything that grows with it, or with the path,
+   --  may be on the stack (#2339). As in http_reader, the session, the
+   --  channel and the anchors are on the heap.
 
    procedure Test_Names;
    procedure Test_Server_Alert;
@@ -372,6 +392,70 @@ procedure Test_Https is
                 False);
    end Replay;
 
+   --------------------------------
+   -- Test_Bundle_On_Small_Stack --
+   --------------------------------
+
+   procedure Test_Bundle_On_Small_Stack is
+      type Recording_Access is access Recording;
+      type Channel_Access is access Replay_Channel;
+      type Session_Access is access Http.Secure.Session;
+      type Bytes_Access is access Storage_Array;
+      type Buffer_Access is access Byte_Buffer;
+
+      Item    : constant Recording_Access :=
+                  new Recording'(Load ("rsa-pss256"));
+      Roots   : constant Storage_Array := Read_File (Roots_Path);
+      Bundle  : constant Bytes_Access :=
+                  new Storage_Array'
+                    (Roots & Read_File (Directory & "/test-ca.pem"));
+      Channel : constant Channel_Access := new Replay_Channel;
+      Secure  : constant Session_Access := new Http.Secure.Session;
+      Plain   : constant Buffer_Access := new Byte_Buffer;
+      Failure : Unbounded_String;
+   begin
+      Check ("small stack: the bundle is bigger than the stack",
+             Roots'Length > Small_Stack);
+      Channel.Input := Item.Server'Unchecked_Access;
+
+      declare
+         task Runner with Storage_Size => Small_Stack;
+
+         task body Runner is
+            Buffer : Stream_Element_Array (1 .. 1_000);
+            Last   : Stream_Element_Offset;
+         begin
+            Secure.Start
+              (Over    => Channel,
+               Host    => To_String (Item.Host),
+               Anchors => Bundle.all,
+               Random  => Item.Random,
+               Now     => Item.Now,
+               Trusted => True);
+            Secure.Write (Item.Request.Data (1 .. Item.Request.Last));
+            loop
+               Secure.Read (Buffer, Last);
+               exit when Last < Buffer'First;
+               Add (Plain.all, Buffer (1 .. Last));
+            end loop;
+            Secure.Close;
+         exception
+            when E : others =>
+               Failure :=
+                 To_Unbounded_String
+                   (Ada.Exceptions.Exception_Name (E) & ": "
+                    & Ada.Exceptions.Exception_Message (E));
+         end Runner;
+      begin
+         null;
+      end;
+
+      Check ("small stack: " & (if Failure = "" then "no error"
+                                else To_String (Failure)),
+             Failure = "");
+      Check ("small stack: data", Same (Plain.all, Item.Plain));
+   end Test_Bundle_On_Small_Stack;
+
    ----------------
    -- Test_Names --
    ----------------
@@ -487,6 +571,7 @@ begin
    Refused ("changed record", "p256-aes128",
             "the server's TLS was wrong (alert 20 sent)", Flip => 200);
    Test_Server_Alert;
+   Test_Bundle_On_Small_Stack;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)
