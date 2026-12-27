@@ -1,0 +1,37 @@
+#!/bin/sh
+# Refresh the default trust anchors of petal's https scheme (ADR 0071,
+# section 3; #1866): the Mozilla root store, as curl extracts it into
+# PEM, which the install copies to //library/rose-core/roots.pem.
+#
+#   scripts/update-roots
+#
+# It downloads curl's bundle and its SHA-256 over https, checks the one
+# against the other, and replaces src/drivers/http/library/roots.pem.
+# The checksum comes from the same server, so it catches a cut-short
+# download, not a forged one: review the diff, which names Mozilla's
+# date at the top and each root by name, before committing it. The
+# bundle is updated with the system, before each release.
+
+set -eu
+
+url=https://curl.se/ca/cacert.pem
+target=src/drivers/http/library/roots.pem
+work=build/update-roots
+
+cd "$(dirname "$0")/.."
+rm -rf "$work"
+mkdir -p "$work"
+
+curl -sSfo "$work/cacert.pem" "$url"
+curl -sSfo "$work/cacert.pem.sha256" "$url.sha256"
+(cd "$work" && sha256sum --quiet -c cacert.pem.sha256)
+
+count=$(grep -c -- '-----BEGIN CERTIFICATE-----' "$work/cacert.pem")
+if [ "$count" -lt 100 ]; then
+    echo "update-roots: only $count certificates; $target unchanged" >&2
+    exit 1
+fi
+
+cp "$work/cacert.pem" "$target"
+echo "update-roots: $target: $count certificates," \
+    "$(sed -n 's/^## Certificate data from Mozilla as of: //p' "$target")"

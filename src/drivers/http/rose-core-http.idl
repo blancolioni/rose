@@ -3,27 +3,32 @@ command Rose.Core.Http
     Entropy.Random_Service, Time.Clock_Service
   with Summary     => "Serve the http scheme.",
        Description => """
-          Http serves the http scheme (ADR 0057, section 3). Init launches
-          it, and gives its Network.HTTP to the programs that have the
-          public Network.HTTP_Service role. Each asks it for a scheme,
-          with its own Remote_Hosts and Resolver: http holds no network
-          caps of its own, so a scheme reaches only the hosts of the
-          Remote_Hosts it was made from.
+          Http serves the http and https schemes (ADR 0057, section 3;
+          ADR 0071, section 3). Init launches it, and gives its
+          Network.HTTP to the programs that have the public
+          Network.HTTP_Service role. Each asks it for a scheme, with its
+          own Remote_Hosts and Resolver: http holds no network caps of
+          its own, so a scheme reaches only the hosts of the Remote_Hosts
+          it was made from. An https scheme is made with trust anchors
+          as well, a Streams.Readable of PEM certificates, which http
+          never reads: each transfer reads them, and trusts only them.
           A scheme resolves a URL to a Streams.Readable at once: it looks
           the host up, and asks it for a Network.Service on the URL's
           port. Each reader opened on it is one transfer, in a process of
           the http_reader command, which http launches with
           Reader_Launch, and to which it gives the service, its
           Create_Signal, Random and Clock caps, which https needs (ADR
-          0071), and the request. Http never reads a connection, so a
-          slow server stalls only its own transfer.
+          0071), the request, and an https scheme's anchors. Http never
+          reads a connection, so a slow server stalls only its own
+          transfer.
           Scheme and URL objects hold authority, not state, and are kept
           for good: there is no release for them. The same URL from the
           same scheme gives the same object.
 
           A new version of the program can take over from a running one
           (ADR 0032, #1094). Its state is every scheme, with the caps of
-          its Remote_Hosts and Resolver, and every URL, with its scheme,
+          its Remote_Hosts and Resolver, and of an https scheme's anchors,
+          and every URL, with its scheme,
           the cap of its service, its host field and its target, each
           with the identifier that holders' caps name, and the reader
           cap of the last transfer. The transfers that are running are

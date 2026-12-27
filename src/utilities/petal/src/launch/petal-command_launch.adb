@@ -20,6 +20,7 @@ with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Streams.Readable.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Objects;
@@ -1004,6 +1005,53 @@ package body Petal.Command_Launch is
          end;
       end if;
    end Abort_Pipeline;
+
+   -----------------------
+   -- Add_Secure_Scheme --
+   -----------------------
+
+   procedure Add_Secure_Scheme is
+      use all type Petal.Session.File_Lookup;
+      Roots_Path : constant String := "//library/rose-core/roots.pem";
+      Roots      : Rose.Capabilities.Capability;
+      Result     : Petal.Session.File_Lookup;
+   begin
+      if Http_Cap = Rose.Capabilities.Null_Capability
+        or else Hosts_Cap = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      --  The bundle's File interface is a Streams.Readable (ADR 0042),
+      --  which each https transfer reads for itself. Petal's own cap is
+      --  deleted with the session's other files: http keeps its own.
+
+      Petal.Session.Find_File (Roots_Path, False, Roots, Result);
+      if Result /= File_Found then
+         return;
+      end if;
+
+      declare
+         Web     : Rose.Interfaces.Network.Http.Client.Http_Client :=
+           Rose.Interfaces.Network.Http.Client.From_Cap (Http_Cap);
+         Names   : Rose.Interfaces.Network.Resolver.Client.Resolver_Client
+           := Rose.Interfaces.Network.Resolver.Client.From_Cap
+             (Resolver_Cap);
+         Anchors : Rose.Interfaces.Streams.Readable.Client.Readable_Client
+           := Rose.Interfaces.Streams.Readable.Client.From_Cap (Roots);
+      begin
+         declare
+            Scheme : constant Rose.Interfaces.Files.Scheme
+              .Scheme_Object'Class :=
+                Web.Get_Secure_Scheme (Command_Launch.Hosts, Names, Anchors);
+         begin
+            Petal.Session.Add_Scheme ("https", Scheme.Scheme_Cap);
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end;
+   end Add_Secure_Scheme;
 
    ----------------
    -- Cancel_Job --

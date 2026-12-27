@@ -1,6 +1,8 @@
+with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Objects;
+with Rose.Paths;
 with Rose.Random;
 with Rose.Server;
 with Rose.System_Calls;
@@ -11,6 +13,7 @@ with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.File.Client;
+with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Network.Datagram.Client;
 with Rose.Interfaces.Network.Host;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
@@ -21,6 +24,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Time.Clock_Sync.Client;
+with Rose.Interfaces.Time.Time_Servers_Admin.Server;
 with Rose.Interfaces.Time.Timer.Client;
 
 with NTP.Packets;
@@ -32,14 +36,15 @@ package body NTP.Server is
    use type Rose.Words.Word_32;
    use type NTP.Polling.Moment;
 
+   package Admin_Server renames Rose.Interfaces.Time.Time_Servers_Admin.Server;
    package Datagram_Client renames Rose.Interfaces.Network.Datagram.Client;
    package Restorable_Server renames
      Rose.Interfaces.Processes.Restorable.Server;
+   package Settings_Client renames
+     Rose.Interfaces.Files.Writable_Directory.Client;
 
    Datagram_Signal_Bit : constant := 8;
    Timer_Signal_Bit    : constant := 9;
-
-   NTP_Port : constant := 123;
 
    Tick : constant NTP.Polling.Moment := 10_000_000;
    --  The kernel's tick, near enough: a timer is set a tick late, so that
@@ -60,7 +65,13 @@ package body NTP.Server is
    --  (#1884).
 
    List_Name : constant String := "ntp-servers";
-   --  The default list's file in the library's rose-core directory.
+   --  The default list's file in the library's rose-core directory, and
+   --  the administrator's in its settings (#1885), which replaces it.
+
+   Settings_Name : constant String := "ntp-settings";
+   --  Rose.Paths's name for the settings directory, so that Set_Servers
+   --  writes the list with Ada.Text_IO, which commits it when it closes
+   --  the file, as zones writes the system's zone.
 
    --  The root object takes the restore notice.
 
@@ -75,6 +86,24 @@ package body NTP.Server is
    --  The clock may be held at the checkpoint's time: start a round at
    --  the next timer signal.
 
+   --  The administrator's interface (#1885), which init gives the rights
+   --  broker, which gives it out under sudo time.
+
+   type Admin_Object is limited
+     new Admin_Server.Time_Servers_Admin_Interface with null record;
+
+   overriding function Time_Servers_Admin_Cap
+     (Item : in out Admin_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Set_Servers
+     (Item : in out Admin_Object;
+      List : String);
+
+   overriding function Servers
+     (Item : in out Admin_Object)
+      return String;
+
    Max_Address_Length : constant := 64;
 
    type Endpoint_Record is
@@ -85,12 +114,16 @@ package body NTP.Server is
          Sent           : Real_Time := 0;
          Address        : String (1 .. Max_Address_Length);
          Address_Length : Natural := 0;
+         Port           : NTP.Server_Lists.Port_Number :=
+                            NTP.Server_Lists.NTP_Port;
       end record;
    --  The endpoint of a slot of the round in progress, the request's
-   --  nonce and the local time it was sent, and the server's address.
+   --  nonce and the local time it was sent, and the server's address and
+   --  port.
 
    Context    : aliased Rose.Server.Server_Context;
    The_Client : aliased Client_Object;
+   The_Admin  : aliased Admin_Object;
    Poller     : NTP.Polling.Poller;
    Hosts      : Rose.Interfaces.Network.Remote_Hosts.Client
                   .Remote_Hosts_Client;
@@ -103,12 +136,18 @@ package body NTP.Server is
                Rose.Capabilities.Null_Capability;
    --  The library's rose-core directory, read-only, or null.
 
+   Settings     : Settings_Client.Writable_Directory_Client;
+   Has_Settings : Boolean := False;
+   --  The library's rose-core/settings, writable, which Rose.Paths names
+   --  //ntp-settings, if init gave it.
+
    Defaults        : NTP.Polling.Name_Array (1 .. NTP.Polling.Max_Servers);
    Default_Count   : Natural := 0;
    Defaults_Loaded : Boolean := False;
-   --  The default servers, asked after the network's, always (ADR 0072,
-   --  section 5). They are read from the library when ntp starts, and
-   --  again after a restore, so that a list changed since is used.
+   --  The servers asked after the network's, always (ADR 0072, section
+   --  5): the settings' list if there is one, and otherwise the library's.
+   --  They are read when ntp starts, after a restore, so that a list
+   --  changed since is used, and when Set_Servers writes the settings.
 
    Endpoints : array (NTP.Polling.Slot_Index) of Endpoint_Record;
 
@@ -133,11 +172,22 @@ package body NTP.Server is
    Restore_Pending : Boolean := False;
    --  A restore notice has come, and the poller hasn't been told.
 
-   Format : constant Rose.Words.Word_32 := 1;
-   --  The version of this server's part of the state (#1094).
+   Format : constant Rose.Words.Word_32 := 2;
+   --  The version of this server's part of the state (#1094):
+   --
+   --    the restore notice's identifier
+   --    whether the poller has started, and a restore notice is waiting
+   --    the poller
+   --    the Time.Time_Servers_Admin object's identifier (from format 2,
+   --    #1885)
+   --
+   --  Read_State reads format 1 too, from a version without
+   --  Time.Time_Servers_Admin.
 
    Taken_Over    : Boolean := False;
    Restorable_Id : Rose.Objects.Capability_Identifier := 0;
+   Admin_Id      : Rose.Objects.Capability_Identifier := 0;
+   Has_Admin_Id  : Boolean := False;
 
    Last_Seen : NTP.Polling.Moment := 0;
    --  The latest monotonic time read, for when the clock can't be read.
@@ -158,14 +208,22 @@ package body NTP.Server is
    --  End the round in progress, release its endpoints, and correct the
    --  clock if the servers agree.
 
+   procedure Gather_Servers
+     (Names : out NTP.Polling.Name_Array;
+      Count : out Natural)
+     with Pre => Names'Length >= NTP.Polling.Max_Servers + Defaults'Length;
+   --  The network's time servers, and then the defaults, in the first
+   --  Count elements of Names.
+
    function Is_Address (Name : String) return Boolean;
    --  Name is an IPv4 address in dotted form, rather than a name to
    --  resolve.
 
    procedure Load_Defaults;
-   --  Read the default servers from the library's list. If there is no
-   --  list, or it can't be read, they are the built-in ones; a list with
-   --  no names has none, and ntp asks only the network's servers.
+   --  Read the default servers from the settings' list, or if there is
+   --  none, from the library's. If neither has a list that can be read,
+   --  they are the built-in ones; a list with no servers has none, and
+   --  ntp asks only the network's servers.
 
    function Monotonic return NTP.Polling.Moment;
 
@@ -182,9 +240,16 @@ package body NTP.Server is
    procedure Open_Slot
      (Slot : NTP.Polling.Slot_Index;
       Name : String);
-   --  Find the server Name, open an endpoint to its NTP port, and send it
-   --  a request. If that fails, or its address is another slot's, the
-   --  slot is abandoned.
+   --  Find the server Name, as a list gives it, open an endpoint to its
+   --  port, and send it a request. If that fails, or its address and
+   --  port are another slot's, the slot is abandoned.
+
+   procedure Read_List
+     (Directory : in out
+        Rose.Interfaces.Files.Directory.Directory_Object'Class;
+      Found     : out Boolean);
+   --  Read the list in Directory into the defaults, if it has one, which
+   --  Found says. Raises if the list can't be read.
 
    procedure Refresh_Servers;
    --  Give the poller the network's time servers, and the defaults.
@@ -192,6 +257,10 @@ package body NTP.Server is
    procedure Reschedule;
    --  Set a timer for the poller's next event, unless one is set for
    --  that time or earlier.
+
+   procedure Start_Again;
+   --  Take up the servers' list again, and start as after a restore, at
+   --  a timer's signal.
 
    procedure Start_Round;
    --  Ask the servers that the poller chooses.
@@ -247,8 +316,11 @@ package body NTP.Server is
       Resolver_Cap    : Rose.Capabilities.Capability;
       Clock_Sync_Cap  : Rose.Capabilities.Capability;
       Library_Cap     : Rose.Capabilities.Capability;
+      Settings_Cap    : Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
+      use type Rose.Capabilities.Capability;
    begin
       Rose.System_Calls.Use_Buffer
         (Invoke_Buffer'Address, Invoke_Buffer'Last);
@@ -262,6 +334,11 @@ package body NTP.Server is
          Create_Signal   => Create_Signal_Cap);
 
       Library := Library_Cap;
+      if Settings_Cap /= Rose.Capabilities.Null_Capability then
+         Settings_Client.Open (Settings, Settings_Cap);
+         Rose.Paths.Add_Name (Settings_Name, Settings);
+         Has_Settings := True;
+      end if;
 
       Rose.Interfaces.Network.Remote_Hosts.Client.Open (Hosts, Hosts_Cap);
       Rose.Interfaces.Network.Status.Client.Open (Status, Status_Cap);
@@ -283,6 +360,11 @@ package body NTP.Server is
       else
          Restorable_Server.Attach (Context, The_Client'Access);
       end if;
+      if Has_Admin_Id then
+         Admin_Server.Attach (Context, The_Admin'Access, Admin_Id);
+      else
+         Admin_Server.Attach (Context, The_Admin'Access);
+      end if;
 
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Cap_Set_Service);
@@ -298,6 +380,7 @@ package body NTP.Server is
          Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
       end;
 
+      Admin := The_Admin.Time_Servers_Admin_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
@@ -334,6 +417,43 @@ package body NTP.Server is
       end if;
    end Finish_Round;
 
+   --------------------
+   -- Gather_Servers --
+   --------------------
+
+   procedure Gather_Servers
+     (Names : out NTP.Polling.Name_Array;
+      Count : out Natural)
+   is
+   begin
+      Count := 0;
+      begin
+         for I in 1 .. Status.Time_Server_Count loop
+            exit when Count = NTP.Polling.Max_Servers;
+            declare
+               Name : constant String := Status.Time_Server (I);
+            begin
+               if Name'Length in 1 .. NTP.Polling.Max_Name_Length then
+                  Count := Count + 1;
+                  Names (Names'First + Count - 1) :=
+                    NTP.Polling.To_Name (Name);
+               end if;
+            end;
+         end loop;
+      exception
+         when others =>
+
+            --  net may be between restores, or gone: ask the defaults.
+
+            null;
+      end;
+
+      for Name of Defaults (1 .. Default_Count) loop
+         Count := Count + 1;
+         Names (Names'First + Count - 1) := Name;
+      end loop;
+   end Gather_Servers;
+
    ----------------
    -- Is_Address --
    ----------------
@@ -350,14 +470,7 @@ package body NTP.Server is
 
    procedure Load_Defaults is
       use type Rose.Capabilities.Capability;
-      use type Ada.Streams.Stream_Element_Offset;
-      package Directory_Client renames
-        Rose.Interfaces.Files.Directory.Client;
-      package Reader_Client renames
-        Rose.Interfaces.Streams.Releasable_Reader.Client;
-
-      Directory : Directory_Client.Directory_Client;
-      Index     : Natural;
+      Found : Boolean := False;
 
       procedure Use_Built_In;
 
@@ -377,50 +490,32 @@ package body NTP.Server is
    begin
       Defaults_Loaded := True;
 
+      if Has_Settings then
+         begin
+            Read_List (Settings, Found);
+         exception
+            when others =>
+               Found := False;
+         end;
+         if Found then
+            return;
+         end if;
+      end if;
+
       if Library = Rose.Capabilities.Null_Capability then
          Use_Built_In;
          return;
       end if;
 
-      Directory_Client.Open (Directory, Library);
-      Index := Directory.Find_Entry (List_Name);
-      if Index = 0 then
-         Use_Built_In;
-         return;
-      end if;
-
       declare
-         File   : Rose.Interfaces.Files.File.File_Object'Class :=
-           Directory.Get_Ordinary_File (Index);
-         Size   : constant Ada.Streams.Stream_Element_Offset :=
-           Ada.Streams.Stream_Element_Offset'Min
-             (NTP.Server_Lists.Max_Size,
-              Ada.Streams.Stream_Element_Offset (File.Size));
-         Bytes  : Ada.Streams.Stream_Element_Array (1 .. Size);
-         Reader : Rose.Interfaces.Streams.Releasable_Reader
-           .Releasable_Reader_Object'Class := File.Open_Reader;
-         Next   : Ada.Streams.Stream_Element_Offset := 1;
-         Last   : Ada.Streams.Stream_Element_Offset;
+         Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
       begin
-         Rose.Interfaces.Files.File.Client.Close
-           (Rose.Interfaces.Files.File.Client.File_Client (File));
-         while Next <= Size loop
-            Reader.Read (Bytes (Next .. Size), Last);
-            exit when Last < Next;
-            Next := Last + 1;
-         end loop;
-         Reader_Client.Close (Reader_Client.Releasable_Reader_Client (Reader));
-
-         declare
-            Text : String (1 .. Natural (Next - 1));
-         begin
-            for I in Text'Range loop
-               Text (I) := Character'Val
-                 (Bytes (Ada.Streams.Stream_Element_Offset (I)));
-            end loop;
-            NTP.Server_Lists.Parse (Text, Defaults, Default_Count);
-         end;
+         Rose.Interfaces.Files.Directory.Client.Open (Directory, Library);
+         Read_List (Directory, Found);
       end;
+      if not Found then
+         Use_Built_In;
+      end if;
    exception
       when others =>
          Use_Built_In;
@@ -521,22 +616,31 @@ package body NTP.Server is
    is
       Endpoint : Endpoint_Record renames Endpoints (Slot);
    begin
+      if not NTP.Server_Lists.Is_Server (Name) then
+         NTP.Polling.Abandon (Poller, Slot);
+         return;
+      end if;
+
       declare
+         Port : constant NTP.Server_Lists.Port_Number :=
+                  NTP.Server_Lists.Port (Name);
          Host : Rose.Interfaces.Network.Host.Host_Object'Class :=
-           Find_Host (Name);
+           Find_Host (NTP.Server_Lists.Host (Name));
       begin
          declare
             Address : constant String := Host.Address;
          begin
 
          --  Two names, such as two of the Pool's, can give one server,
-         --  whose answers would agree with each other.
+         --  whose answers would agree with each other. Two ports of one
+         --  address are two servers only when a list names them so.
 
             if Address'Length > Max_Address_Length
               or else (for some Other in 1 .. Slot - 1 =>
                          Endpoints (Other).Address
                            (1 .. Endpoints (Other).Address_Length)
-                         = Address)
+                         = Address
+                         and then Endpoints (Other).Port = Port)
             then
                Rose.System_Calls.Delete_Cap (Host.Host_Cap);
                NTP.Polling.Abandon (Poller, Slot);
@@ -545,10 +649,12 @@ package body NTP.Server is
 
             Endpoint.Address (1 .. Address'Length) := Address;
             Endpoint.Address_Length := Address'Length;
+            Endpoint.Port := Port;
 
             declare
                Service : Rose.Interfaces.Network.Service
-                 .Service_Object'Class := Host.Get_Service (NTP_Port);
+                 .Service_Object'Class :=
+                   Host.Get_Service (Port);
             begin
                declare
                   Opened : Rose.Interfaces.Network.Datagram
@@ -601,6 +707,60 @@ package body NTP.Server is
          NTP.Polling.Abandon (Poller, Slot);
    end Open_Slot;
 
+   ---------------
+   -- Read_List --
+   ---------------
+
+   procedure Read_List
+     (Directory : in out
+        Rose.Interfaces.Files.Directory.Directory_Object'Class;
+      Found     : out Boolean)
+   is
+      use type Ada.Streams.Stream_Element_Offset;
+      package Reader_Client renames
+        Rose.Interfaces.Streams.Releasable_Reader.Client;
+
+      Index : constant Natural := Directory.Find_Entry (List_Name);
+   begin
+      Found := Index /= 0;
+      if not Found then
+         return;
+      end if;
+
+      declare
+         File   : Rose.Interfaces.Files.File.File_Object'Class :=
+           Directory.Get_Ordinary_File (Index);
+         Size   : constant Ada.Streams.Stream_Element_Offset :=
+           Ada.Streams.Stream_Element_Offset'Min
+             (NTP.Server_Lists.Max_Size,
+              Ada.Streams.Stream_Element_Offset (File.Size));
+         Bytes  : Ada.Streams.Stream_Element_Array (1 .. Size);
+         Reader : Rose.Interfaces.Streams.Releasable_Reader
+           .Releasable_Reader_Object'Class := File.Open_Reader;
+         Next   : Ada.Streams.Stream_Element_Offset := 1;
+         Last   : Ada.Streams.Stream_Element_Offset;
+      begin
+         Rose.Interfaces.Files.File.Client.Close
+           (Rose.Interfaces.Files.File.Client.File_Client (File));
+         while Next <= Size loop
+            Reader.Read (Bytes (Next .. Size), Last);
+            exit when Last < Next;
+            Next := Last + 1;
+         end loop;
+         Reader_Client.Close (Reader_Client.Releasable_Reader_Client (Reader));
+
+         declare
+            Text : String (1 .. Natural (Next - 1));
+         begin
+            for I in Text'Range loop
+               Text (I) := Character'Val
+                 (Bytes (Ada.Streams.Stream_Element_Offset (I)));
+            end loop;
+            NTP.Server_Lists.Parse (Text, Defaults, Default_Count);
+         end;
+      end;
+   end Read_List;
+
    ----------------
    -- Read_State --
    ----------------
@@ -613,7 +773,7 @@ package body NTP.Server is
       Version : Rose.Words.Word_32;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 | Format then
          raise Rose.Replacement.Bad_State with "ntp: unknown format";
       end if;
 
@@ -621,6 +781,10 @@ package body NTP.Server is
       Boolean'Read (Stream, Started);
       Boolean'Read (Stream, Restore_Pending);
       NTP.Polling.Poller'Read (Stream, Poller);
+      if Version >= 2 then
+         Rose.Objects.Capability_Identifier'Read (Stream, Admin_Id);
+         Has_Admin_Id := True;
+      end if;
 
       Taken_Over := True;
    end Read_State;
@@ -632,33 +796,9 @@ package body NTP.Server is
    procedure Refresh_Servers is
       Names : NTP.Polling.Name_Array
                 (1 .. NTP.Polling.Max_Servers + Defaults'Length);
-      Count : Natural := 0;
+      Count : Natural;
    begin
-      begin
-         for I in 1 .. Status.Time_Server_Count loop
-            exit when Count = NTP.Polling.Max_Servers;
-            declare
-               Name : constant String := Status.Time_Server (I);
-            begin
-               if Name'Length in 1 .. NTP.Polling.Max_Name_Length then
-                  Count := Count + 1;
-                  Names (Count) := NTP.Polling.To_Name (Name);
-               end if;
-            end;
-         end loop;
-      exception
-         when others =>
-
-            --  net may be between restores, or gone: ask the defaults.
-
-            null;
-      end;
-
-      for Name of Defaults (1 .. Default_Count) loop
-         Count := Count + 1;
-         Names (Count) := Name;
-      end loop;
-
+      Gather_Servers (Names, Count);
       NTP.Polling.Set_Servers (Poller, Names (1 .. Count));
    end Refresh_Servers;
 
@@ -713,9 +853,102 @@ package body NTP.Server is
       --  and dns take their own notices, so ntp asks neither now, and
       --  starts the round at a timer's signal.
 
+      Timer_Due := NTP.Polling.Moment'Last;
+      Start_Again;
+   end Restored;
+
+   -------------
+   -- Servers --
+   -------------
+
+   overriding function Servers
+     (Item : in out Admin_Object)
+      return String
+   is
+      pragma Unreferenced (Item);
+      Names : NTP.Polling.Name_Array
+                (1 .. NTP.Polling.Max_Servers + Defaults'Length);
+      Count : Natural;
+
+      function Lines (First : Positive) return String
+      is (if First > Count then ""
+          else NTP.Polling.Image (Names (First)) & ASCII.LF
+               & Lines (First + 1));
+
+   begin
+      if not Defaults_Loaded then
+         Load_Defaults;
+      end if;
+      Gather_Servers (Names, Count);
+      return Lines (1);
+   end Servers;
+
+   -----------------
+   -- Set_Servers --
+   -----------------
+
+   overriding procedure Set_Servers
+     (Item : in out Admin_Object;
+      List : String)
+   is
+      pragma Unreferenced (Item);
+
+      --  List is the request's buffer, so copy it before ntp calls the
+      --  settings' directory.
+
+      Text : constant String (1 .. List'Length) := List;
+   begin
+      if not Has_Settings then
+         raise Constraint_Error with "ntp: the settings can't be written";
+      elsif Text'Length > NTP.Server_Lists.Max_Size then
+         raise Constraint_Error with "ntp: the list is too long";
+      elsif NTP.Server_Lists.First_Bad_Line (Text) /= 0 then
+         raise Constraint_Error
+           with "ntp: line"
+           & Natural'Image (NTP.Server_Lists.First_Bad_Line (Text))
+           & " of the list isn't a server";
+      end if;
+
+      if Text'Length = 0 then
+         begin
+            Settings_Client.Delete_File (Settings, List_Name);
+         exception
+            when others =>
+
+               --  There was no setting.
+
+               null;
+         end;
+      else
+
+         --  The list is written as a new version, which Close commits
+         --  (ADR 0026).
+
+         declare
+            File : Ada.Text_IO.File_Type;
+         begin
+            Ada.Text_IO.Create
+              (File, Ada.Text_IO.Out_File,
+               "//" & Settings_Name & "/" & List_Name);
+            Ada.Text_IO.Put (File, Text);
+            if Text (Text'Last) /= ASCII.LF then
+               Ada.Text_IO.New_Line (File);
+            end if;
+            Ada.Text_IO.Close (File);
+         end;
+      end if;
+
+      Start_Again;
+   end Set_Servers;
+
+   -----------------
+   -- Start_Again --
+   -----------------
+
+   procedure Start_Again is
+   begin
       Restore_Pending := True;
       Defaults_Loaded := False;
-      Timer_Due := NTP.Polling.Moment'Last;
 
       declare
          Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
@@ -723,7 +956,7 @@ package body NTP.Server is
       begin
          Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
       end;
-   end Restored;
+   end Start_Again;
 
    -----------------
    -- Start_Round --
@@ -823,6 +1056,15 @@ package body NTP.Server is
          end;
    end Step;
 
+   ----------------------------
+   -- Time_Servers_Admin_Cap --
+   ----------------------------
+
+   overriding function Time_Servers_Admin_Cap
+     (Item : in out Admin_Object)
+      return Rose.Capabilities.Capability
+   is (Admin_Server.Cap_Of (Context, Item));
+
    -----------------
    -- Write_State --
    -----------------
@@ -841,6 +1083,8 @@ package body NTP.Server is
       Boolean'Write (Stream, Started);
       Boolean'Write (Stream, Restore_Pending);
       NTP.Polling.Poller'Write (Stream, Poller);
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Admin_Server.Identifier_Of (Context, The_Admin'Access));
    end Write_State;
 
 end NTP.Server;

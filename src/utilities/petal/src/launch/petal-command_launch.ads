@@ -13,6 +13,15 @@ package Petal.Command_Launch is
    --  commands with the Entropy.Random_Service role, or the null
    --  cap if there is none (ADR 0016; #1874).
 
+   procedure Add_Secure_Scheme;
+   --  Make petal's https scheme, after Set_Registry and the session's
+   --  Set_System: from its Remote_Hosts and Resolver, as the http scheme
+   --  is, and the default trust anchors, the Mozilla root bundle in
+   --  //library/rose-core/roots.pem (ADR 0071, section 3; #1866).
+   --  Without a network, http, or the bundle, or if http refuses, petal
+   --  has no https scheme, and refuses https words as it refuses any
+   --  scheme it doesn't know.
+
    procedure Set_Sink (Sink : Rose.Capabilities.Capability);
    --  The random driver's Entropy.Sink, which petal gives the commands
    --  with the Entropy.Sink_Service role, or the null cap if there is

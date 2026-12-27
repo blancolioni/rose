@@ -233,6 +233,11 @@ jobs:
       # The checkpoint of the series' first release, restored by this
       # build (#737). It passes with a message until that release has a
       # fixture.
+      # ntp against two servers on the host, which set, refuse and restore
+      # the clock (#1885).
+      - name: NTP boot test
+        run: make test-ntp-boot
+
       - name: Restore test
         run: make test-restore
 

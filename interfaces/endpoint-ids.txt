@@ -242,6 +242,7 @@
 16#BA42_7501_27ED_7B25#  rose.interfaces.network.host.echo(in natural) return natural
 16#C14C_77D3_CB14_C056#  interface rose.interfaces.network.http
 16#9062_B2A6_7D9F_BD35#  rose.interfaces.network.http.get_scheme(in interface rose.interfaces.network.remote_hosts; in interface rose.interfaces.network.resolver) return interface rose.interfaces.files.scheme
+16#12DC_6E50_C03B_891D#  rose.interfaces.network.http.get_secure_scheme(in interface rose.interfaces.network.remote_hosts; in interface rose.interfaces.network.resolver; in interface rose.interfaces.streams.readable) return interface rose.interfaces.files.scheme
 16#7035_DEFE_0818_4DB2#  interface rose.interfaces.network.listener
 16#47BD_EC9E_EB50_A149#  rose.interfaces.network.listener.accept_connection return interface rose.interfaces.network.connection
 16#C345_08EC_A2EE_79D4#  interface rose.interfaces.network.local_port
@@ -268,6 +269,7 @@
 16#30F1_43C5_5115_4D50#  interface rose.interfaces.packages.installed
 16#06E5_BB8C_CD2A_5FEA#  rose.interfaces.packages.installed.installed_at(in positive) return string
 16#CE90_71AE_1169_8111#  rose.interfaces.packages.installed.library(in string; in string) return interface rose.interfaces.files.directory
+16#410D_FBED_3C90_FCB4#  rose.interfaces.packages.installed.need_at(in positive) return string
 16#1D1B_BD59_BBE6_3D70#  interface rose.interfaces.packages.maintenance
 16#CE62_97D6_C467_7339#  rose.interfaces.packages.maintenance.install(in interface rose.interfaces.files.file)
 16#4C30_9832_868B_5D7A#  rose.interfaces.packages.maintenance.remove(in string; in string)
@@ -561,6 +563,9 @@
 16#C3CB_0208_EF55_067F#  rose.interfaces.time.clock_admin.set_realtime(in word_64)
 16#2BB6_783A_5302_0901#  interface rose.interfaces.time.clock_sync
 16#D50A_9AC7_1DFA_B400#  rose.interfaces.time.clock_sync.correct_realtime(in rose.interfaces.core.units.duration)
+16#1E39_D5C3_0E6B_3783#  interface rose.interfaces.time.time_servers_admin
+16#EF24_832A_5BE1_D7AE#  rose.interfaces.time.time_servers_admin.set_servers(in string)
+16#CEEA_8C2A_9D19_80C7#  rose.interfaces.time.time_servers_admin.servers return string
 16#97DC_C704_61BE_AA5D#  interface rose.interfaces.time.timeout
 16#172E_BA9D_3563_F105#  rose.interfaces.time.timeout.on_timeout
 16#E56F_1E36_CFE6_9515#  interface rose.interfaces.time.timer

@@ -223,6 +223,13 @@ package body Rose.Command_Signatures is
                      Name_Last : Natural := Field.Last;
                      Number    : Positive := Field.First;
                   begin
+                     --  Petal parses each command into the same Signature,
+                     --  so the record starts again: a category, optional
+                     --  or library left by the last command's role at this
+                     --  index would otherwise be this role's (#2082).
+
+                     Role := (others => <>);
+
                      --  "system <name> <index>", or "cap <role> <interface>
                      --  <index>": the name is the first word, and the index
                      --  the last.

@@ -70,18 +70,36 @@ package body Http_Server is
       Resolver : in out Rose.Interfaces.Network.Resolver
         .Resolver_Object'Class)
       return Rose.Interfaces.Files.Scheme.Scheme_Object'Class;
-   --  A new scheme, which keeps Hosts and Resolver.
+   --  A new http scheme, which keeps Hosts and Resolver.
+
+   overriding function Get_Secure_Scheme
+     (Item     : in out Http_Object;
+      Hosts    : in out Rose.Interfaces.Network.Remote_Hosts
+        .Remote_Hosts_Object'Class;
+      Resolver : in out Rose.Interfaces.Network.Resolver
+        .Resolver_Object'Class;
+      Anchors  : in out Rose.Interfaces.Streams.Readable
+        .Readable_Object'Class)
+      return Rose.Interfaces.Files.Scheme.Scheme_Object'Class;
+   --  A new https scheme, which keeps Hosts, Resolver and Anchors. Raises
+   --  if Anchors is null.
 
    The_Http : aliased Http_Object;
 
-   --  A scheme, made from one program's Remote_Hosts and Resolver.
+   --  A scheme, made from one program's Remote_Hosts and Resolver, and,
+   --  for https, the trust anchors it was given (ADR 0071, section 3).
 
    type Scheme_Object is
      limited new Scheme_Server.Scheme_Interface with
       record
          Hosts    : Rose.Capabilities.Capability;
          Resolver : Rose.Capabilities.Capability;
+         Anchors  : Rose.Capabilities.Capability;
       end record;
+
+   function Is_Secure (Scheme : Scheme_Object'Class) return Boolean
+   is (Scheme.Anchors /= Rose.Capabilities.Null_Capability);
+   --  Whether Scheme is https, which only an https scheme has anchors for.
 
    overriding function Scheme_Cap
      (Item : in out Scheme_Object)
@@ -93,9 +111,9 @@ package body Http_Server is
       Reference : String)
       return Rose.Interfaces.Streams.Readable.Readable_Object'Class;
    --  The URL object for Reference, which is made the first time that
-   --  this scheme is asked for it. Raises if Reference isn't an http URL,
-   --  if its host doesn't resolve or isn't in the scheme's Remote_Hosts,
-   --  or if there is no network.
+   --  this scheme is asked for it. Raises if Reference isn't a URL of
+   --  this scheme, http or https, if its host doesn't resolve or isn't in
+   --  the scheme's Remote_Hosts, or if there is no network.
 
    type Scheme_Access is access all Scheme_Object;
 
@@ -140,8 +158,10 @@ package body Http_Server is
    procedure Delete (Cap : in out Rose.Capabilities.Capability);
    --  Delete Cap, if it isn't null, and make it null.
 
-   Format : constant Rose.Words.Word_32 := 1;
-   --  The version of this server's part of the state (#1094).
+   Format : constant Rose.Words.Word_32 := 2;
+   --  The version of this server's part of the state (#1094). Format 2
+   --  names each https scheme's anchors (#1866); Format 1, which had
+   --  none, is still read, and its schemes are http.
 
    Taken_Over : Boolean := False;
    --  Read_State has read the state of the version that this one takes
@@ -237,6 +257,12 @@ package body Http_Server is
       if Parsed.Failure /= Http.URLs.None then
          raise Constraint_Error with
            "http: '" & Reference & "': " & Http.URLs.Image (Parsed.Failure);
+      elsif Parsed.Secure and then not Is_Secure (Item) then
+         raise Constraint_Error with
+           "http: '" & Reference & "': an https URL, for the https scheme";
+      elsif Is_Secure (Item) and then not Parsed.Secure then
+         raise Constraint_Error with
+           "http: '" & Reference & "': an http URL, for the http scheme";
       elsif Item.Hosts = Rose.Capabilities.Null_Capability then
          raise Constraint_Error with "http: no network";
       end if;
@@ -331,13 +357,50 @@ package body Http_Server is
       Scheme : constant Scheme_Access :=
         new Scheme_Object'
           (Hosts    => Hosts.Remote_Hosts_Cap,
-           Resolver => Resolver.Resolver_Cap);
+           Resolver => Resolver.Resolver_Cap,
+           Anchors  => Rose.Capabilities.Null_Capability);
    begin
       Scheme_Server.Attach (Context, Scheme);
       Schemes.Append (Scheme);
       return Rose.Interfaces.Files.Scheme.Client.From_Cap
         (Scheme.Scheme_Cap);
    end Get_Scheme;
+
+   -----------------------
+   -- Get_Secure_Scheme --
+   -----------------------
+
+   overriding function Get_Secure_Scheme
+     (Item     : in out Http_Object;
+      Hosts    : in out Rose.Interfaces.Network.Remote_Hosts
+        .Remote_Hosts_Object'Class;
+      Resolver : in out Rose.Interfaces.Network.Resolver
+        .Resolver_Object'Class;
+      Anchors  : in out Rose.Interfaces.Streams.Readable
+        .Readable_Object'Class)
+      return Rose.Interfaces.Files.Scheme.Scheme_Object'Class
+   is
+      pragma Unreferenced (Item);
+      Anchors_Cap : constant Rose.Capabilities.Capability :=
+        Anchors.Readable_Cap;
+   begin
+      if Anchors_Cap = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error with "http: https needs trust anchors";
+      end if;
+
+      declare
+         Scheme : constant Scheme_Access :=
+           new Scheme_Object'
+             (Hosts    => Hosts.Remote_Hosts_Cap,
+              Resolver => Resolver.Resolver_Cap,
+              Anchors  => Anchors_Cap);
+      begin
+         Scheme_Server.Attach (Context, Scheme);
+         Schemes.Append (Scheme);
+         return Rose.Interfaces.Files.Scheme.Client.From_Cap
+           (Scheme.Scheme_Cap);
+      end;
+   end Get_Secure_Scheme;
 
    -----------------
    -- Open_Reader --
@@ -372,6 +435,7 @@ package body Http_Server is
             Service         => Item.Service,
             Host            => To_String (Item.Host_Field),
             Path            => To_String (Item.Target),
+            Anchors         => Item.Scheme.Anchors,
             Output          => Output);
       exception
          when others =>
@@ -403,7 +467,7 @@ package body Http_Server is
       Count   : Natural;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 | Format then
          raise Rose.Replacement.Bad_State with "http: unknown format";
       end if;
 
@@ -419,7 +483,11 @@ package body Http_Server is
             Schemes.Append
               (new Scheme_Object'
                  (Hosts    => Named.Cap (Scheme_Name (Index, "hosts")),
-                  Resolver => Named.Cap (Scheme_Name (Index, "resolver"))));
+                  Resolver => Named.Cap (Scheme_Name (Index, "resolver")),
+                  Anchors  =>
+                    (if Version = 1
+                     then Rose.Capabilities.Null_Capability
+                     else Named.Cap (Scheme_Name (Index, "anchors")))));
          end;
       end loop;
 
@@ -494,7 +562,8 @@ package body Http_Server is
       Rose.Objects.Capability_Identifier'Write
         (Stream, Root_Server.Identifier_Of (Context, The_Http'Access));
 
-      --  Each scheme's identifier, and its caps by name.
+      --  Each scheme's identifier, and its caps by name: an https
+      --  scheme's anchors too, which make it https.
 
       Natural'Write (Stream, Natural (Schemes.Length));
       for Index in 1 .. Schemes.Last_Index loop
@@ -502,6 +571,7 @@ package body Http_Server is
            (Stream, Scheme_Server.Identifier_Of (Context, Schemes (Index)));
          Add (Scheme_Name (Index, "hosts"), Schemes (Index).Hosts);
          Add (Scheme_Name (Index, "resolver"), Schemes (Index).Resolver);
+         Add (Scheme_Name (Index, "anchors"), Schemes (Index).Anchors);
       end loop;
 
       --  Each URL's identifier, the index of its scheme, its host field

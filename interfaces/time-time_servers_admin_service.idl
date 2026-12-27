@@ -1,0 +1,6 @@
+--  Setting the time servers that ntp asks (ADR 0072, section 5; #1885),
+--  which needs the authority of the time category: sudo time
+--  time_servers NAME...
+
+role Time.Time_Servers_Admin_Service : Time.Time_Servers_Admin
+  with Category => "time";

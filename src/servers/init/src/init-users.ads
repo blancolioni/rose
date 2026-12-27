@@ -81,7 +81,8 @@ package Init.Users is
       Status     : Rose.Capabilities.Capability;
       Resolver   : Rose.Capabilities.Capability;
       Clock_Sync : Rose.Capabilities.Capability;
-      Started    : out Boolean);
+      Settings   : Rose.Capabilities.Capability;
+      Admin      : out Rose.Capabilities.Capability);
    --  Launch ntp, the NTP client (ADR 0072, #1884), with the roles that
    --  src/drivers/ntp/rose-core-ntp.idl declares: Cap_Sets, the cap set
    --  server's Constructor, for its handover; Random, random's
@@ -89,10 +90,12 @@ package Init.Users is
    --  Resolver, dns's; and Clock_Sync, the clock's, which no one else is
    --  given (ADR 0072, section 3). Its argument Library is the library's
    --  rose-core directory, read-only, whose ntp-servers file is the
-   --  default list.
-   --  Started is False if a cap is missing, or ntp can't be launched.
-   --  Its Replaceable result is deleted, as an update finds it for
-   --  itself.
+   --  default list, and Settings, which stays the caller's, the library's
+   --  rose-core/settings, writable, where it keeps the administrator's
+   --  list (#1885). Admin is its Time.Time_Servers_Admin, which sets that
+   --  list, or the null cap if a cap is missing, or ntp can't be
+   --  launched. Its Replaceable result is deleted, as an update finds it
+   --  for itself.
 
    function Find_Commands
      (Registry : Rose.Capabilities.Capability)
@@ -342,6 +345,7 @@ package Init.Users is
       Local_Ports     : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
       Zones_Admin     : Rose.Capabilities.Capability;
+      Servers_Admin   : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability);
    --  Launch rights, the rights broker (ADR 0021), as a command, and
@@ -358,7 +362,10 @@ package Init.Users is
    --  section 2; #2192), or the null cap if packages isn't running.
    --  Zones_Admin is zones's, which it holds as its Zones_Admin_Service
    --  role (ADR 0079, section 8; #2161), or the null cap if zones isn't
-   --  running. They are the caps of its roles, as
+   --  running. Servers_Admin is ntp's Time.Time_Servers_Admin, which it
+   --  holds as its Time_Servers_Admin_Service role (ADR 0072, section 5;
+   --  #1885), or the null cap if ntp isn't running. They are the caps of
+   --  its roles, as
    --  src/utilities/rights/rose-core-rights.idl declares them.
 
    function Allow

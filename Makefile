@@ -102,6 +102,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose-core/login.html \
     rose-core/login.css \
     rose-core/ntp-servers \
+    rose-core/roots.pem \
     time-zones
 GENERATED_LIBRARY_DIR=build/library-generated
 # The tz database (ADR 0079, section 2; #2155): the source release that
@@ -123,10 +124,12 @@ LEANDER_VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' \
 LEANDER_PACKAGE=build/packages/$(ARCH)/language-leander-$(LEANDER_VERSION).zip
 PACKAGE_TEST_KEY=build/package-keys/test
 # The packages that init's packages test installs, the first, and refuses,
-# the others (#2193), and the key that the packages server doesn't trust,
-# which signs one of them.
+# the others (#2193), the two that test-boot gives florist (#2082), and
+# the key that the packages server doesn't trust, which signs one of them.
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
-    package-test-other-key.zip package-test-other-target.zip
+    package-test-other-key.zip package-test-other-target.zip \
+    rose-core-package-needs-test-1.0.0.zip \
+    rose-core-package-missing-test-1.0.0.zip
 PACKAGE_OTHER_KEY=build/package-keys/other
 # $(call idl_version,FILE) is the Version that the package in the IDL
 # file FILE gives. A package's archive has its package's version, so that
@@ -272,6 +275,7 @@ all:
     test-x509 \
     test-random \
     test-random-boot \
+    test-ntp-boot \
     test-store \
     test-ps2 \
     test-net \
@@ -597,14 +601,12 @@ test-tls:
 	    && ./obj/tls_test vectors
 
 # Rose.TLS.Client against real servers (#1864), over the host's network
-# and with its own CA bundle, asking each for /.  CI doesn't run it, as
-# it needs the network; a server that won't speak TLS 1.3 with X25519
-# fails with handshake_failure (alert 40) received.
+# and with the root bundle that Rose installs (#1866), asking each for /.
+# CI doesn't run it, as it needs the network; a server that won't speak
+# TLS 1.3 with X25519 fails with handshake_failure (alert 40) received.
 TLS_LIVE_HOSTS ?= www.google.com example.com github.com rose-os.org \
     letsencrypt.org www.kernel.org cloudflare.com
-TLS_CA_BUNDLE ?= $(firstword $(wildcard \
-    /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
-    /etc/ssl/certs/ca-certificates.crt))
+TLS_CA_BUNDLE ?= $(CURDIR)/src/drivers/http/library/roots.pem
 
 test-tls-live:
 	cd src/tests/tls && gprbuild -q -P tls_test.gpr \
@@ -636,6 +638,11 @@ test-random:
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
+
+# The NTP client against two servers on the host (#1885), which the guest
+# reaches through QEMU's user-mode network (scripts/ntp-fixture.py).
+test-ntp-boot:
+	sh ./scripts/test-ntp-boot
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -985,6 +992,16 @@ $(GENERATED_LIBRARY_DIR)/rose-core/ntp-servers: \
 	mkdir -p $(dir $@)
 	cp $< $@
 
+# The default trust anchors of petal's https scheme (ADR 0071, section 3;
+# #1866): the Mozilla root bundle, as curl extracts it, which
+# scripts/update-roots refreshes. In the same directory, so that the
+# install makes no directory for it.
+
+$(GENERATED_LIBRARY_DIR)/rose-core/roots.pem: \
+    src/drivers/http/library/roots.pem
+	mkdir -p $(dir $@)
+	cp $< $@
+
 # Leander's own Haskell tests, which test-boot runs with the leander
 # command (#1487).
 
@@ -1086,7 +1103,7 @@ $(PACKAGE_TEST_KEY).key:
 # Rose.Core.Package_Test, whose commands are a copy of echo and
 # package_probe, which petal binds the package's roles for (#2078), and
 # copies of it that are changed, signed by another key, and for the other
-# target.
+# target; and the two that florist's checks install (#2082).
 $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(PACKAGE_TESTS)) &: \
     echo package-probe $(PACKAGE_TEST_KEY).key scripts/make-test-packages \
     scripts/make-package scripts/package-format.py
@@ -1188,6 +1205,7 @@ scheme: raven-library
 zip: zip-library trees-library
 zip_view: zip-library trees-library
 zones: zip-library
+florist: zip-library
 media: fat-library trees-library
 notes: ui-library
 login: ui-library
