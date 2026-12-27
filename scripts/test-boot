@@ -5,19 +5,19 @@
 #
 # ISO is the install image, images/ARCH/rose.iso by default. The test:
 #
-#   0. boots the install media on a machine with half of MIN_MEMORY (32 MB
+#   0. boots the install media on a machine with half of MIN_MEMORY (48 MB
 #      on i686), which the kernel has to refuse, saying how much memory
 #      Rose needs (#1346);
 #   1. installs Rose on a new disk, waits for the install to finish, and
 #      checks that init's derive test (#116), swap test (#862) and bind
 #      test (#2021) passed,
-#      that hold_pages filled its 96 MiB (#975), and that hold_caps made
+#      that hold_pages filled its pages (#975), and that hold_caps made
 #      its 2,000 caps (#1924);
 #   2. boots from the disk, which restores the checkpoint, checks that the
 #      kernel restored the derivation records that init gave hold_derived,
 #      and that a restored process names them, and that hold_derived
 #      found its derived capability working and revoked by rescinding its
-#      parent (#691), that hold_pages found its 96 MiB intact (#975),
+#      parent (#691), that hold_pages found its pages intact (#975),
 #      that hold_cap_set found its cap set intact (#825, #1310), that
 #      hold_caps found its 2,000 caps intact (#1924), and
 #      that hold_timer's timer fired after the restore (#1378), and
@@ -69,7 +69,7 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 # test can look for it there (#1059).
 first_password=k9ojx3wq
 
-# Rose needs Rose.Limits.Min_Memory_MB, MIN_MEMORY (64 MB on i686, 128 on
+# Rose needs Rose.Limits.Min_Memory_MB, MIN_MEMORY (96 MB on i686, 128 on
 # x86_64), and the kernel refuses to boot a machine with less, before it
 # starts anything (#1346): one with half as much is refused.
 small=$((MIN_MEMORY / 2))
@@ -151,10 +151,11 @@ fi
 grep -q "packages test: done: ok" "$CONSOLE" \
     || fail "init's packages test did not finish"
 
-# Hold_pages fills 96 MiB, more than the machine has, during the install
-# (#975).
+# Hold_pages fills one and a half times MIN_MEMORY, more than the
+# machine has, during the install (#975).
+held_pages=$((MIN_MEMORY * 384))
 grep "hold_pages:" "$CONSOLE" | tail -1
-grep -q "hold_pages: filled 24576 pages: ok" "$CONSOLE" \
+grep -q "hold_pages: filled $held_pages pages: ok" "$CONSOLE" \
     || fail "hold_pages did not fill its pages at the install"
 
 # Hold_caps makes 2,000 caps, more than restore could read for one
@@ -363,7 +364,7 @@ grep -q "hold_home: restored: the replaced user has its name" "$CONSOLE" \
 wait_for_console "hold_pages: restore 1:" 300 \
     || fail "hold_pages did not report the restore"
 grep "hold_pages: restore 1:" "$CONSOLE" | tail -1
-grep -q "hold_pages: restore 1: 24576 pages intact" "$CONSOLE" \
+grep -q "hold_pages: restore 1: $held_pages pages intact" "$CONSOLE" \
     || fail "hold_pages found its pages wrong after the restore"
 
 # Keys typed during a checkpoint reach petal while it runs (#1336).
@@ -555,9 +556,12 @@ echo stick listed
         "$mark" || fail "usb-uhci did not see the USB mouse unplugged"
     wait_for_console "usb-hid: mouse 0627:0001: .*: its input source released" \
         30 "$mark" || fail "usb-hid did not release the unplugged mouse's source"
+    # Usb raises the signal before it says so, so its report can come
+    # after usb-hid's: in the nightly of 2026-12-27 it came just after
+    # a check that looked only once.
+    wait_for_console "usb: controller 1 interface .*: removed, and handler . signalled" \
+        30 "$mark" || fail "usb did not signal usb-hid that the mouse had gone"
     console_since "$mark" | grep "usb\(-uhci\|-hid\)\?:"
-    console_since "$mark" | grep -q "usb: controller 1 interface .*: removed, and handler . signalled" \
-        || fail "usb did not signal usb-hid that the mouse had gone"
     mark=$(wc -l < "$CONSOLE")
     monitor "device_add usb-mouse,bus=uhci0.0,port=2,id=usbmouse"
     wait_for_console "usb-hid: mouse 0627:0001: an input source, polling endpoint 8.: ok" \
@@ -1012,6 +1016,38 @@ in_section "reads records, and the command before it writes text" \
 check_section pipe-code-point-refused 30
 in_section "reads records, and the command before it writes text" \
     || { show_section; fail "code_point_test | sort name was not refused"; }
+
+# time runs the rest of the line, a command or a pipeline, and then says
+# how long it took, to the microsecond (#1837). The clock adds the time
+# since the latest tick, from the time-stamp counter, to the ticks: a
+# reading in whole ticks of 10_000_150 ns is within 90 us of a multiple
+# of 10 ms for the first 6 s, so a time further from one shows the
+# counter at work.
+echo "Timing commands"
+check_section time 60
+in_section "^Rose Version " \
+    || { show_section; fail "time cat //system/version did not run cat"; }
+in_section "^samples  *directory" \
+    || { show_section; fail "time did not run a pipeline"; }
+show_section | grep "^took "
+# The last four digits of each, the microseconds within 10 ms, without
+# leading zeros, which the shell would read as octal.
+rests=$(show_section \
+    | sed -n 's/^took [0-9][0-9]*\.[0-9][0-9]\([0-9]\{4\}\) s$/\1/p' \
+    | sed 's/^0*//; s/^$/0/' | tr '\n' ' ')
+set -- $rests
+[ $# -eq 2 ] || { show_section; fail "time did not say how long two lines took"; }
+fine=no
+for rest in "$@"; do
+    [ "$rest" -ge 100 ] && [ "$rest" -le 9900 ] && fine=yes
+done
+[ "$fine" = yes ] \
+    || fail "time's readings are whole ticks: the clock has no finer time"
+in_section "^Usage: time COMMAND" \
+    || { show_section; fail "time with no command did not say how to use it"; }
+in_section "time: a job in the background can't be timed" \
+    || { show_section; fail "time did not refuse a background job"; }
+
 check_section pipe-closed 60
 in_section "^closed done" \
     || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }

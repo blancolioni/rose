@@ -20,6 +20,8 @@ src/drivers/usb-uhci/src/usb_uhci-host.adb        no instruction: a memory clobb
 src/kernel/rose-kernel-panic.adb                  cli, hlt and jmp
 src/library/kernelapi/devices/rose-devices-gpt.adb rdtsc, into two 32-bit halves
 src/servers/ata/src/ata-timings.adb             rdtsc, into two 32-bit halves
+src/drivers/clock/src/clock-server.adb          rdtsc, into two 32-bit halves
+src/kernel/rose-kernel-clock.adb                rdtsc, into two 32-bit halves
 src/library/rose/rose-random.adb                  rdrand and rdseed into 32 bits, cpuid, rdtsc
 "
 
