@@ -295,51 +295,62 @@ package body Init.Calls is
          return Null_Capability;
       end if;
 
-      Params.Cap := Cap;
-      Params.Control.Flags := (Send             => True,
-                               Send_Words       => True,
-                               Recv_Words       => True,
-                               Recv_Caps        => True,
-                               Send_Caps        => False,
-                               Block            => True,
-                               Create_Reply_Cap => True,
-                               others           => False);
-      Params.Control.Last_Sent_Word := 2;
-      Params.Data (0) := Module_Index;
-      Params.Data (1) := Priority;
-      Params.Data (2) := Rose.Words.Word (Oid);
+      --  When its heap is low, the kernel asks mem for more, and holds
+      --  the launch until mem answers; then it says Request_Would_Block,
+      --  and init launches the module again, with a new cap set (#2304).
 
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
+      loop
+         Set_Caps := (others => 0);
+         Params := (others => <>);
+         Params.Cap := Cap;
+         Params.Control.Flags := (Send             => True,
+                                  Send_Words       => True,
+                                  Recv_Words       => True,
+                                  Recv_Caps        => True,
+                                  Send_Caps        => False,
+                                  Block            => True,
+                                  Create_Reply_Cap => True,
+                                  others           => False);
+         Params.Control.Last_Sent_Word := 2;
+         Params.Data (0) := Module_Index;
+         Params.Data (1) := Priority;
+         Params.Data (2) := Rose.Words.Word (Oid);
 
-      --  Without a cap set, the caps go in the launch itself, which
-      --  carries at most four with Create_Endpoint (#234); scripts/make-init
-      --  checks boot.yaml for that.
+         Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
 
-      if Create_Cap_Set = Null_Capability then
-         for Launch_Cap of Launch_Caps loop
-            Rose.System_Calls.Send_Cap (Params, Launch_Cap);
+         --  Without a cap set, the caps go in the launch itself, which
+         --  carries at most four with Create_Endpoint (#234);
+         --  scripts/make-init checks boot.yaml for that.
+
+         if Create_Cap_Set = Null_Capability then
+            for Launch_Cap of Launch_Caps loop
+               Rose.System_Calls.Send_Cap (Params, Launch_Cap);
+            end loop;
+         else
+            declare
+               No_Arguments : Array_Of_Words (1 .. 0);
+               Cap_Set : constant Rose.Capabilities.Capability :=
+                                Call (Create_Cap_Set, No_Arguments);
+               Members      : Rose.Capabilities.Capability_Array (1 .. 3);
+               Append       : Rose.Capabilities.Capability renames Members (1);
+               Get_Cap      : Rose.Capabilities.Capability renames Members (2);
+            begin
+               Rose.System_Calls.Bind_Caps (Cap_Set, Set_Member_Ids, Members);
+               Set_Caps := (Cap_Set, Append, Get_Cap, Members (3));
+               Append_Each (Append, Launch_Caps);
+               Rose.System_Calls.Send_Cap (Params, Get_Cap);
+
+            end;
+         end if;
+
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         for Set_Cap of Set_Caps loop
+            Rose.System_Calls.Delete_Cap (Set_Cap);
          end loop;
-      else
-         declare
-            No_Arguments : Array_Of_Words (1 .. 0);
-            Cap_Set : constant Rose.Capabilities.Capability :=
-                             Call (Create_Cap_Set, No_Arguments);
-            Members      : Rose.Capabilities.Capability_Array (1 .. 3);
-            Append       : Rose.Capabilities.Capability renames Members (1);
-            Get_Cap      : Rose.Capabilities.Capability renames Members (2);
-         begin
-            Rose.System_Calls.Bind_Caps (Cap_Set, Set_Member_Ids, Members);
-            Set_Caps := (Cap_Set, Append, Get_Cap, Members (3));
-            Append_Each (Append, Launch_Caps);
-            Rose.System_Calls.Send_Cap (Params, Get_Cap);
 
-         end;
-      end if;
-
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      for Set_Cap of Set_Caps loop
-         Rose.System_Calls.Delete_Cap (Set_Cap);
+         exit when not Params.Control.Flags (Error)
+           or else Params.Control.Error /= Request_Would_Block;
       end loop;
 
       --  The kernel's reply has a copy cap for the new process (#115).
