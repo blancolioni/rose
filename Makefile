@@ -232,6 +232,8 @@ all:
     check-machine-code \
     check-arch-dirs \
     check-sdk-boundary \
+    sdk \
+    test-sdk \
     check-install-list \
     install-list \
     install-packages \
@@ -352,6 +354,17 @@ check-arch-dirs:
 # in projects/sdk-units.txt. It reads only sources, so it needs no build.
 check-sdk-boundary:
 	python3 ./scripts/check-sdk-boundary
+
+# The rose-sdk archive for ARCH (ADR 0076, #2241), from the built tree:
+# build/sdk/rose-sdk-VERSION-ARCH.tar.xz, which a program outside the
+# tree is built against. A release makes it for each architecture and
+# attaches both to its GitHub release. test-sdk builds delve outside the
+# tree against it, and checks that it is identical to the tree's build.
+sdk:
+	IDLE=$(IDLE) sh ./scripts/make-sdk
+
+test-sdk:
+	IDLE=$(IDLE) sh ./scripts/test-sdk
 
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
