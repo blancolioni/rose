@@ -1879,6 +1879,11 @@ wait_for_prompt 60 "$checks_mark" \
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 if [ "$NETWORK_CARD" != none ]; then
+    # TLS refuses every certificate while the clock isn't trusted, as it
+    # isn't after a restore until ntp's first round (ADR 0071, section 5),
+    # so the https checks below set it first, from the host's.
+    type_text "sudo time set_date $(date -u +%Y-%m-%dT%H:%M:%SZ)
+"
     echo "Pinging from the prompt"
     run_checks network
     check_section ping-remote 30
@@ -1928,6 +1933,38 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "petal has no https scheme"; }
     in_section "http_reader: https needs a host" \
         || { show_section; fail "an https transfer did not get as far as its host"; }
+
+    # A transfer over https (ADR 0071; #1867). QEMU's fixture at
+    # 10.0.2.100 port 443 (scripts/https-fixture.py) speaks TLS 1.3, and
+    # gives a certificate for the name the client asks for: good.test's,
+    # under the test CA, an expired one, good.test's for wrong.test, and
+    # one under a CA that no one trusts. https_get trusts only the test
+    # CA, and fixed_resolver, which petal's "with" gives it, sends each
+    # name to the fixture. Each refusal is written on a line of its own,
+    # after the name of the call that failed, "Streams.Releasable_Reader.
+    # Read: ", so only the part of the reason on the console's first line
+    # is matched.
+    echo "Copying over https"
+    check_section https-good 60
+    in_section "^Hello from the https fixture\." \
+        || { show_section; fail "https_get did not copy over https"; }
+    check_https_refused () {
+        # check_https_refused SECTION REASON WHAT: https_get wrote REASON,
+        # and none of the body
+        check_section "$1" 60
+        in_section "Read: http_reader: $2" \
+            || { show_section; fail "https took $3"; }
+        in_section "Hello from the https fixture" \
+            && { show_section; fail "https gave the body of $3"; }
+        return 0
+    }
+    check_https_refused https-expired "the certificate has expired" \
+        "an expired certificate"
+    check_https_refused https-wrong-host "the certificate is for another" \
+        "a certificate for another host"
+    check_https_refused https-unknown-issuer \
+        "the certificate's issuer isn't" \
+        "a certificate from an untrusted CA"
 
     # serve (#1441) is the first command that listens. It runs as a job
     # under sudo network, which the rights broker grants with net's

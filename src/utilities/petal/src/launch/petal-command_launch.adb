@@ -6520,6 +6520,8 @@ package body Petal.Command_Launch is
                   Given := Clock_Cap;
                when Timer_Service_Cap =>
                   Given := Timer_Cap;
+               when Remote_Hosts_Service_Cap =>
+                  Given := Hosts_Cap;
                when Package_State_Cap =>
                   Given :=
                     Petal.Session.Package_State
@@ -6547,6 +6549,7 @@ package body Petal.Command_Launch is
             if Result = Started
               and then Given = Rose.Capabilities.Null_Capability
               and then Role.Kind in Clock_Service_Cap | Timer_Service_Cap
+                                  | Remote_Hosts_Service_Cap
                                   | Package_State_Cap | Package_Library_Cap
                                   | Library_Role_Cap
             then

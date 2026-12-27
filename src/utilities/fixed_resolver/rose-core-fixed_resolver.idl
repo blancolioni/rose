@@ -1,0 +1,21 @@
+command Rose.Core.Fixed_Resolver
+  : Caps.Create_Endpoint, Network.Remote_Hosts_Service
+  with Summary     => "Serve a resolver that gives every name one host.",
+       Description => """
+          Fixed_Resolver is a test of https (#1867): it completes with a
+          Network.Resolver that resolves every name to 10.0.2.100, the
+          host that QEMU's user-mode network gives the boot tests'
+          fixtures (scripts/qemu-test-lib.sh), and then serves it until
+          its bank is destroyed. The host comes from its
+          Network.Remote_Hosts_Service role, so it can't give a host that
+          the network wouldn't. The boot test gives it to https_get with
+          petal's prefix "with resolver-service=fixed_resolver", so that
+          the names in the https fixture's certificates, such as
+          good.test, reach the fixture.
+          """,
+       Name        => "fixed_resolver",
+       Server      => Fixed_Resolver_Server.Start_Server
+is
+   Resolver : out Network.Resolver
+     with Help => "the resolver";
+end Rose.Core.Fixed_Resolver;
