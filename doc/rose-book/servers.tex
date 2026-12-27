@@ -499,6 +499,7 @@ Init refuses the requests for the controllers that the machine doesn't have, and
 The setting up is the USB library, \code{Rose.USB} in \code{src/library/usb}, which works through an interface to a controller, \code{Rose.USB.Controllers}: \code{usb-ohci} and \code{usb-ehci} will link it too, each with its own kind of controller.
 
 When it is restored, \code{usb-uhci} maps its pages again, takes and resets every controller again, and finds the devices from scratch, saying on the console what it found, as it does at its start: the controllers and the devices have been reset, and the DMA pages are never saved (\adr{0070}, section 5). Every interface it had is detached and reported gone, and those found again are new ones, with new keys and new caps. A new version that takes over from a running one does the same, and reports the old version's interfaces gone.
+Until \code{Restored} has started a controller again, \code{usb-uhci} touches none of its DMA pages: an interrupt on a line that the controller shares with another card, a poll or a client's call can come before it, and the pages aren't mapped yet. It tells a controller that it has started since the restore by the interrupts that it enables, which the reset cleared (\issue{2229}).
 
 \subsection{\code{net}}
 \label{_net}

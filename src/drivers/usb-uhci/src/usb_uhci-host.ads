@@ -87,6 +87,16 @@ package USB_UHCI.Host is
    --  so that the controller drops its interrupt line. Status is 0 if the
    --  interrupt wasn't the controller's.
 
+   function Is_Started (Controller : UHCI_Controller) return Boolean;
+   --  Whether Start has started the controller since the machine was
+   --  last reset, and so mapped the DMA pages: whether it has the
+   --  interrupts that Start enables. A restored usb-uhci still says
+   --  that its controllers are running, but the machine has been
+   --  reset, and the DMA pages are gone, until Restored starts them
+   --  again; an interrupt or a poll can come first (#2229). The BIOS
+   --  polls the controllers it uses, and enables none of their
+   --  interrupts.
+
    overriding function Port_Count
      (Controller : UHCI_Controller)
       return Natural;
