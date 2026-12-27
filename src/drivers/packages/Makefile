@@ -13,10 +13,18 @@ all: packages
 #
 # The keys that it trusts, and the target it was built for, are built
 # into it (Packages_Build, which make-trusted-keys writes): PACKAGE_KEYS,
-# the public keys, which are the build's test key unless a release build
-# names its release key. The top-level Makefile makes the test key first.
+# the public keys (ADR 0077, section 7; #2242). Every build trusts the
+# release keys in keys/, the current one and the next. A build that
+# isn't a release (RELEASE=yes) also trusts its own test key, which the
+# top-level Makefile makes first; a release trusts the keys in keys/
+# alone.
 
-PACKAGE_KEYS ?= $(ROOT)/build/package-keys/test.public
+RELEASE_KEYS = $(sort $(wildcard $(ROOT)/keys/*.public))
+ifeq ($(RELEASE),yes)
+PACKAGE_KEYS ?= $(RELEASE_KEYS)
+else
+PACKAGE_KEYS ?= $(ROOT)/build/package-keys/test.public $(RELEASE_KEYS)
+endif
 
 packages:
 	mkdir -p build/$(ARCH)/obj

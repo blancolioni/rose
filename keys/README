@@ -1,0 +1,32 @@
+The public halves of the keys that sign Rose's own packages (ADR 0077,
+section 7; #2242):
+
+    release.public   the release key, which signs a release's packages
+    next.public      the next key, trusted now so that it can replace the
+                     release key on systems already installed
+
+Each is the .public file that scripts/make-package-key --release writes.
+The private halves are kept offline by the maintainer, with an offline
+backup, and are never on a build machine, in CI or in a repository.
+
+Every build's packages server trusts the keys here. A build that isn't a
+release (make without RELEASE=yes) also trusts its own test key, which
+it makes in build/package-keys. A release (make RELEASE=yes) trusts these
+alone, and refuses to build if there are none.
+
+A release build is built in two steps, since the release key never comes
+to the build machine:
+
+1. make RELEASE=yes packages-for-signing, which collects the packages
+   to sign in build/packages-for-signing/ARCH.
+2. On the machine that holds the key:
+       python3 scripts/sign-packages --key RELEASE.key --output SIGNED \
+           build/packages-for-signing/ARCH/*.zip
+   then put SIGNED's archives in build/release-packages/ARCH.
+3. make RELEASE=yes, which checks them against these keys and the
+   build's own archives, and builds the ISO with them.
+
+Rotating: when the release key is retired, next.public becomes
+release.public, and a new next key is made and added. A system trusts
+the keys its packages server was built with, so an update boot (ADR
+0031) to a release that no longer lists a key removes it.
