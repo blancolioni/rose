@@ -44,14 +44,31 @@ package body Rose.Kernel.Capabilities.Boot is
          end if;
       end;
 
-      New_Pid :=
-        Rose.Kernel.Processes.Init.Load_Boot_Module
-          (Priority => Rose.Kernel.Processes.Process_Priority
-             (Params.Data (1)),
-           Module   =>
-             Rose.Kernel.Modules.Module_Index
-               (Params.Data (0)),
-           Oid         => Oid);
+      declare
+         use type Rose.Kernel.Processes.Process_Id;
+         Would_Wait : Boolean;
+      begin
+         New_Pid :=
+           Rose.Kernel.Processes.Init.Load_Boot_Module
+             (Priority => Rose.Kernel.Processes.Process_Priority
+                (Params.Data (1)),
+              Module   =>
+                Rose.Kernel.Modules.Module_Index
+                  (Params.Data (0)),
+              Oid         => Oid,
+              Would_Wait  => Would_Wait);
+
+         --  The heap is low, and mem has been asked for more: init waits
+         --  for mem's answer, and then launches the module again, as a
+         --  launch with create-process does (#2304, #1546).
+
+         if New_Pid = Rose.Kernel.Processes.Null_Process_Id
+           and then Would_Wait
+         then
+            Rose.Kernel.Processes.Wait_For_Heap (Current_Pid);
+            return;
+         end if;
+      end;
 
       Rose.Boot.Console.Put ("boot module ");
       Rose.Boot.Console.Put (Rose.Words.Word_8 (Params.Data (0)));

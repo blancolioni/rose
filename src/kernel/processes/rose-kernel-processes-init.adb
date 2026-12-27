@@ -211,13 +211,15 @@ package body Rose.Kernel.Processes.Init is
       Rose.Kernel.Processes.Queue.Queue_Process (1);
 
       declare
-         Pid : constant Rose.Kernel.Processes.Process_Id :=
-                 Load_Boot_Module
-                   (Priority    => Process_Priority'Last,
-                    Module      => Rose.Kernel.Modules.Init_Module,
-                    Oid         => Rose.Objects.Init_Object_Id);
+         Would_Wait : Boolean;
+         Pid        : constant Rose.Kernel.Processes.Process_Id :=
+                        Load_Boot_Module
+                          (Priority    => Process_Priority'Last,
+                           Module      => Rose.Kernel.Modules.Init_Module,
+                           Oid         => Rose.Objects.Init_Object_Id,
+                           Would_Wait  => Would_Wait);
       begin
-         pragma Unreferenced (Pid);
+         pragma Unreferenced (Pid, Would_Wait);
       end;
 
       Rose.Kernel.Interrupts.Set_Handler
@@ -235,7 +237,8 @@ package body Rose.Kernel.Processes.Init is
    function Load_Boot_Module
      (Priority    : Process_Priority;
       Module      : Rose.Kernel.Modules.Module_Index;
-      Oid         : Rose.Objects.Boot_Process_Object_Id)
+      Oid         : Rose.Objects.Boot_Process_Object_Id;
+      Would_Wait  : out Boolean)
       return Rose.Kernel.Processes.Process_Id
    is
       use Rose.Invocation;
@@ -515,6 +518,20 @@ package body Rose.Kernel.Processes.Init is
          Heap_Pages := Rose.Kernel.Page_Table.Directory_Pages + 3;
          Rose.Formats.ELF.Images.Scan_Program_Headers
            (Image, Count_Program_Header'Access);
+
+         declare
+            Ready : Boolean;
+         begin
+            Heap_For_Boot_Module (Heap_Pages, Ready, Would_Wait);
+
+            --  Nothing has been taken from the heap yet, and the entry
+            --  is still available, so the launcher can ask again once
+            --  mem has answered (#2304).
+
+            if not Ready and then Would_Wait then
+               return Null_Process_Id;
+            end if;
+         end;
 
          if Physical_Bytes (Heap_Pages) * Physical_Page_Bytes
            > Rose.Kernel.Heap.Available_Heap

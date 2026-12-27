@@ -556,9 +556,12 @@ echo stick listed
         "$mark" || fail "usb-uhci did not see the USB mouse unplugged"
     wait_for_console "usb-hid: mouse 0627:0001: .*: its input source released" \
         30 "$mark" || fail "usb-hid did not release the unplugged mouse's source"
+    # Usb raises the signal before it says so, so its report can come
+    # after usb-hid's: in the nightly of 2026-12-27 it came just after
+    # a check that looked only once.
+    wait_for_console "usb: controller 1 interface .*: removed, and handler . signalled" \
+        30 "$mark" || fail "usb did not signal usb-hid that the mouse had gone"
     console_since "$mark" | grep "usb\(-uhci\|-hid\)\?:"
-    console_since "$mark" | grep -q "usb: controller 1 interface .*: removed, and handler . signalled" \
-        || fail "usb did not signal usb-hid that the mouse had gone"
     mark=$(wc -l < "$CONSOLE")
     monitor "device_add usb-mouse,bus=uhci0.0,port=2,id=usbmouse"
     wait_for_console "usb-hid: mouse 0627:0001: an input source, polling endpoint 8.: ok" \
@@ -1013,6 +1016,38 @@ in_section "reads records, and the command before it writes text" \
 check_section pipe-code-point-refused 30
 in_section "reads records, and the command before it writes text" \
     || { show_section; fail "code_point_test | sort name was not refused"; }
+
+# time runs the rest of the line, a command or a pipeline, and then says
+# how long it took, to the microsecond (#1837). The clock adds the time
+# since the latest tick, from the time-stamp counter, to the ticks: a
+# reading in whole ticks of 10_000_150 ns is within 90 us of a multiple
+# of 10 ms for the first 6 s, so a time further from one shows the
+# counter at work.
+echo "Timing commands"
+check_section time 60
+in_section "^Rose Version " \
+    || { show_section; fail "time cat //system/version did not run cat"; }
+in_section "^samples  *directory" \
+    || { show_section; fail "time did not run a pipeline"; }
+show_section | grep "^took "
+# The last four digits of each, the microseconds within 10 ms, without
+# leading zeros, which the shell would read as octal.
+rests=$(show_section \
+    | sed -n 's/^took [0-9][0-9]*\.[0-9][0-9]\([0-9]\{4\}\) s$/\1/p' \
+    | sed 's/^0*//; s/^$/0/' | tr '\n' ' ')
+set -- $rests
+[ $# -eq 2 ] || { show_section; fail "time did not say how long two lines took"; }
+fine=no
+for rest in "$@"; do
+    [ "$rest" -ge 100 ] && [ "$rest" -le 9900 ] && fine=yes
+done
+[ "$fine" = yes ] \
+    || fail "time's readings are whole ticks: the clock has no finer time"
+in_section "^Usage: time COMMAND" \
+    || { show_section; fail "time with no command did not say how to use it"; }
+in_section "time: a job in the background can't be timed" \
+    || { show_section; fail "time did not refuse a background job"; }
+
 check_section pipe-closed 60
 in_section "^closed done" \
     || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }

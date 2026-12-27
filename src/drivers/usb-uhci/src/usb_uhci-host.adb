@@ -87,6 +87,10 @@ package body USB_UHCI.Host is
    Interrupt_On_Complete : constant Word_16 := 16#0004#;
    --  Timeouts and CRC errors, and transfer descriptors marked IOC
 
+   Started_Interrupts : constant Word_16 :=
+                          Interrupt_On_Error or Interrupt_On_Complete;
+   --  The interrupts that Start enables, which Is_Started looks for
+
    Port_Connected      : constant Word_16 := 16#0001#;
    Port_Connect_Change : constant Word_16 := 16#0002#;
    Port_Enabled        : constant Word_16 := 16#0004#;
@@ -640,6 +644,13 @@ package body USB_UHCI.Host is
       return Boolean
    is (not Controller.Slots (Slot).Used);
 
+   ----------------
+   -- Is_Started --
+   ----------------
+
+   function Is_Started (Controller : UHCI_Controller) return Boolean
+   is (In_16 (Controller, USBINTR) = Started_Interrupts);
+
    --------------
    -- Level_Of --
    --------------
@@ -986,8 +997,7 @@ package body USB_UHCI.Host is
       Out_32 (Controller, FRBASEADD, Word_32 (Frame_List (Controller)));
       Out_16 (Controller, FRNUM, 0);
       Out_16 (Controller, USBSTS, Status_All);
-      Out_16 (Controller, USBINTR,
-              Interrupt_On_Error or Interrupt_On_Complete);
+      Out_16 (Controller, USBINTR, Started_Interrupts);
       Out_16 (Controller, USBCMD,
               Command_Run or Command_Configured or Command_Max_Packet);
       Write_Legacy_Support (Legacy_Running);

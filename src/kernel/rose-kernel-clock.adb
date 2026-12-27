@@ -1,3 +1,5 @@
+with System.Machine_Code;
+
 with Rose.Invocation;
 
 with Rose.Boot.Console;
@@ -16,6 +18,10 @@ package body Rose.Kernel.Clock is
    High_Ticks : Word := 0;
    --  The count is High_Ticks * 2**32 + Ticks. Two words, not a 64-bit
    --  type, so that the kernel needs no 64-bit arithmetic support.
+
+   Stamp_Low  : Word := 0;
+   Stamp_High : Word := 0;
+   --  The time-stamp counter when the latest tick arrived, in halves.
 
    Remaining_Ticks : Word := 0;
    Timeout_Object  : Rose.Objects.Object_Id;
@@ -58,7 +64,17 @@ package body Rose.Kernel.Clock is
    is
       Current_Pid : constant Rose.Kernel.Processes.Process_Id :=
                       Rose.Kernel.Processes.Current_Process_Id;
+      Stamp_32_Low  : Word_32;
+      Stamp_32_High : Word_32;
    begin
+      System.Machine_Code.Asm
+        ("rdtsc",
+         Outputs  => (Word_32'Asm_Output ("=a", Stamp_32_Low),
+                      Word_32'Asm_Output ("=d", Stamp_32_High)),
+         Volatile => True);
+      Stamp_Low  := Word (Stamp_32_Low);
+      Stamp_High := Word (Stamp_32_High);
+
       Ticks := Ticks + 1;
       if Ticks = 0 then
          High_Ticks := High_Ticks + 1;
@@ -140,6 +156,22 @@ package body Rose.Kernel.Clock is
       return Rose.Kernel.Interrupts.Finished;
    end Handle_Clock_Tick;
 
+   ------------------
+   -- Read_Counter --
+   ------------------
+
+   function Read_Counter return Rose.Words.Word_64 is
+      Low  : Word_32;
+      High : Word_32;
+   begin
+      System.Machine_Code.Asm
+        ("rdtsc",
+         Outputs  => (Word_32'Asm_Output ("=a", Low),
+                      Word_32'Asm_Output ("=d", High)),
+         Volatile => True);
+      return Rose.Words.Word_64 (High) * 2 ** 32 + Rose.Words.Word_64 (Low);
+   end Read_Counter;
+
    -----------------
    -- Set_Timeout --
    -----------------
@@ -154,6 +186,16 @@ package body Rose.Kernel.Clock is
       Timeout_Object  := Object;
       Timeout_Cap     := Cap;
    end Set_Timeout;
+
+   --------------------
+   -- Tick_Timestamp --
+   --------------------
+
+   procedure Tick_Timestamp (Low, High : out Rose.Words.Word) is
+   begin
+      Low  := Stamp_Low;
+      High := Stamp_High;
+   end Tick_Timestamp;
 
    ----------------
    -- Update_Mem --

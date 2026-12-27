@@ -24,4 +24,15 @@ package Rose.Kernel.Clock is
    --  The tick count as two 32-bit halves. The count starts at zero at
    --  every boot, and the halves are read together.
 
+   function Read_Counter return Rose.Words.Word_64;
+   --  The processor's time-stamp counter now, for charging the cycles
+   --  between switches to the process that ran (ADR 0081, section 4;
+   --  #2363).
+
+   procedure Tick_Timestamp (Low, High : out Rose.Words.Word);
+   --  The processor's time-stamp counter when the latest tick arrived,
+   --  as two 32-bit halves, or zero before the first tick. With two
+   --  readings of it and the tick count, a reader finds the counter's
+   --  rate, and with rdtsc, how far it is into the current tick (#1837).
+
 end Rose.Kernel.Clock;

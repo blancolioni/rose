@@ -214,8 +214,14 @@ echo "Waiting for a checkpoint, then restoring it"
 set_mode good
 wait_for_checkpoint 120 || fail "no checkpoint"
 stop_qemu
+# The restore starts ntp again, which asks both servers. Right after a
+# restore the hold programs check their state, and that round can take
+# more than the ten seconds this used to sleep: in a CI run the clock was
+# checked before ntp had taken the answer. So wait for the round, as
+# set_servers does.
+before=$(request_count)
 boot_restore
-sleep 10
+wait_for_round "$before" 120
 check_clock 0 "after a restore"
 
 echo "Restoring a checkpoint again, with the servers a day behind"
@@ -224,8 +230,13 @@ before_checkpoint=$shown
 wait_for_checkpoint 120 || fail "no checkpoint"
 set_mode at $(( $(date -u +%s) - 86400 ))
 stop_qemu
+# The restore starts ntp again, which asks both servers, as after the
+# first restore. It used to start none at times: usb-uhci faulted on an
+# interrupt before its Restored, and the line that the first UHCI
+# controller shares with the network card stayed masked (#2229, #2359).
+before=$(request_count)
 boot_restore
-sleep 10
+wait_for_round "$before" 120
 read_clock
 echo "after a restore, with the servers a day behind: date says $time"
 [ "$trusted" = no ] \

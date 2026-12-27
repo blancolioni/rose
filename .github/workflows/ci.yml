@@ -383,6 +383,11 @@ jobs:
       - name: Build Rose for x86_64
         run: make ARCH=x86_64
 
+      # The rose-sdk archive, and a program built outside the tree
+      # against it alone (ADR 0076, #2241).
+      - name: SDK test
+        run: make ARCH=x86_64 test-sdk
+
       # The test scripts take ARCH from the environment, x86_64 by default.
       - name: Boot test
         run: ARCH=x86_64 sh ./scripts/test-boot

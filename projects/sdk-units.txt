@@ -1,0 +1,70 @@
+# The public units of the Rose SDK (ADR 0076, section 2; #2240).
+#
+# A program listed in projects/applications.txt may with only its own
+# units and these; make check-sdk-boundary checks it. Every other unit
+# of the user library, src/base and src/library/kernelapi is internal:
+# a public unit may depend on internal ones, but a program doesn't name
+# them. A release keeps this list as it keeps the interfaces.
+#
+# One unit or pattern a line, case ignored. * matches any run of
+# characters, dots included, so NAME.* is NAME's descendants and not NAME
+# itself. A line starting with ! takes the units it matches out again,
+# whatever other lines say.
+
+# The language-defined library (the userland RTS has the whole Ada 2022
+# standard library).
+Ada
+Ada.*
+Interfaces
+Interfaces.*
+System
+System.Address_To_Access_Conversions
+System.Machine_Code
+System.Multiprocessors
+System.Multiprocessors.Dispatching_Domains
+System.Storage_Elements
+System.Storage_Pools
+System.Storage_Pools.Subpools
+Unchecked_Conversion
+Unchecked_Deallocation
+
+# Words, objects and capabilities.
+Rose.Words
+Rose.Objects
+Rose.Capabilities
+
+# Text, time and keys.
+Rose.Clock
+Rose.Keys
+Rose.Code_Points
+Rose.UTF_8
+Rose.Strings
+Rose.Texts
+Rose.Containers
+
+# Commands.
+Rose.Command_Line
+Rose.Paths
+Rose.Line_Editors
+Rose.Script_Runners
+
+# Data.
+Rose.Lists
+Rose.Records
+Rose.Images
+Rose.Random
+Rose.Crypto
+Rose.Timer_Waits
+Rose.Kind_Names
+Rose.Content_Signatures
+
+# The interface packages, generated from interfaces/: a program calls
+# the objects it is given through them. They change only as the
+# interfaces do, which a release series only extends or retires.
+# Serving an interface (Rose.Server and the generated server packages)
+# isn't public yet (ADR 0076, open questions).
+# An interface is named NAMESPACE.NAME, so its server package is
+# Rose.Interfaces.NAMESPACE.NAME.Server; the interface Processes.Server
+# and its client stay public.
+Rose.Interfaces.*
+!Rose.Interfaces.*.*.Server

@@ -776,6 +776,17 @@ package Rose.Kernel.Processes is
    --  more: Would_Wait is True if the caller should wait for its answer
    --  (Wait_For_Heap) and ask again, and False if mem has none (#1769).
 
+   procedure Heap_For_Boot_Module
+     (Heap_Pages : Natural;
+      Ready      : out Boolean;
+      Would_Wait : out Boolean);
+   --  Whether the heap has Heap_Pages free for loading a boot module. If
+   --  not, and mem is running, mem is asked for more: Would_Wait is True
+   --  if the launcher should wait for its answer (Wait_For_Heap) and ask
+   --  again. It is False before mem runs, when the boot modules have only
+   --  the pages that Boot_Module_Pages keeps for them, and when mem has
+   --  none (#2304).
+
    procedure Wait_For_Heap (Caller : Process_Id);
    --  Caller's launch needs more heap, which the kernel has asked mem
    --  for (New_Process). Caller waits until mem answers, and its call
@@ -1270,6 +1281,12 @@ private
          --  was created, which a
          --  restore sets from the process's saved age, so it can be
          --  "before" this boot.
+         CPU_Cycles        : Rose.Words.Word_64 := 0;
+         --  The time-stamp counter's cycles while the process was the
+         --  running one, from switch to switch, the kernel's work for it
+         --  included (ADR 0081, section 4; #2363). Not saved in a
+         --  checkpoint: cycles from before a restore mean nothing after
+         --  it.
       end record;
 
    function Current_Tick return Rose.Words.Word_64;
