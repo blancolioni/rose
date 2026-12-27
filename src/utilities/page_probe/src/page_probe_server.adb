@@ -23,7 +23,7 @@ package body Page_Probe_Server is
    --  The filler takes a checkpoint after each chunk.
 
    Max_Chunks  : constant := Rose.Limits.Min_Memory_MB * 5 / 16;
-   --  One and a quarter times the least memory that Rose runs in: 80 MiB
+   --  One and a quarter times the least memory that Rose runs in: 120 MiB
    --  on i686 and 160 MiB on x86_64, which is more than the machine of
    --  the boot tests has (scripts/qemu-test-lib.sh, #1345, #1769).
 

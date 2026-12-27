@@ -14,7 +14,7 @@
 # QEMU for ARCH (scripts/arch.sh: qemu-system-i386 for i686 and
 # qemu-system-x86_64 for x86_64), qemu-img and python3.
 #
-# The machine has QEMU_MEMORY megabytes, MIN_MEMORY (scripts/arch.sh: 64
+# The machine has QEMU_MEMORY megabytes, MIN_MEMORY (scripts/arch.sh: 96
 # on i686, 128 on x86_64) unless the test sets it before sourcing this.
 #
 # The tests choose the menu's last entry, which is the serial-console one,
@@ -749,7 +749,7 @@ check_install () {
     # Init's page test fills more memory than the machine has, so mem drops
     # clean pages, and skips those of the buffer that the test holds in a
     # call (#972, #973). Its probes hold two and a half times MIN_MEMORY,
-    # 160 MiB on i686, so with more than twice MIN_MEMORY nothing is dropped
+    # 240 MiB on i686, so with more than twice MIN_MEMORY nothing is dropped
     # and there is no pinned page to meet (#1690, #1769).
     if [ "$QEMU_MEMORY" -le $((MIN_MEMORY * 2)) ]; then
         grep -a "unmap refused" "$WORK/serial" | tail -1
