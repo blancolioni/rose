@@ -724,8 +724,8 @@ package body Init.Run is
               (Console_Stream_Cap, "init: page test failed" & NL);
          end if;
 
-         --  A persistent holder of 96 MiB, which checks every page after
-         --  each restore (#975).
+         --  A persistent holder of more memory than the machine has,
+         --  which checks every page after each restore (#975).
 
          if not Init.Self_Tests.Start_Page_Holder
            (Find_Cap        => Find_Cap,

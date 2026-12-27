@@ -24,7 +24,7 @@
 # graphics modes, so Bochs's VBE extension is off, and GRUB and Rose keep
 # the VGA text mode. With "clock: sync=none", Bochs runs as fast as it
 # can, and its clock follows the instructions it runs, not the host's.
-# The machine has MIN_MEMORY megabytes (scripts/arch.sh: 64 on i686,
+# The machine has MIN_MEMORY megabytes (scripts/arch.sh: 96 on i686,
 # 128 on x86_64).
 #
 # It refuses ARCH=x86_64: Bochs 3.1 raises a divide error on every 64-bit
