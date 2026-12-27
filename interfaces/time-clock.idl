@@ -1,7 +1,11 @@
 interface Time.Clock is
 
-   --  The system's time (ADR 0020). A reading is quantised to a tick,
-   --  10 ms.
+   --  The system's time (ADR 0020). A reading is the tick count, at
+   --  10 ms a tick, and the time since the latest tick from the
+   --  processor's time-stamp counter (#1837): to a nanosecond, and good
+   --  to about a microsecond. For the first half-second after a boot,
+   --  while the clock finds the counter's rate, it is quantised to a
+   --  tick.
 
    function Monotonic return Word_64;
    --  Nanoseconds since the system was first started, not counting the

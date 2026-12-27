@@ -1,4 +1,5 @@
 with Interfaces;
+with System.Machine_Code;
 with System.Storage_Elements;
 
 with Rose.Invocation;
@@ -101,10 +102,10 @@ package body Clock.Server is
    Edge_Timeout     : constant Word_64 := 150;
    --  Ticks that the RTC has to change its second in, if it is running.
 
-   --  Monotonic = Base_Mono + (ticks - Base_Ticks) * Tick_Nanoseconds,
-   --  and Realtime = Monotonic + Realtime_Offset. Last_Mono and
-   --  Last_Real are the latest readings returned, which a restore
-   --  carries on from.
+   --  Monotonic = Base_Mono + (ticks - Base_Ticks) * Tick_Nanoseconds
+   --  + the time since the latest tick, and Realtime = Monotonic +
+   --  Realtime_Offset. Last_Mono and Last_Real are the latest readings
+   --  returned, which a restore carries on from.
 
    Base_Ticks      : Word_64 := 0;
    Base_Mono       : Word_64 := 0;
@@ -120,6 +121,47 @@ package body Clock.Server is
 
    function Ticks return Word_64;
    --  The kernel's tick count since this boot.
+
+   --  The time since the latest tick comes from the processor's
+   --  time-stamp counter (#1837). The kernel gives the counter's value
+   --  when each tick arrived, and the clock finds its rate from two of
+   --  them at least Calibration_Span ticks apart, again every
+   --  Recalibration_Span ticks. The counter starts again at a boot, so a
+   --  restore starts the calibration again, and until it is done the
+   --  readings are whole ticks, as they were before.
+
+   Calibration_Span   : constant Word_64 := 50;
+   Recalibration_Span : constant Word_64 := 1_000;
+
+   First_Tick    : Word_64 := 0;
+   First_Stamp   : Word_64 := 0;
+   --  The first reading of this boot with a counter value, or a
+   --  First_Stamp of 0 if there is none yet.
+
+   Cycles_Per_Tick : Word_64 := 0;
+   Scale           : Word_64 := 0;
+   Scaled_At       : Word_64 := 0;
+   --  The counter's cycles in a tick, and nanoseconds per cycle times
+   --  2 ** 32, found at the tick Scaled_At, or 0 if they haven't been.
+
+   procedure Read_Ticks (Ticks, Stamp : out Word_64);
+   --  The kernel's tick count, and the counter's value when the latest
+   --  tick arrived, or 0 before the first.
+
+   function Read_Counter return Word_64;
+   --  The time-stamp counter now.
+
+   procedure Calibrate (Ticks, Stamp : Word_64);
+   --  Note a reading, and find the counter's rate if it is time to.
+
+   function Since_Tick (Stamp, Now : Word_64) return Word_64;
+   --  Nanoseconds since the tick that arrived at the counter's value
+   --  Stamp, if the counter is now Now: less than a tick, and 0 if the
+   --  clock hasn't found the counter's rate.
+
+   function Quotient (Value, Divisor : Word_64) return Word_64
+     with Pre => Divisor /= 0;
+   --  Value / Divisor, without a 64-bit division.
 
    function Raw_Monotonic return Word_64;
    --  Monotonic, without recording it in Last_Mono.
@@ -148,6 +190,38 @@ package body Clock.Server is
    --  just before, write it to the RTC at its next whole second, and
    --  trust it. Raises Constraint_Error, changing nothing, if the RTC
    --  can't hold it.
+
+   ---------------
+   -- Calibrate --
+   ---------------
+
+   procedure Calibrate (Ticks, Stamp : Word_64) is
+   begin
+      if Stamp = 0 then
+         return;
+      elsif First_Stamp = 0
+        or else Ticks < First_Tick
+        or else Stamp < First_Stamp
+      then
+         First_Tick := Ticks;
+         First_Stamp := Stamp;
+         Cycles_Per_Tick := 0;
+         Scale := 0;
+      elsif Ticks - First_Tick >= Calibration_Span
+        and then (Scale = 0 or else Ticks - Scaled_At >= Recalibration_Span)
+      then
+         declare
+            Cycles : constant Word_64 :=
+              Quotient (Stamp - First_Stamp, Ticks - First_Tick);
+         begin
+            if Cycles > 0 then
+               Cycles_Per_Tick := Cycles;
+               Scale := Quotient (Tick_Nanoseconds * 2 ** 32, Cycles);
+               Scaled_At := Ticks;
+            end if;
+         end;
+      end if;
+   end Calibrate;
 
    ---------------------
    -- Clock_Admin_Cap --
@@ -342,18 +416,67 @@ package body Clock.Server is
       pragma Unreferenced (Item);
       Now : constant Word_64 := Raw_Monotonic;
    begin
+
+      --  A new calibration can put a reading a little before the one
+      --  before it, so the clock holds at the latest until it passes.
+
       if Now > Last_Mono then
          Last_Mono := Now;
       end if;
-      return Now;
+      return Last_Mono;
    end Monotonic;
+
+   --------------
+   -- Quotient --
+   --------------
+
+   function Quotient (Value, Divisor : Word_64) return Word_64 is
+      Result    : Word_64 := 0;
+      Remainder : Word_64 := 0;
+      Mask      : Word_64 := 2 ** 63;
+   begin
+      while Mask /= 0 loop
+         Remainder := Remainder * 2 + (if (Value and Mask) /= 0 then 1 else 0);
+         Result := Result * 2;
+         if Remainder >= Divisor then
+            Remainder := Remainder - Divisor;
+            Result := Result + 1;
+         end if;
+         Mask := Mask / 2;
+      end loop;
+      return Result;
+   end Quotient;
 
    -------------------
    -- Raw_Monotonic --
    -------------------
 
-   function Raw_Monotonic return Word_64
-   is (Base_Mono + (Ticks - Base_Ticks) * Tick_Nanoseconds);
+   function Raw_Monotonic return Word_64 is
+      Tick_Count : Word_64;
+      Stamp      : Word_64;
+      Now        : Word_64;
+   begin
+      Read_Ticks (Tick_Count, Stamp);
+      Now := Read_Counter;
+      Calibrate (Tick_Count, Stamp);
+      return Base_Mono + (Tick_Count - Base_Ticks) * Tick_Nanoseconds
+        + Since_Tick (Stamp, Now);
+   end Raw_Monotonic;
+
+   ------------------
+   -- Read_Counter --
+   ------------------
+
+   function Read_Counter return Word_64 is
+      Low, High : Word_32;
+   begin
+      System.Machine_Code.Asm
+        ("rdtsc",
+         Outputs  => (Word_32'Asm_Output ("=a", Low),
+                      Word_32'Asm_Output ("=d", High)),
+         Volatile => True);
+      return Word_64 (High) * 2 ** 32 + Word_64 (Low);
+   end Read_Counter;
 
    ----------------
    -- Read_State --
@@ -393,6 +516,25 @@ package body Clock.Server is
       Taken_Over := True;
    end Read_State;
 
+   ----------------
+   -- Read_Ticks --
+   ----------------
+
+   procedure Read_Ticks (Ticks, Stamp : out Word_64) is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Clock.Ticks_Cap);
+      Rose.System_Calls.Receive_Words (Params, 4);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         raise Program_Error with "clock: no tick count";
+      end if;
+      Ticks := Word_64 (Params.Data (0))
+        + Word_64 (Params.Data (1)) * 2 ** 32;
+      Stamp := Word_64 (Params.Data (2))
+        + Word_64 (Params.Data (3)) * 2 ** 32;
+   end Read_Ticks;
+
    --------------
    -- Realtime --
    --------------
@@ -402,12 +544,11 @@ package body Clock.Server is
       return Rose.Words.Word_64
    is
       pragma Unreferenced (Item);
-      Mono : constant Word_64 := Raw_Monotonic;
+      Raw  : constant Word_64 := Raw_Monotonic;
+      Mono : constant Word_64 := Word_64'Max (Raw, Last_Mono);
       Real : constant Word_64 := Mono + Realtime_Offset;
    begin
-      if Mono > Last_Mono then
-         Last_Mono := Mono;
-      end if;
+      Last_Mono := Mono;
       if Real > Last_Real then
          Last_Real := Real;
       end if;
@@ -454,6 +595,14 @@ package body Clock.Server is
       Floor      := Last_Real;
       Base_Ticks := Ticks;
       Base_Mono  := Last_Mono;
+
+      --  The time-stamp counter has started again too, so its rate is
+      --  found again.
+
+      First_Stamp := 0;
+      Cycles_Per_Tick := 0;
+      Scale := 0;
+
       Find_Second_Edge (Real, Mono, Valid);
 
       --  The RTC being a second or more behind the last reading means
@@ -517,6 +666,26 @@ package body Clock.Server is
          Trusted := True;
       end;
    end Set_Time;
+
+   ----------------
+   -- Since_Tick --
+   ----------------
+
+   function Since_Tick (Stamp, Now : Word_64) return Word_64 is
+      Cycles : Word_64;
+   begin
+      if Scale = 0 or else Stamp = 0 or else Now < Stamp then
+         return 0;
+      end if;
+
+      --  A tick can arrive between the kernel's reading and Now. The
+      --  reading is then as late as this tick allows, a nanosecond
+      --  before the next, which keeps it in order with the readings
+      --  after that tick.
+
+      Cycles := Word_64'Min (Now - Stamp, Cycles_Per_Tick);
+      return Word_64'Min (Cycles * Scale / 2 ** 32, Tick_Nanoseconds - 1);
+   end Since_Tick;
 
    ------------------
    -- Start_Server --
