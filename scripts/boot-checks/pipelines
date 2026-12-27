@@ -37,3 +37,8 @@ list //library | columns name | cat
 echo == pipe-closed
 cat //library/stories/zork1.z3 | echo closed done
 echo after closed
+echo == time
+time cat //system/version
+time list //library | sort name
+time
+time echo in the background &

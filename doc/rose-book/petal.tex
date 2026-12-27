@@ -102,7 +102,7 @@ Then:
 \begin{itemize}
 \item a line with an unquoted \code{|} is a pipeline;
 \item a last word that starts with \code{\&} runs the command in the background (see Section~\ref{_background_jobs});
-\item \code{sudo}, \code{toolbar}, \code{with}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
+\item \code{time}, \code{sudo}, \code{toolbar}, \code{with}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
 \item any other first word is the name of a command.
 \end{itemize}
 
@@ -114,6 +114,13 @@ Command names are not case sensitive, so \code{LIST} and \code{list} are the sam
 \begin{description}
 \item[{\code{cd [PATH]}}] Makes the directory at PATH the current directory, or \code{//home} if no PATH is given (\issue{342}). If there is no directory at PATH, petal says why, and the current directory stays as it was.
 \item[{\code{pwd}}] Writes the current directory as a path that petal accepts anywhere, such as \code{//home/docs} (\issue{343}).
+\item[{\code{time COMMAND [ARGUMENT]...}}] Runs the rest of the line, which can be a pipeline or start with \code{sudo}, \code{toolbar} or \code{with}, and then writes how long it took, from the clock's monotonic time, to the microsecond (\issue{1837}). It doesn't run a job in the background.
+
+\begin{verbatim}
+petal> time list
+...
+took 0.124810 s
+\end{verbatim}
 \item[{\code{sudo CATEGORIES COMMAND [ARGUMENT]...}}] Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see Section~\ref{sudo}).
 \item[{\code{toolbar left|right WIDTH COMMAND [ARGUMENT]...}}] Runs COMMAND with its surface in the display server's toolbar, WIDTH pixels wide, at the left or right end, in place of a tile (see Section~\ref{_toolbar}).
 \item[{\code{with ROLE=SERVER... COMMAND [ARGUMENT]...}}] Runs COMMAND with each ROLE given by the capability that the command SERVER completes with, in place of the one that petal would give (see Section~\ref{_with}).

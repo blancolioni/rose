@@ -17,7 +17,8 @@ package Rose.Clock is
      with Pre => Is_Open;
    --  Nanoseconds since the system was first started, not counting the
    --  time that it was off. It never goes backwards, including across a
-   --  restore. Its resolution is a tick, 10 ms.
+   --  restore. It is good to about a microsecond, except in the first
+   --  half-second after a boot, when it is quantised to a tick, 10 ms.
 
    function Realtime return Rose.Words.Word_64
      with Pre => Is_Open;

@@ -350,7 +350,11 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
          when Get_Current_Ticks_64_Endpoint =>
             declare
                use type Rose.Invocation.Parameter_Word_Index;
-               Low, High : Rose.Words.Word;
+               Low, High             : Rose.Words.Word;
+               Stamp_Low, Stamp_High : Rose.Words.Word;
+               With_Stamp            : Boolean;
+               --  A caller that asks for four words gets the time-stamp
+               --  counter at the latest tick as well (#1837).
             begin
                if not Params.Control.Flags (Rose.Invocation.Recv_Words)
                  or else Params.Control.Last_Recv_Word < 1
@@ -360,7 +364,9 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                   return;
                end if;
 
+               With_Stamp := Params.Control.Last_Recv_Word >= 3;
                Rose.Kernel.Clock.Current_Ticks_64 (Low, High);
+               Rose.Kernel.Clock.Tick_Timestamp (Stamp_Low, Stamp_High);
 
                Params.all :=
                  (Control =>
@@ -372,6 +378,10 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
 
                Rose.Invocation.Send_Word (Params.all, Low);
                Rose.Invocation.Send_Word (Params.all, High);
+               if With_Stamp then
+                  Rose.Invocation.Send_Word (Params.all, Stamp_Low);
+                  Rose.Invocation.Send_Word (Params.all, Stamp_High);
+               end if;
             end;
 
             Rose.Kernel.Processes.Set_Current_State

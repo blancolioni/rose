@@ -857,6 +857,9 @@ package body Petal.Command_Launch is
    --  bank, release what petal kept for it, take it out of Jobs, and free
    --  it.
 
+   function Seconds_Image (Nanoseconds : Rose.Words.Word_64) return String;
+   --  Nanoseconds as seconds to the microsecond, as "0.229412 s".
+
    function Find_Job (Name : String) return Job_Access;
    --  The job named Name, or null.
 
@@ -4651,6 +4654,7 @@ package body Petal.Command_Launch is
       Offer ("run");
       Offer ("sign-out");
       Offer ("sudo");
+      Offer ("time");
       Offer ("toolbar");
       Offer ("wait");
       Offer ("with");
@@ -5386,6 +5390,37 @@ package body Petal.Command_Launch is
          return;
       end if;
 
+      --  time COMMAND... runs the rest of the line, a command or a
+      --  pipeline with or without prefixes, and then says how long it
+      --  took, by the clock's monotonic time (#1837). The rest of the
+      --  line starts after "time", so that a quoted word keeps its quotes.
+
+      if First_Word = "time" then
+         if Count < 2 or else Word_Text (2) = "--help" then
+            Ada_Text_IO.Put_Line ("Usage: time COMMAND [ARGUMENT]...");
+            Ada_Text_IO.Put_Line
+              ("Run COMMAND, or a pipeline, and then say how long it took.");
+         elsif Background then
+            Error ("time: a job in the background can't be timed");
+         elsif Clock_Cap = Rose.Capabilities.Null_Capability then
+            Error ("time: there is no clock");
+         else
+            if not Rose.Clock.Is_Open then
+               Rose.Clock.Open (Clock_Cap);
+            end if;
+
+            declare
+               use type Rose.Words.Word_64;
+               Started : constant Rose.Words.Word_64 := Rose.Clock.Monotonic;
+            begin
+               Run (Line (Words (1).Last + 1 .. Line'Last));
+               Ada_Text_IO.Put_Line
+                 ("took " & Seconds_Image (Rose.Clock.Monotonic - Started));
+            end;
+         end if;
+         return;
+      end if;
+
       --  An unquoted | makes a pipeline (ADR 0055).
 
       if (for some I in 1 .. Count =>
@@ -6081,6 +6116,23 @@ package body Petal.Command_Launch is
            (Line, Words, Last - First + 1, "", Stage, Start_Before, Job);
       end if;
    end Run_Stage;
+
+   -------------------
+   -- Seconds_Image --
+   -------------------
+
+   function Seconds_Image (Nanoseconds : Rose.Words.Word_64) return String is
+      use type Rose.Words.Word_64;
+      Micro   : constant Rose.Words.Word_64 :=
+        Nanoseconds / 1_000 mod 1_000_000;
+      Seconds : constant String :=
+        Rose.Words.Word_64'Image (Nanoseconds / 1_000_000_000);
+      Digits_6 : constant String :=
+        Rose.Words.Word_64'Image (1_000_000 + Micro);
+   begin
+      return Seconds (Seconds'First + 1 .. Seconds'Last) & "."
+        & Digits_6 (Digits_6'First + 2 .. Digits_6'Last) & " s";
+   end Seconds_Image;
 
    -------------------
    -- Set_Interrupt --

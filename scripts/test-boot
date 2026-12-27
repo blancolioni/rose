@@ -1013,6 +1013,37 @@ in_section "^after closed" \
 in_section "^petal: " \
     && fail "petal reported the failure of a stage whose pipe was closed"
 
+# time runs the rest of the line, a command or a pipeline, and then says
+# how long it took, to the microsecond (#1837). The clock adds the time
+# since the latest tick, from the time-stamp counter, to the ticks: a
+# reading in whole ticks of 10_000_150 ns is within 90 us of a multiple
+# of 10 ms for the first 6 s, so a time further from one shows the
+# counter at work.
+echo "Timing commands"
+check_section time 60
+in_section "^Rose Version " \
+    || { show_section; fail "time cat //system/version did not run cat"; }
+in_section "^samples  *directory" \
+    || { show_section; fail "time did not run a pipeline"; }
+show_section | grep "^took "
+# The last four digits of each, the microseconds within 10 ms, without
+# leading zeros, which the shell would read as octal.
+rests=$(show_section \
+    | sed -n 's/^took [0-9][0-9]*\.[0-9][0-9]\([0-9]\{4\}\) s$/\1/p' \
+    | sed 's/^0*//; s/^$/0/' | tr '\n' ' ')
+set -- $rests
+[ $# -eq 2 ] || { show_section; fail "time did not say how long two lines took"; }
+fine=no
+for rest in "$@"; do
+    [ "$rest" -ge 100 ] && [ "$rest" -le 9900 ] && fine=yes
+done
+[ "$fine" = yes ] \
+    || fail "time's readings are whole ticks: the clock has no finer time"
+in_section "^Usage: time COMMAND" \
+    || { show_section; fail "time with no command did not say how to use it"; }
+in_section "time: a job in the background can't be timed" \
+    || { show_section; fail "time did not refuse a background job"; }
+
 # stats writes the whole system's totals (ADR 0054, section 6; #198),
 # which petal can give it only if init started observe and the role
 # reached the session. Through cat they come out in canonical form, one
