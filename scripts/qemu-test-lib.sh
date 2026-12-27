@@ -44,6 +44,10 @@ MONITOR=$WORK/monitor
 QMP=$WORK/qmp
 CONSOLE=$WORK/console
 QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
+install_seconds=1200
+# How long an install may take, on the host's clock. On CI one takes 8 to
+# 13 minutes, from QEMU's start to the restart; one that stalls fails
+# after 20, inside CI's 90 for the job.
 NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio (#293) or e1000 (#1760), which
 # start_qemu gives the guest, or none, as under Bochs. check_install
@@ -576,7 +580,7 @@ install_rose () {
     # It says "install complete" on the screen first, but login can clear
     # the screen before the message is seen, so wait for the kernel's
     # restart in the serial log instead.
-    wait_for_install 400 || fail "the install did not finish"
+    wait_for_install "$install_seconds" || fail "the install did not finish"
     sleep 15
     stop_qemu
     check_install
@@ -859,17 +863,19 @@ check_install () {
 wait_for_install () {
     # wait_for_install SECONDS: wait until the install has finished, which
     # is when the kernel restarts, answering its questions on the way.
-    # What init's tests print is in CONSOLE (#904).
-    waited=0
+    # What init's tests print is in CONSOLE (#904). SECONDS are on the
+    # host's clock: each look at the screen takes seconds of its own, so
+    # counting turns of the loop made 400 nearly an hour, past CI's limit
+    # for the job, which then left no logs.
+    deadline=$(( $(date +%s) + $1 ))
     answered=
-    while [ $waited -lt "$1" ]; do
+    while [ "$(date +%s)" -lt "$deadline" ]; do
         screen > "$WORK/install-now.txt"
         answer_install "$WORK/install-now.txt"
         grep -q -- "kernel: restarting" "$WORK/serial" 2> /dev/null \
             && return 0
         check_panic
         sleep 1
-        waited=$((waited + 1))
     done
     return 1
 }
