@@ -209,4 +209,18 @@ package body NTP.Server_Lists is
       end loop;
    end Trim;
 
+   -----------------
+   -- Whole_Lines --
+   -----------------
+
+   function Whole_Lines (Text : String) return String is
+   begin
+      for I in reverse Text'Range loop
+         if Text (I) = ASCII.LF then
+            return Text (Text'First .. I);
+         end if;
+      end loop;
+      return "";
+   end Whole_Lines;
+
 end NTP.Server_Lists;
