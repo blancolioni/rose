@@ -206,7 +206,6 @@ package body Http.Secure is
       Now     : Rose.DER.Seconds;
       Trusted : Boolean)
    is
-      Copy : constant Storage_Array (1 .. Anchors'Length) := Anchors;
       Last : Storage_Offset;
    begin
       if not Is_Name (Host) then
@@ -214,7 +213,12 @@ package body Http.Secure is
       end if;
 
       Item.Over := Over.all'Unchecked_Access;
-      Item.Anchors := new Storage_Array'(Copy);
+      --  The anchors go straight to the heap, numbered from 1: a bundle
+      --  can be bigger than the stack, which the handshake under this
+      --  needs (#2339).
+
+      Item.Anchors := new Storage_Array (1 .. Anchors'Length);
+      Item.Anchors.all := Anchors;
       Item.Connection :=
         new Connection (Anchors => Item.Anchors, Capacity => Capacity);
 
