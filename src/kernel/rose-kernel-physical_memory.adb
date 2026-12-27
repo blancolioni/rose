@@ -68,8 +68,11 @@ package body Rose.Kernel.Physical_Memory is
    pragma Unreferenced (Overlapping_Region);
 
    function Choose_Region (Size       : Physical_Address;
-                           Constraint : Allocation_Constraint)
+                           Constraint : Allocation_Constraint;
+                           Limit      : Physical_Address)
                           return Maybe_Region_Index;
+   --  An available region whose first Size bytes, aligned, end at or
+   --  below Limit, which is where Allocate_Bytes allocates them.
 
    function Preferred_Region (R1, R2 : Maybe_Region_Index)
                               return Maybe_Region_Index;
@@ -83,7 +86,8 @@ package body Rose.Kernel.Physical_Memory is
 
    function Allocate_Bytes (Constraint  : Allocation_Constraint;
                             Size        : Physical_Address;
-                            Usage       : Memory_Usage)
+                            Usage       : Memory_Usage;
+                            Limit       : Physical_Address)
                            return Physical_Address
    is
       Index  : Maybe_Region_Index;
@@ -92,7 +96,7 @@ package body Rose.Kernel.Physical_Memory is
    begin
       --  Mutex.Get_Spinlock (Mem_Lock);
 
-      Index := Choose_Region (Size, Constraint);
+      Index := Choose_Region (Size, Constraint, Limit);
 
       if Index = 0 then
 --         Mutex.Release_Spinlock (Mem_Lock);
@@ -268,7 +272,8 @@ package body Rose.Kernel.Physical_Memory is
 
    function Choose_Region
      (Size       : Physical_Address;
-      Constraint : Allocation_Constraint)
+      Constraint : Allocation_Constraint;
+      Limit      : Physical_Address)
       return Maybe_Region_Index
    is
       Result : Maybe_Region_Index := 0;
@@ -288,7 +293,10 @@ package body Rose.Kernel.Physical_Memory is
                   if Base mod Align /= 0 then
                      Base := Base + Align - (Base mod Align);
                   end if;
-                  if Base < Bound then
+                  if Base < Bound
+                    and then Base <= Limit
+                    and then Size <= Limit - Base
+                  then
                      if Bound - Size - ((Bound - Size) mod Align) >= Base then
                         Result := Preferred_Region (Result, I);
                      end if;

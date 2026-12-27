@@ -50,4 +50,28 @@ done
 # platform installed on the build machine, so a machine with the EFI
 # modules made a different, bigger ISO than CI does, and its install failed.
 "$GRUB_MKRESCUE" -d "$GRUB_DIR" -o ./images/$ARCH/rose.iso ./build/$ARCH/iso \
-    > ./logs/rose-iso.log 2>&1
+    > ./logs/rose-iso.log 2>&1 || exit 1
+
+# The install media's size in 512-byte sectors, which the "from memory"
+# entry has GRUB load (#1773). It is written into grub.cfg on the ISO,
+# where the file is stored as it is, over the 0 of rose_image_sectors and
+# as many of the #s after it as it needs, so that nothing on the ISO
+# moves. The line must be there exactly once.
+ISO=./images/$ARCH/rose.iso
+MARK=$(grep '^set rose_image_sectors=0 #' ./build/$ARCH/iso/boot/grub/grub.cfg)
+OFFSET=$(grep -obaF "$MARK" $ISO | cut -d: -f1)
+if [ -z "$MARK" ] || [ "$(echo $OFFSET | wc -w)" -ne 1 ]; then
+    echo "rose-iso-install: rose_image_sectors is not once in $ISO" >&2
+    rm -f $ISO
+    exit 1
+fi
+LINE="set rose_image_sectors=$(( $(stat -c %s $ISO) / 512 )) "
+while [ ${#LINE} -lt ${#MARK} ]; do
+    LINE="$LINE#"
+done
+if [ ${#LINE} -ne ${#MARK} ]; then
+    echo "rose-iso-install: no room for the image's size in grub.cfg" >&2
+    rm -f $ISO
+    exit 1
+fi
+printf '%s' "$LINE" | dd of=$ISO bs=1 seek=$OFFSET conv=notrunc status=none

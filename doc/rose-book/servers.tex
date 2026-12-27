@@ -112,7 +112,7 @@ The driver for ATA disks.
 \item[{Provides}] A \code{Block\_Array} for each drive, chosen by the identifier of its interface capability: hd0 is the system disk, and hd1 is the install media.
 \item[{Launched with}] The PCI lookup, IRQs 46 and 47, the ports \code{1F0}--\code{1F7} and \code{3F6}, the timer, and for bus-master DMA (\issue{1233}), the IDE controller's BAR 4 as 8-bit input and 8- and 32-bit output ports, and DMA pages \code{20} to \code{30} (see Section~\ref{dma-pages}).
 It moves sectors by DMA through a 64 KiB buffer at \code{20000}, described by a PRD table at \code{30000}, and keeps to programmed I/O if any of those caps is missing or the drive has no DMA.
-\item[{Used by}] \code{scan} and \code{partition}, for hd0, and \code{isofs}, for hd1.
+\item[{Used by}] \code{scan} and \code{partition}, for hd0, and \code{isofs}, for hd1, unless it reads the install media from \code{ramdisk}.
 \end{description}
 
 \subsection{\code{store}}
@@ -189,11 +189,24 @@ Reads the ISO 9660 file system on the install media.
 
 \begin{description}
 \item[{Provides}] \code{File\_System}, whose \code{Root\_Directory} returns the root; \code{Directory} for each directory, for lookup only; and \code{Reader} for the contents of a file, returned by \code{Directory.Read\_File}.
-\item[{Launched with}] The console and hd1.
+\item[{Launched with}] The console and hd1, or \code{ramdisk} if GRUB loaded the install image (see Section~\ref{usb-install}).
 \item[{Used by}] \code{restore}, to read the programs it installs.
 \end{description}
 
 \code{Get\_Ordinary\_File} returns no capability, and the file system cannot be written.
+
+\subsection{\code{ramdisk}}
+\label{_ramdisk}
+
+Serves the install image, which GRUB loaded into memory for an install from a USB stick (\issue{1773}).
+
+\begin{description}
+\item[{Provides}] A read-only \code{Block\_Array} of 2048-byte blocks: the install image, or nothing if there is none. A write is refused, and reported on the console.
+\item[{Launched with}] The console, and the kernel's capability for the install image, which maps a window of it, or a null capability if there is no image.
+\item[{Used by}] \code{isofs}, when there is an install image.
+\end{description}
+
+It maps 16 MB of the image at a time, at the start of the device window, and moves the window when a read is outside it.
 
 \subsection{\code{log}, \code{checkpoint} and \code{restore}}
 \label{_log_checkpoint_and_restore}

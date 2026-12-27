@@ -29,6 +29,15 @@ package Rose.Kernel.Capabilities.Pages is
    --  holder can give their addresses to a device for DMA.  A page that
    --  is RAM is refused.
 
+   Map_Image_Range : constant Rose.Objects.Endpoint_Index := 5;
+   --  A window of the install image (Rose.Kernel.Modules,
+   --  Install_Image_Name; #1773). Data words 0, 1 and 2 are a page-aligned
+   --  address in the device window, the first page to map, counting from
+   --  the image's first, and the number of pages. They are mapped there
+   --  read-only and not executable, cached, replacing whatever was mapped
+   --  at those addresses. The reply's data word 0 is the number of pages
+   --  in the image, which is all that a call with no words gets.
+
    Identity_Range_Bound : constant := 16#100#;
    --  The first page that an identity range can't reach: one megabyte.
 

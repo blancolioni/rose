@@ -1,0 +1,106 @@
+#!/bin/sh
+# An install from a USB stick, with no CD drive (#1773).
+#
+#   scripts/test-usb-install [ISO]
+#
+# ISO is the install image, images/ARCH/rose.iso by default. The machine
+# boots from a copy of it on a USB stick on an EHCI controller, and has no
+# CD drive. The test chooses the install media's "from memory" entry,
+# entry 4 with a blank disk, and checks that:
+#
+#   1. GRUB loads the whole stick as the module install-image, and says
+#      how long that took;
+#   2. init reads the install media from the ramdisk, and the install
+#      finishes;
+#   3. the disk boots without the stick, and the first user can log in
+#      and run a command.
+#
+# The stick is the image with 8 MB more after it: a stick is bigger than
+# the image written to it, and a disk that is exactly the image's size
+# ends before its last sectors as the BIOS sees it, which GRUB then can't
+# read. The machine has 2048 MB, QEMU_MEMORY: the image takes about 370
+# MB, and an x86_64 install fails with 768 MB or 1 GB (#2304).
+#
+# It isn't part of "make test", or of CI. It takes about seven minutes,
+# exits with 0 if everything passed, and keeps the disk image and QEMU's
+# files if anything failed.
+
+ISO=${1:-images/${ARCH:-x86_64}/rose.iso}
+HERE=$(cd "$(dirname "$0")" && pwd)
+QEMU_MEMORY=${QEMU_MEMORY:-2048}
+
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+screen () {
+    # The text on the framebuffer, in place of the VGA text page that
+    # qemu-test-lib.sh reads: the install from memory keeps GRUB's
+    # framebuffer, and the disk restores the install with its console on
+    # the framebuffer, as test-screen's install does.
+    python3 "$HERE/fb-text.py" "$MONITOR"
+}
+
+# The installed Rose starts on the display server (ADR 0067), so log_in
+# signs in on its page.
+sign_in_page=yes
+
+[ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
+qemu-img create -f raw "$DISK" "${ROSE_TEST_DISK_SIZE:-6G}" > /dev/null
+cp "$ISO" "$WORK/install-stick"
+truncate -s +8M "$WORK/install-stick"
+
+# Slot 8 is free (start_qemu). The stick is the only device with a boot
+# index, so SeaBIOS boots it first.
+start_qemu \
+    -device usb-ehci,addr=8,id=ehci \
+    -blockdev driver=raw,node-name=installstick,file.driver=file,file.filename="$WORK/install-stick" \
+    -device usb-storage,bus=ehci.0,drive=installstick,bootindex=0
+echo "Installing from memory"
+choose_entry 4
+chosen=$(date +%s)
+wait_for_serial "Module: .*install-image" 600 \
+    || fail "GRUB did not load the install image"
+echo "GRUB loaded the install image in $(( $(date +%s) - chosen )) seconds"
+wait_for_install 600 || fail "the install did not finish"
+sleep 15
+stop_qemu
+cp "$CONSOLE" "$WORK/install-console"
+
+grep -q "ramdisk: install image of [0-9]*M" "$CONSOLE" \
+    || fail "the ramdisk has no install image"
+grep -q "init: reading the install media from memory" "$CONSOLE" \
+    || fail "init did not read the install media from memory"
+grep -q "isofs: cannot find primary volume descriptor" "$CONSOLE" \
+    && fail "isofs found no ISO 9660 volume"
+grep -q "ramdisk: read outside the image" "$CONSOLE" \
+    && fail "isofs read outside the image"
+echo "init installed from the ramdisk"
+
+# The disk's default entry has the framebuffer. Just after the restore,
+# while usb-uhci adds its devices and the first checkpoint is taken, keys
+# can be lost, as the sign-in page's were in one run; so the page is
+# given 30 seconds before the test signs in.
+echo "Booting from the disk"
+start_qemu
+wait_for_page 200 || fail "no sign-in page"
+sleep 30
+log_in
+
+# Signing in opens no terminal (#1715), so the session's commands are run
+# on the console, which Ctrl+Alt+D moves onto the screen, as test-screen
+# does. The disk boots with no serial console, so the move is given a few
+# seconds rather than waited for in CONSOLE; type_line, which reads the
+# echo there, can't be used either.
+monitor "sendkey ctrl-alt-d"
+sleep 5
+type_text "echo usb install
+"
+wait_for "^usb install" 20 || fail "the session does not run commands"
+stop_qemu
+
+rm -rf "$WORK"
+echo "PASS"

@@ -280,7 +280,8 @@ choose_entry () {
     # disk, entries 1 and 2 update it, with the framebuffer and in text
     # mode (#830, #1092), entry 3 installs, entry 4 installs, erasing it
     # (#836), and entry 5 is the test install with the framebuffer
-    # (#1088). With no Rose on the disk, the install entries start at 0.
+    # (#1088). With no Rose on the disk, the install entries start at 0,
+    # and entry 4 installs from memory (#1773).
     wait_for_grub_menu
     i=0
     while [ $i -lt 4 ]; do
