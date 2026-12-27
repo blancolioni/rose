@@ -118,12 +118,17 @@ package body Init.Self_Tests is
    Probe_Region_Limit : constant := 128;
    --  The swap test's bank, which holds three probes.
 
-   Page_Probe_Page_Limit : constant := 45_056;
-   --  The page test's bank: each of its two probes has 80 MiB of bss,
-   --  whose storage the store reserves when it is launched (#973).
+   Page_Probe_Page_Limit : constant :=
+                             Rose.Limits.Min_Memory_MB * 640 + 4_096;
+   --  The page test's bank: each of its two probes has one and a
+   --  quarter times Rose.Limits.Min_Memory_MB of bss, whose storage
+   --  the store reserves when it is launched (#973), and 16 MiB more
+   --  for their code and data.
 
-   Hold_Pages_Page_Limit : constant := 25_600;
-   --  Hold_pages' bank: its 96 MiB of bss, and its code and data.
+   Hold_Pages_Page_Limit : constant :=
+                             Rose.Limits.Min_Memory_MB * 384 + 1_024;
+   --  Hold_pages' bank: its bss, one and a half times
+   --  Rose.Limits.Min_Memory_MB, and 4 MiB for its code and data.
 
    Test_Page_Limit   : constant := 16;
    Test_Region_Limit : constant := 8;
@@ -2261,7 +2266,7 @@ package body Init.Self_Tests is
       package Named renames Rose.Interfaces.Common.Named.Client;
 
       Fill_Pages : constant := Rose.Limits.Min_Memory_MB * 320;
-      --  One and a quarter times the least memory that Rose runs in, 80 MiB
+      --  One and a quarter times the least memory that Rose runs in, 120 MiB
       --  on i686 and 160 MiB on x86_64: more than the machine of the boot
       --  tests has (scripts/qemu-test-lib.sh, #1769). Page_probe fills at
       --  most this many.
