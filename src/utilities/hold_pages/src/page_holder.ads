@@ -1,6 +1,7 @@
 package Page_Holder is
 
-   --  Hold 96 MiB of pages across restores, and check them each time the
+   --  Hold one and a half times Rose.Limits.Min_Memory_MB of pages
+   --  across restores, and check them each time the
    --  process is restored (#975, ADR 0028).
 
    procedure Create_Server;

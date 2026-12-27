@@ -57,7 +57,7 @@ else
     echo "Installing, without the tests"
     choose_entry_from_bottom 3
 fi
-wait_for_install 400 || fail "the install did not finish"
+wait_for_install "$install_seconds" || fail "the install did not finish"
 sleep 15
 stop_qemu
 cp "$CONSOLE" "$WORK/install-console"

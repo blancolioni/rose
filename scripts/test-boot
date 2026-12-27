@@ -5,19 +5,19 @@
 #
 # ISO is the install image, images/ARCH/rose.iso by default. The test:
 #
-#   0. boots the install media on a machine with half of MIN_MEMORY (32 MB
+#   0. boots the install media on a machine with half of MIN_MEMORY (48 MB
 #      on i686), which the kernel has to refuse, saying how much memory
 #      Rose needs (#1346);
 #   1. installs Rose on a new disk, waits for the install to finish, and
 #      checks that init's derive test (#116), swap test (#862) and bind
 #      test (#2021) passed,
-#      that hold_pages filled its 96 MiB (#975), and that hold_caps made
+#      that hold_pages filled its pages (#975), and that hold_caps made
 #      its 2,000 caps (#1924);
 #   2. boots from the disk, which restores the checkpoint, checks that the
 #      kernel restored the derivation records that init gave hold_derived,
 #      and that a restored process names them, and that hold_derived
 #      found its derived capability working and revoked by rescinding its
-#      parent (#691), that hold_pages found its 96 MiB intact (#975),
+#      parent (#691), that hold_pages found its pages intact (#975),
 #      that hold_cap_set found its cap set intact (#825, #1310), that
 #      hold_caps found its 2,000 caps intact (#1924), and
 #      that hold_timer's timer fired after the restore (#1378), and
@@ -69,7 +69,7 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 # test can look for it there (#1059).
 first_password=k9ojx3wq
 
-# Rose needs Rose.Limits.Min_Memory_MB, MIN_MEMORY (64 MB on i686, 128 on
+# Rose needs Rose.Limits.Min_Memory_MB, MIN_MEMORY (96 MB on i686, 128 on
 # x86_64), and the kernel refuses to boot a machine with less, before it
 # starts anything (#1346): one with half as much is refused.
 small=$((MIN_MEMORY / 2))
@@ -151,10 +151,11 @@ fi
 grep -q "packages test: done: ok" "$CONSOLE" \
     || fail "init's packages test did not finish"
 
-# Hold_pages fills 96 MiB, more than the machine has, during the install
-# (#975).
+# Hold_pages fills one and a half times MIN_MEMORY, more than the
+# machine has, during the install (#975).
+held_pages=$((MIN_MEMORY * 384))
 grep "hold_pages:" "$CONSOLE" | tail -1
-grep -q "hold_pages: filled 24576 pages: ok" "$CONSOLE" \
+grep -q "hold_pages: filled $held_pages pages: ok" "$CONSOLE" \
     || fail "hold_pages did not fill its pages at the install"
 
 # Hold_caps makes 2,000 caps, more than restore could read for one
@@ -363,7 +364,7 @@ grep -q "hold_home: restored: the replaced user has its name" "$CONSOLE" \
 wait_for_console "hold_pages: restore 1:" 300 \
     || fail "hold_pages did not report the restore"
 grep "hold_pages: restore 1:" "$CONSOLE" | tail -1
-grep -q "hold_pages: restore 1: 24576 pages intact" "$CONSOLE" \
+grep -q "hold_pages: restore 1: $held_pages pages intact" "$CONSOLE" \
     || fail "hold_pages found its pages wrong after the restore"
 
 # Keys typed during a checkpoint reach petal while it runs (#1336).
