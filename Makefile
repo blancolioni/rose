@@ -169,6 +169,12 @@ KILO_PACKAGE=build/packages/$(ARCH)/editors-kilo-$(KILO_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
+# A directory of a target's published packages: make-package checks
+# each package against the previous release in its major there, and
+# refuses one that breaks the major's promise (ADR 0077, section 9;
+# #2072). Empty, the default, checks nothing.
+PREVIOUS_PACKAGES ?=
+PREVIOUS_RELEASE=$(if $(PREVIOUS_PACKAGES),--previous-from $(PREVIOUS_PACKAGES))
 # The packages that the install media carries (ADR 0077, section 8;
 # #2079), each NAME=ARCHIVE: install-packages copies ARCHIVE to
 # build/ARCH/install/packages/NAME.zip, which the install list's line
@@ -1065,7 +1071,7 @@ $(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
 leander-package: leander library $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
 	    --package Language.Leander --version $(LEANDER_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
 	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
@@ -1089,7 +1095,7 @@ aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
 	    --package Games.Aragain --version $(ARAGAIN_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command aragain=$(PACKAGED_DIR)/aragain
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(ARAGAIN_PACKAGE)
@@ -1100,7 +1106,7 @@ delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(DELVE_PACKAGE) \
 	    --package Games.Delve --version $(DELVE_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command delve=$(PACKAGED_DIR)/delve \
 	    --command delve_map=$(PACKAGED_DIR)/delve_map
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
@@ -1112,7 +1118,7 @@ kilo-package: kilo $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(KILO_PACKAGE) \
 	    --package Editors.Kilo --version $(KILO_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command kilo=$(PACKAGED_DIR)/kilo
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(KILO_PACKAGE)

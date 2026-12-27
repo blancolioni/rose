@@ -44,8 +44,10 @@ Rose.Crypto.ECDSA (#1860).
 import fnmatch
 import hashlib
 import hmac
+import os
 import re
 import secrets
+import struct
 import zipfile
 
 # ----------------------------------------------------------------------
@@ -483,6 +485,303 @@ def parse_manifest(data):
         # passes them is the one that its contents give.
         return None, ["manifest: not in its canonical form"]
     return manifest, []
+
+
+# ----------------------------------------------------------------------
+# Releases (ADR 0077, section 9; #2072)
+#
+# A MINOR or PATCH release keeps its major's promise. compare_releases
+# checks what can be checked of it against the previous release in the
+# major: each command's signature, from the metadata that idle puts in
+# its executable's .rose_command section (ADR 0002), the library's paths
+# and the state version. Exports (ADR 0029, section 5) join it when IDL
+# gains the Exports aspect; no package declares any yet.
+
+COMMAND_SECTION = b".rose_command"
+
+
+def command_metadata(data):
+    """The text of the .rose_command section of the ELF executable DATA,
+    32-bit or 64-bit, or None if it isn't one or has no such section."""
+    try:
+        return _elf_section(data, COMMAND_SECTION)
+    except (struct.error, ValueError, IndexError, UnicodeDecodeError):
+        return None
+
+
+def _elf_section(data, wanted):
+    if data[:4] != b"\x7fELF" or data[4] not in (1, 2) \
+       or data[5] not in (1, 2):
+        return None
+    end = "<" if data[5] == 1 else ">"
+    if data[4] == 2:
+        shoff, = struct.unpack_from(end + "Q", data, 0x28)
+        shentsize, shnum, shstrndx = struct.unpack_from(end + "HHH", data,
+                                                        0x3A)
+        header = end + "IIQQQQIIQQ"
+    else:
+        shoff, = struct.unpack_from(end + "I", data, 0x20)
+        shentsize, shnum, shstrndx = struct.unpack_from(end + "HHH", data,
+                                                        0x2E)
+        header = end + "IIIIIIIIII"
+    if shoff == 0:
+        return None
+
+    def section(index):
+        # name, type, flags, address, offset, size, link, ...
+        return struct.unpack_from(header, data, shoff + index * shentsize)
+
+    if shnum == 0:          # more than 0xFF00 sections: count in section 0
+        shnum = section(0)[5]
+    if shstrndx == 0xFFFF:  # SHN_XINDEX: the index is in section 0's link
+        shstrndx = section(0)[6]
+    names = section(shstrndx)[4]
+    for index in range(shnum):
+        fields = section(index)
+        start = names + fields[0]
+        name = data[start:data.index(b"\0", start)]
+        if name == wanted:
+            if fields[1] == 8:      # SHT_NOBITS
+                return None
+            return data[fields[4]:fields[4] + fields[5]].decode("utf-8")
+    return None
+
+
+# Keys that describe a command for people, and say nothing about how it is
+# called.
+DESCRIPTIVE_KEYS = {"rose-command", "version", "title", "copyright",
+                    "authors", "license", "help-footer", "summary",
+                    "description", "help"}
+
+# Keys that say where something goes in the launch call or the command's
+# own caps. Petal reads them from the same metadata as it binds, so they
+# may move from one release to the next: only their presence is compared.
+PLACEMENT_KEYS = {"place", "selector", "member", "system", "result",
+                  "saved", "previous", "interrupt"}
+
+
+class Signature:
+    """What a command promises: its names, its roles, its streams and
+    type parameters, and its arguments, from its metadata."""
+
+    def __init__(self):
+        self.command = None        # the qualified name
+        self.name = None
+        self.roles = set()         # the lines that grant it caps
+        self.streams = set()       # stream NAME [what it carries]
+        self.parameters = []
+        self.arguments = []        # (name, frozenset of its lines)
+
+    def argument(self, name):
+        for argument, lines in self.arguments:
+            if argument == name:
+                return lines
+        return None
+
+    def positional(self):
+        """The names of the arguments given by position, in order."""
+        return [name for name, lines in self.arguments
+                if not any(line.startswith("short ") for line in lines)
+                and "mode out" not in lines
+                and not any(line.startswith("view ") for line in lines)]
+
+
+def parse_signature(text):
+    """The Signature of the metadata TEXT."""
+    signature = Signature()
+    current = None
+    for line in text.split("\n"):
+        if not line:
+            continue
+        key, _, value = line.partition(" ")
+        if key in DESCRIPTIVE_KEYS:
+            continue
+        if key == "argument":
+            current = (value, set())
+            signature.arguments.append(current)
+            continue
+        if current is not None:
+            if key in ("place", "selector"):
+                continue
+            if key in PLACEMENT_KEYS:
+                current[1].add(key)
+            else:
+                current[1].add(line)
+            continue
+        if key == "command":
+            signature.command = value
+        elif key == "name":
+            signature.name = value
+        elif key == "package":
+            pass                    # the manifest's, compared there
+        elif key in ("role", "optional", "category", "library"):
+            signature.roles.add(line)
+        elif key == "cap":
+            # cap NAME INTERFACE N: which cap of the launch it is
+            signature.roles.add(" ".join(line.split(" ")[:3]))
+        elif key == "stream":
+            fields = value.split(" ")
+            signature.streams.add(" ".join(fields[:1] + fields[2:]))
+        elif key == "parameter":
+            signature.parameters.append(value)
+        elif key in PLACEMENT_KEYS:
+            continue
+        else:
+            signature.roles.add(line)
+    signature.arguments = [(name, frozenset(lines))
+                           for name, lines in signature.arguments]
+    return signature
+
+
+def release_kind(old, new):
+    """"patch" or "minor" if the version NEW is a later release in the
+    same major as OLD, else None."""
+    if major_of(old) != major_of(new):
+        return None
+    old_parsed, new_parsed = parse_version(old), parse_version(new)
+    if new_parsed <= old_parsed:
+        return None
+    # Below 1.0.0 the major is 0.MINOR, so every later release in it is
+    # a patch release.
+    return "patch" if old_parsed[:2] == new_parsed[:2] else "minor"
+
+
+def compare_signatures(command, old, new, kind):
+    """The problems of the signature NEW of COMMAND against OLD, in a
+    release of KIND."""
+    problems = []
+    where = "command %s: " % command
+    if old.command != new.command:
+        problems.append(where + "its qualified name was %s, and is %s"
+                        % (old.command, new.command))
+    if old.parameters != new.parameters:
+        problems.append(where + "its type parameters changed")
+    for line in sorted(old.streams - new.streams):
+        problems.append(where + "the stream \"%s\" is gone or changed"
+                        % line)
+    for line in sorted(new.streams - old.streams):
+        problems.append(where + "the stream \"%s\" is new" % line)
+    for line in sorted(old.roles - new.roles):
+        problems.append(where + "\"%s\" is gone or changed" % line)
+    if kind == "patch":
+        for line in sorted(new.roles - old.roles):
+            problems.append(where + "\"%s\" is new, and a patch release "
+                            "adds nothing" % line)
+    for name, lines in old.arguments:
+        now = new.argument(name)
+        if now is None:
+            problems.append(where + "the argument %s is gone" % name)
+        elif now != lines:
+            changes = sorted(lines - now) + sorted(now - lines)
+            problems.append(where + "the argument %s changed: %s"
+                            % (name, ", ".join(changes)))
+    for name, lines in new.arguments:
+        if old.argument(name) is not None:
+            continue
+        if kind == "patch":
+            problems.append(where + "the argument %s is new, and a patch "
+                            "release adds nothing" % name)
+        elif ("mode out" not in lines
+              and not any(line.startswith(("default ", "view"))
+                          for line in lines)):
+            problems.append(where + "the new argument %s has no default"
+                            % name)
+    old_positional = [name for name in old.positional()
+                      if new.argument(name) is not None]
+    if new.positional()[:len(old_positional)] != old_positional:
+        problems.append(where + "the order of its positional arguments "
+                        "changed: %s, then %s"
+                        % (" ".join(old.positional()) or "none",
+                           " ".join(new.positional()) or "none"))
+    return problems
+
+
+def compare_releases(old_path, manifest, contents):
+    """The problems of the package that MANIFEST and CONTENTS make, against
+    the previous release of its major, in the archive OLD_PATH."""
+    try:
+        archive = zipfile.ZipFile(old_path)
+    except (OSError, zipfile.BadZipFile) as error:
+        return ["%s: not a zip archive: %s" % (old_path, error)]
+    with archive:
+        try:
+            old, problems = parse_manifest(archive.read("manifest"))
+        except KeyError:
+            return ["%s has no manifest" % old_path]
+        if problems:
+            return ["%s: %s" % (old_path, p) for p in problems]
+        if old.package != manifest.package:
+            return ["%s is %s, not %s" % (old_path, old.package,
+                                           manifest.package)]
+        if old.target != manifest.target:
+            return ["%s is for %s, not %s" % (old_path, old.target,
+                                               manifest.target)]
+        kind = release_kind(old.version, manifest.version)
+        if kind is None:
+            return ["%s %s doesn't follow %s in the same major"
+                    % (manifest.package, manifest.version, old.version)]
+        old_commands = {}
+        for name in old.commands:
+            try:
+                old_commands[name] = archive.read("bin/" + name)
+            except KeyError:
+                return ["%s has no bin/%s" % (old_path, name)]
+
+    problems = []
+    for name in sorted(old.commands):
+        if name not in manifest.commands:
+            problems.append("command %s is gone" % name)
+            continue
+        old_text = command_metadata(old_commands[name])
+        new_text = command_metadata(contents["bin/" + name])
+        if old_text is None or new_text is None:
+            problems.append("command %s: %s has no command metadata"
+                            % (name, "the previous release's"
+                               if old_text is None else "the new one"))
+            continue
+        problems += compare_signatures(name, parse_signature(old_text),
+                                       parse_signature(new_text), kind)
+    new_files = {path[len("library/"):] for path in contents
+                 if path.startswith("library/")}
+    for path in sorted(set(old.files) - new_files):
+        problems.append("library/%s is gone" % path)
+    if kind == "patch":
+        for name in sorted(set(manifest.commands) - set(old.commands)):
+            problems.append("command %s is new, and a patch release adds "
+                            "nothing" % name)
+        for path in sorted(new_files - set(old.files)):
+            problems.append("library/%s is new, and a patch release adds "
+                            "nothing" % path)
+    if manifest.state < old.state:
+        problems.append("the state version went down, from %d to %d"
+                        % (old.state, manifest.state))
+    elif kind == "patch" and manifest.state != old.state:
+        problems.append("the state version changed, from %d to %d, and a "
+                        "patch release adds nothing"
+                        % (old.state, manifest.state))
+    return ["against %s %s: %s" % (old.package, old.version, p)
+            for p in problems]
+
+
+def previous_release(directory, package, version, target):
+    """The archive in DIRECTORY of the newest release of PACKAGE for
+    TARGET that VERSION follows in its major, or None."""
+    best = None
+    for entry in sorted(os.listdir(directory)):
+        if not entry.endswith(".zip"):
+            continue
+        path = os.path.join(directory, entry)
+        try:
+            with zipfile.ZipFile(path) as archive:
+                old, problems = parse_manifest(archive.read("manifest"))
+        except (OSError, zipfile.BadZipFile, KeyError):
+            continue
+        if (problems or old.package != package or old.target != target
+                or release_kind(old.version, version) is None):
+            continue
+        if best is None or parse_version(old.version) > best[0]:
+            best = (parse_version(old.version), path)
+    return None if best is None else best[1]
 
 
 # ----------------------------------------------------------------------
