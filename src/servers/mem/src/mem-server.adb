@@ -344,6 +344,15 @@ package body Mem.Server is
      (Id  : Rose.Objects.Capability_Identifier;
       Log : Rose.Capabilities.Capability);
 
+   procedure Set_Checkpointer
+     (Id                 : Rose.Objects.Capability_Identifier;
+      Request_Checkpoint : Rose.Capabilities.Capability);
+
+   procedure Keep_Request_Checkpoint
+     (Request_Checkpoint : Rose.Capabilities.Capability);
+   --  Keep Request_Checkpoint as the cap that Ask_For_Checkpoint sends
+   --  to, in place of the one kept before, if it differs.
+
    procedure Processes_Ended (Id : Rose.Objects.Capability_Identifier);
 
    procedure Log_Committed (Id : Rose.Objects.Capability_Identifier);
@@ -705,15 +714,9 @@ package body Mem.Server is
       Request_Checkpoint : Rose.Capabilities.Capability)
    is
       pragma Unreferenced (Id);
-      use type Rose.Capabilities.Capability;
       use type Rose.Words.Word_32;
    begin
-      if Request_Checkpoint /= Request_Checkpoint_Cap then
-         if Request_Checkpoint_Cap /= 0 then
-            Rose.System_Calls.Delete_Cap (Request_Checkpoint_Cap);
-         end if;
-         Request_Checkpoint_Cap := Request_Checkpoint;
-      end if;
+      Keep_Request_Checkpoint (Request_Checkpoint);
 
       --  The kernel saved its tables before this call, so mem saves its
       --  own as they were then, and ends no process first: the processes
@@ -916,7 +919,8 @@ package body Mem.Server is
          Set_Process_Banks => Set_Process_Banks'Access,
          Processes_Ended => Processes_Ended'Access,
          Set_Page_Log => Set_Page_Log'Access,
-         Log_Committed => Log_Committed'Access);
+         Log_Committed => Log_Committed'Access,
+         Set_Checkpointer => Set_Checkpointer'Access);
 
       Rose.Interfaces.Processes.Process.Server.Attach_Interface
         (Server_Context => Server,
@@ -1652,6 +1656,23 @@ package body Mem.Server is
       return False;
    end In_Handover;
 
+   -----------------------------
+   -- Keep_Request_Checkpoint --
+   -----------------------------
+
+   procedure Keep_Request_Checkpoint
+     (Request_Checkpoint : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Request_Checkpoint /= Request_Checkpoint_Cap then
+         if Request_Checkpoint_Cap /= 0 then
+            Rose.System_Calls.Delete_Cap (Request_Checkpoint_Cap);
+         end if;
+         Request_Checkpoint_Cap := Request_Checkpoint;
+      end if;
+   end Keep_Request_Checkpoint;
+
    ---------------------
    -- Kernel_Activity --
    ---------------------
@@ -2348,6 +2369,24 @@ package body Mem.Server is
          end;
       end loop;
    end Serve_Waiting_Faults;
+
+   ----------------------
+   -- Set_Checkpointer --
+   ----------------------
+
+   procedure Set_Checkpointer
+     (Id                 : Rose.Objects.Capability_Identifier;
+      Request_Checkpoint : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Keep_Request_Checkpoint (Request_Checkpoint);
+
+      --  A fault held before the cap came, or a table of changes that
+      --  filled, asks now.
+
+      Ask_For_Checkpoint;
+   end Set_Checkpointer;
 
    -------------------
    -- Set_Page_Log --
