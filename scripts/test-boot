@@ -556,9 +556,12 @@ echo stick listed
         "$mark" || fail "usb-uhci did not see the USB mouse unplugged"
     wait_for_console "usb-hid: mouse 0627:0001: .*: its input source released" \
         30 "$mark" || fail "usb-hid did not release the unplugged mouse's source"
+    # Usb raises the signal before it says so, so its report can come
+    # after usb-hid's: in the nightly of 2026-12-27 it came just after
+    # a check that looked only once.
+    wait_for_console "usb: controller 1 interface .*: removed, and handler . signalled" \
+        30 "$mark" || fail "usb did not signal usb-hid that the mouse had gone"
     console_since "$mark" | grep "usb\(-uhci\|-hid\)\?:"
-    console_since "$mark" | grep -q "usb: controller 1 interface .*: removed, and handler . signalled" \
-        || fail "usb did not signal usb-hid that the mouse had gone"
     mark=$(wc -l < "$CONSOLE")
     monitor "device_add usb-mouse,bus=uhci0.0,port=2,id=usbmouse"
     wait_for_console "usb-hid: mouse 0627:0001: an input source, polling endpoint 8.: ok" \
