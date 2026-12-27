@@ -1,0 +1,73 @@
+with "arch.gpr";
+with "checks.gpr";
+with "../rts/user/rose_rts.gpr";
+with "user_library.gpr";
+
+--  The Rose SDK (ADR 0076, #2240): everything that a program built with
+--  the userland run-time system needs from the tree, in one project. A
+--  program's project file withs this alone, and takes its switches from
+--  the variables below, so that a change to how programs are built is
+--  made here, not in every program.
+--
+--  It brings in the userland RTS (rose_rts.gpr), the user library with
+--  the interface packages and Rose's userland packages
+--  (user_library.gpr), the architecture (arch.gpr) and the checks
+--  (checks.gpr). A program names none of those itself.
+--
+--  The paths here are absolute, made from this project's directory, so
+--  they don't depend on where the program is.
+--
+--  A program's own project still gives its sources, its main and
+--  executable, its build directories (below Sdk.Arch_Name) and its
+--  configuration pragmas.
+
+abstract project Sdk is
+
+   --  The architecture, x86_64 or i686, chosen by ARCH (arch.gpr).
+   Arch_Name : Arch.Arch_Name := Arch.Name;
+
+   --  Compiling and linking for the architecture (-m64 or -m32).
+   Target_Switches := Arch.Target_Switches;
+
+   --  The run-time checks and the optimisation (checks.gpr).
+   Checks_Switches := Checks.Switches;
+   Optimisation_Switches := Checks.Optimisation_Switches;
+
+   --  The userland run-time system that this architecture's programs are
+   --  built with, and the start-up code that every program links.
+   Runtime_Dir :=
+     Project'Project_Dir & "../rts/user/build/" & Arch.Name & "-rose";
+   Start_Object := Runtime_Dir & "/start.o";
+
+   --  The shared linker scripts (arch.gpr): command.ld for a command,
+   --  program.ld for another userland program.
+   Linker_Dir := Arch.Linker_Dir;
+
+   --  The Builder, Compiler and Binder switches of a program.
+   Builder_Switches :=
+     ("-s", "-k", "-g", "-C", "-j2", "--RTS=" & Runtime_Dir);
+
+   Compiler_Switches :=
+     ("-g") & Arch.Target_Switches
+     & ("-gnat12", "-fno-strict-aliasing", "-nostdlib",
+        "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
+     & Checks.Switches & Checks.Optimisation_Switches;
+
+   Binder_Switches := ("-E");
+
+   --  The Linker switches that follow the linker script: a program with
+   --  a script of its own gives Target_Switches, its -Wl,-T and these.
+   Linker_Switches := ("-ffreestanding", "-nostdlib", Start_Object);
+
+   --  The Linker switches of a command, and of another program.
+   Command_Linker_Switches :=
+     Arch.Target_Switches & ("-Wl,-T" & Linker_Dir & "command.ld")
+     & Linker_Switches;
+
+   Program_Linker_Switches :=
+     Arch.Target_Switches & ("-Wl,-T" & Linker_Dir & "program.ld")
+     & Linker_Switches;
+
+   for Source_Dirs use ();
+
+end Sdk;
