@@ -1094,6 +1094,7 @@ package body Rose.Kernel.Processes is
       Proc.Received := 0;
       Proc.Created_Tick := Current_Tick;
       Proc.Faults := 0;
+      Proc.CPU_Cycles := 0;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
@@ -3123,6 +3124,8 @@ package body Rose.Kernel.Processes is
          Debug.Put (Process);
          Rose.Boot.Console.Put (": trace: exit; page faults since created: ");
          Rose.Boot.Console.Put (Current_Page_Fault_Count - P.Faults_At_Create);
+         Rose.Boot.Console.Put ("; cycles: ");
+         Rose.Boot.Console.Put (P.CPU_Cycles);
          Rose.Boot.Console.New_Line;
       end if;
 
