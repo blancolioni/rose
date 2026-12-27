@@ -101,6 +101,7 @@ package body NTP.Polling is
          end if;
 
          Item.Have_Refused := False;
+         Item.Next_Start := 1;
          Correct := not Trusted or else abs Choice.Offset > Step_Threshold;
          Offset := Choice.Offset;
 
@@ -124,6 +125,30 @@ package body NTP.Polling is
          return Item.Next_Round;
       end if;
    end Next_Event;
+
+   ------------------------
+   -- Read_Without_Start --
+   ------------------------
+
+   procedure Read_Without_Start
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Poller)
+   is
+      Old : Poller_Without_Start;
+   begin
+      Poller_Without_Start'Read (Stream, Old);
+      Item :=
+        (Servers      => Old.Servers,
+         Server_Count => Old.Server_Count,
+         Wait         => Old.Wait,
+         Next_Round   => Old.Next_Round,
+         Round_Ends   => Old.Round_Ends,
+         Slots        => Old.Slots,
+         Slot_Count   => Old.Slot_Count,
+         Have_Refused => Old.Have_Refused,
+         Refused      => Old.Refused,
+         Next_Start   => 1);
+   end Read_Without_Start;
 
    -------------
    -- Refused --
@@ -149,12 +174,24 @@ package body NTP.Polling is
       for Server of Item.Servers loop
          Server.Dropped := False;
          Server.Next_Allowed := 0;
+         Server.Interval := Server_Interval;
       end loop;
       Item.Slot_Count := 0;
       Item.Wait := First_Interval;
       Item.Next_Round := Now;
       Item.Have_Refused := False;
+      Item.Next_Start := 1;
    end Restored;
+
+   -----------
+   -- Retry --
+   -----------
+
+   procedure Retry (Item : in out Poller; Now : Moment) is
+   begin
+      Item.Slot_Count := 0;
+      Back_Off (Item, Now);
+   end Retry;
 
    -----------------
    -- Set_Servers --
@@ -208,11 +245,17 @@ package body NTP.Polling is
       Servers : out Slot_Servers;
       Slots   : out Slot_Count)
    is
+      function Following (Index : Server_Index) return Server_Index
+      is (if Index >= Item.Server_Count then 1 else Index + 1);
+
+      Index : Server_Index :=
+                (if Item.Next_Start > Item.Server_Count then 1
+                 else Item.Next_Start);
    begin
       Servers := (others => 1);
       Slots := 0;
 
-      for Index in 1 .. Item.Server_Count loop
+      for Looked_At in 1 .. Item.Server_Count loop
          exit when Slots = Round_Size;
 
          declare
@@ -225,8 +268,10 @@ package body NTP.Polling is
                Servers (Slots) := Index;
                Server.Next_Allowed := After (Now, Server.Interval);
                Item.Slots (Slots) := (Server => Index, others => <>);
+               Item.Next_Start := Following (Index);
             end if;
          end;
+         Index := Following (Index);
       end loop;
 
       Item.Slot_Count := Slots;

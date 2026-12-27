@@ -1,3 +1,4 @@
+with Ada.Streams;
 with Interfaces;
 
 with NTP.Packets;
@@ -18,6 +19,11 @@ package NTP.Polling is
    --  twice within its own interval, Server_Interval to begin with, which
    --  a Kiss-o'-Death RATE doubles. DENY and RSTR drop a server until the
    --  next restore.
+   --
+   --  A round after one that agreed starts from the first server, the
+   --  one most preferred. A round after one that didn't starts after the
+   --  last server that it asked, and goes round the list, so that every
+   --  server is asked in time, however many of the first are dead.
    --
    --  Times are on the monotonic clock, which never goes back, even
    --  across a restore (ADR 0020).
@@ -106,9 +112,9 @@ package NTP.Polling is
           Post => In_Round (Item) = (Slots > 0);
    --  Choose the servers of a round: up to Round_Size of those that
    --  aren't dropped, and, when the clock is Trusted, that weren't asked
-   --  within their interval. Servers (1 .. Slots) are their indices. If
-   --  there are none, the next round is scheduled as after one that
-   --  didn't agree.
+   --  within their interval, from where this round starts. Servers
+   --  (1 .. Slots) are their indices. If there are none, the next round
+   --  is scheduled as after one that didn't agree.
 
    procedure Abandon (Item : in out Poller; Slot : Slot_Index)
      with Pre => In_Round (Item) and then Slot <= Slots (Item);
@@ -158,7 +164,24 @@ package NTP.Polling is
    procedure Restored (Item : in out Poller; Now : Moment);
    --  The system was restored: the clock may be held at the checkpoint's
    --  time. Any round in progress is abandoned, dropped servers are asked
-   --  again, the intervals start again, and a round is due at once.
+   --  again, each server's interval is Server_Interval again, the waits
+   --  start again, and a round, from the first server, is due at once.
+
+   procedure Retry (Item : in out Poller; Now : Moment)
+     with Post => not In_Round (Item);
+   --  A call that ntp made for the round failed, and not because of the
+   --  servers: the clock, net or the timer couldn't be reached, as while
+   --  one of them is replaced, or the clock failed to make a correction
+   --  without refusing it. Any round in progress ends without an answer,
+   --  and the next is scheduled as after one that didn't agree. An offset
+   --  that the clock refused before is still not tried.
+
+   procedure Read_Without_Start
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Poller);
+   --  Read a poller as Poller'Write wrote it before rounds went round the
+   --  list (#2342), in formats 1 and 2 of ntp's state. Its next round
+   --  starts from the first server.
 
 private
 
@@ -194,9 +217,28 @@ private
          Slot_Count   : Polling.Slot_Count := 0;
          Have_Refused : Boolean := False;
          Refused      : Nanoseconds := 0;
+         Next_Start   : Server_Index := 1;
       end record;
    --  Wait is the wait before the next round after one that doesn't
-   --  agree. Slot_Count is 0 between rounds.
+   --  agree. Slot_Count is 0 between rounds. Next_Start is the server
+   --  that the next round looks at first; if the list has shrunk past
+   --  it, the first.
+
+   type Poller_Without_Start is
+      record
+         Servers      : Server_Array;
+         Server_Count : Polling.Server_Count := 0;
+         Wait         : Nanoseconds := First_Interval;
+         Next_Round   : Moment := 0;
+         Round_Ends   : Moment := 0;
+         Slots        : Slot_Array;
+         Slot_Count   : Polling.Slot_Count := 0;
+         Have_Refused : Boolean := False;
+         Refused      : Nanoseconds := 0;
+      end record;
+   --  A poller as formats 1 and 2 of ntp's state hold it. Its components
+   --  are Poller's first, in the same order, so that 'Read reads what
+   --  Poller'Write wrote.
 
    function Count (Item : Poller) return Server_Count
    is (Item.Server_Count);
