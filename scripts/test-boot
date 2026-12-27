@@ -1012,13 +1012,6 @@ in_section "reads records, and the command before it writes text" \
 check_section pipe-code-point-refused 30
 in_section "reads records, and the command before it writes text" \
     || { show_section; fail "code_point_test | sort name was not refused"; }
-check_section pipe-closed 60
-in_section "^closed done" \
-    || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }
-in_section "^after closed" \
-    || { show_section; fail "petal did not come back from a closed pipe"; }
-in_section "^petal: " \
-    && fail "petal reported the failure of a stage whose pipe was closed"
 
 # time runs the rest of the line, a command or a pipeline, and then says
 # how long it took, to the microsecond (#1837). The clock adds the time
@@ -1050,6 +1043,14 @@ in_section "^Usage: time COMMAND" \
     || { show_section; fail "time with no command did not say how to use it"; }
 in_section "time: a job in the background can't be timed" \
     || { show_section; fail "time did not refuse a background job"; }
+
+check_section pipe-closed 60
+in_section "^closed done" \
+    || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }
+in_section "^after closed" \
+    || { show_section; fail "petal did not come back from a closed pipe"; }
+in_section "^petal: " \
+    && fail "petal reported the failure of a stage whose pipe was closed"
 
 # stats writes the whole system's totals (ADR 0054, section 6; #198),
 # which petal can give it only if init started observe and the role
