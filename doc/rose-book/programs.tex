@@ -112,6 +112,7 @@ The top-level build builds it before the programs, and the linker takes only the
 \item \textbf{\code{-nostdlib} and \code{-ffreestanding}}, in the linker switches: the program has no C library, and starts at the run-time system's \code{start.o}, in \code{rts/user/build/x86\_64-rose} on x86\_64.
 \item \textbf{The linker script is shared:} \code{Sdk.Command\_Linker\_Switches} use \code{projects/linker/command.ld}, for a command, and \code{Sdk.Program\_Linker\_Switches} use \code{program.ld}, for another program.
 A program with a script of its own gives \code{Sdk.Target\_Switches}, its \code{-Wl,-T} and \code{Sdk.Linker\_Switches}.
+\item \textbf{An application keeps to the SDK's public units.} A program listed in \code{projects/applications.txt}, a candidate to leave the core repository (\adr{0076}), may with only its own units and those in \code{projects/sdk-units.txt}, such as \code{Rose.Keys} and the interfaces' client packages, and takes its sources only from its own directory: \code{make check-sdk-boundary} checks it. \code{touch} stays in the core, so it isn't listed.
 \item \textbf{The warnings are errors} (\code{-gnatwae}), and the style checks are Rose's.
 \end{itemize}
 

@@ -198,7 +198,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs check-sdk-boundary install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -231,6 +231,7 @@ all:
     check-endpoint-ids \
     check-machine-code \
     check-arch-dirs \
+    check-sdk-boundary \
     check-install-list \
     install-list \
     install-packages \
@@ -344,6 +345,13 @@ check-machine-code:
 # that a tree holds both architectures' builds.
 check-arch-dirs:
 	sh ./scripts/check-arch-dirs
+
+# Check that the applications in projects/applications.txt keep to the SDK
+# (ADR 0076, #2240): each withs only projects/sdk.gpr, takes its sources
+# from its own directory, and withs only its own units and the public ones
+# in projects/sdk-units.txt. It reads only sources, so it needs no build.
+check-sdk-boundary:
+	python3 ./scripts/check-sdk-boundary
 
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
