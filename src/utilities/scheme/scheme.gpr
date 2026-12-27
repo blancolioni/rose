@@ -1,7 +1,4 @@
-with "../../../projects/arch.gpr";
-with "../../../projects/checks.gpr";
-with "../../../rts/user/rose_rts.gpr";
-with "../../../projects/user_library.gpr";
+with "../../../projects/sdk.gpr";
 with "../../../src/library/raven/raven.gpr";
 
 project Scheme is
@@ -15,35 +12,31 @@ project Scheme is
      ("src",
       "build/generated");
 
-   for Object_Dir use "build/" & Arch.Name & "/obj";
-   for Exec_Dir use "build/" & Arch.Name & "/bin";
+   for Object_Dir use "build/" & Sdk.Arch_Name & "/obj";
+   for Exec_Dir use "build/" & Sdk.Arch_Name & "/bin";
    for Main use ("rose-core-scheme_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "scheme-pragmas.config";
       for Executable ("rose-core-scheme_main.adb") use "scheme-driver";
       for Default_Switches ("ada") use
-        ("-s", "-k", "-g", "-C", "-j4",
-         "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+        Sdk.Builder_Switches;
    end Builder;
 
    --  Ada 2022, for the conditional expressions in calls.
 
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g") & Arch.Target_Switches & ("-gnat2022", "-fno-strict-aliasing", "-nostdlib",
-         "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
-        & Checks.Switches & Checks.Optimisation_Switches;
+        Sdk.Compiler_Switches & ("-gnat2022");
    end Compiler;
 
    package Binder is
-      for Default_Switches ("ada") use ("-E");
+      for Default_Switches ("ada") use Sdk.Binder_Switches;
    end Binder;
 
    package Linker is
       for Default_Switches ("ada") use
-        Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib",
-         "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
+        Sdk.Command_Linker_Switches;
    end Linker;
 
 end Scheme;
