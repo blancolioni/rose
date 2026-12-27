@@ -102,15 +102,31 @@ The \code{all} target also copies the executable to \code{build/\$(ARCH)/drivers
 \lstinputlisting[language=Ada]{../../src/utilities/touch/touch.gpr}
 
 \begin{itemize}
-\item \textbf{\code{rose\_rts.gpr} is the userland run-time system}, built in \code{rts/user}, and \code{-{}-RTS} names its directory.
-\item \textbf{\code{user\_library.gpr} is the userland library} (\issue{1067}): the packages of every interface in \code{interfaces}, and Rose's own library in \code{src/library/rose}, such as \code{Rose.Command\_Line}.
+\item \textbf{\code{projects/sdk.gpr} is the SDK} (\adr{0076}, \issue{2240}), the only project a program withs.
+Its variables carry the whole userland build, so a change to how programs are built is made there, not in each program, and its paths are absolute, so they don't depend on where the program is.
+\item \textbf{It brings in the userland run-time system}, \code{rts/user/rose\_rts.gpr}, built in \code{rts/user}: \code{Sdk.Builder\_Switches} names its directory with \code{-{}-RTS}.
+\item \textbf{It brings in the userland library}, \code{projects/user\_library.gpr} (\issue{1067}): the packages of every interface in \code{interfaces}, and Rose's own library in \code{src/library/rose}, such as \code{Rose.Command\_Line}.
 The top-level build builds it before the programs, and the linker takes only the parts a program uses.
-\item \textbf{\code{checks.gpr} gives the checks}, with \code{-gnata} and \code{-gnato}, and \code{-gnatp} too if the scenario variable \code{ROSE\_CHECKS} is \code{unchecked}.
-\item \textbf{\code{arch.gpr} gives the architecture} (\issue{1790}): \code{Arch.Name} in the run-time system's directory and in the program's own build directories, \code{build/x86\_64/obj} and \code{build/x86\_64/bin} on x86\_64 (\issue{2205}), and \code{Arch.Target\_Switches}, which is \code{-m64} on x86\_64 and \code{-m32} on i686, when compiling and linking. The scenario variable \code{ARCH} chooses it, and \code{make ARCH=...} sets it; x86\_64 is the default.
-\item \textbf{\code{-nostdlib} and \code{-ffreestanding}:} the program has no C library, and starts at the run-time system's \code{start.o}, in \code{rts/user/build/x86\_64-rose} on x86\_64.
-\item \textbf{The linker script is shared:} \code{projects/linker/command.ld} for a command, and \code{program.ld} for another program, in \code{Arch.Linker\_Dir}.
+\item \textbf{\code{Sdk.Compiler\_Switches} has the checks} of \code{projects/checks.gpr}, with \code{-gnata} and \code{-gnato}, and \code{-gnatp} too if the scenario variable \code{ROSE\_CHECKS} is \code{unchecked}.
+\item \textbf{\code{Sdk.Arch\_Name} is the architecture} (\issue{1790}), from \code{projects/arch.gpr}: it is in the program's own build directories, \code{build/x86\_64/obj} and \code{build/x86\_64/bin} on x86\_64 (\issue{2205}), and the compiler and linker switches have \code{-m64} on x86\_64 and \code{-m32} on i686. The scenario variable \code{ARCH} chooses it, and \code{make ARCH=...} sets it; x86\_64 is the default.
+\item \textbf{\code{-nostdlib} and \code{-ffreestanding}}, in the linker switches: the program has no C library, and starts at the run-time system's \code{start.o}, in \code{rts/user/build/x86\_64-rose} on x86\_64.
+\item \textbf{The linker script is shared:} \code{Sdk.Command\_Linker\_Switches} use \code{projects/linker/command.ld}, for a command, and \code{Sdk.Program\_Linker\_Switches} use \code{program.ld}, for another program.
+A program with a script of its own gives \code{Sdk.Target\_Switches}, its \code{-Wl,-T} and \code{Sdk.Linker\_Switches}.
+\item \textbf{An application keeps to the SDK's public units.} A program listed in \code{projects/applications.txt}, a candidate to leave the core repository (\adr{0076}), may with only its own units and those in \code{projects/sdk-units.txt}, such as \code{Rose.Keys} and the interfaces' client packages, and takes its sources only from its own directory: \code{make check-sdk-boundary} checks it. \code{touch} stays in the core, so it isn't listed.
 \item \textbf{The warnings are errors} (\code{-gnatwae}), and the style checks are Rose's.
 \end{itemize}
+
+\subsection{Outside the tree}
+\label{_outside_the_tree}
+
+A program can also be built outside the Rose tree, against a \code{rose-sdk} archive (\adr{0076}, \issue{2241}).
+\code{make ARCH=x86\_64 sdk} makes one from a built tree, as \code{build/sdk/rose-sdk-VERSION-x86\_64.tar.xz}, and each release attaches one for each architecture.
+It holds the SDK's projects, the userland run-time system and the user library, built for that architecture, the IDL in \code{interfaces}, the packaging scripts, and \code{mk/sdk.mk}.
+
+The program's project file withs \code{"sdk.gpr"} instead of \code{../../../projects/sdk.gpr}, and its Makefile sets \code{ROSE\_SDK} to the unpacked archive and includes \code{\$(ROSE\_SDK)/mk/sdk.mk} instead of \code{mk/common.mk}.
+\code{sdk.mk} gives the same \code{USER\_IDLE} and \code{GPRBUILD\_CARGS}, and puts the SDK's projects on \code{GPR\_PROJECT\_PATH}.
+The archive's \code{SDK} file names the GCC that built it: the run-time system takes GNAT's own units from that GCC, so \code{sdk.mk} refuses another major version.
+\code{make test-sdk} builds \code{delve} this way, and checks that the result is identical to the tree's.
 
 \subsection{The other files}
 \label{_the_other_files}

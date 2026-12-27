@@ -1281,6 +1281,12 @@ private
          --  was created, which a
          --  restore sets from the process's saved age, so it can be
          --  "before" this boot.
+         CPU_Cycles        : Rose.Words.Word_64 := 0;
+         --  The time-stamp counter's cycles while the process was the
+         --  running one, from switch to switch, the kernel's work for it
+         --  included (ADR 0081, section 4; #2363). Not saved in a
+         --  checkpoint: cycles from before a restore mean nothing after
+         --  it.
       end record;
 
    function Current_Tick return Rose.Words.Word_64;

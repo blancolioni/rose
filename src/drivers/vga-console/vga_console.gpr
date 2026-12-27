@@ -1,7 +1,4 @@
-with "../../../projects/arch.gpr";
-with "../../../projects/checks.gpr";
-with "../../../rts/user/rose_rts.gpr";
-with "../../../projects/user_library.gpr";
+with "../../../projects/sdk.gpr";
 
 project vga_console is
 
@@ -51,27 +48,26 @@ project vga_console is
        "rose-devices.ads",
        "rose-devices-port_io.ads",
        "rose-devices-port_io.adb");
-   for Object_Dir use "build/" & Arch.Name & "/obj";
-   for Exec_Dir use "build/" & Arch.Name & "/bin";
+   for Object_Dir use "build/" & Sdk.Arch_Name & "/obj";
+   for Exec_Dir use "build/" & Sdk.Arch_Name & "/bin";
    for Main use ("rose-core-vga_console_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "pragmas.config";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+      for Default_Switches ("ada") use Sdk.Builder_Switches;
       for Executable ("rose-core-vga_console_main.adb") use "vga-console";
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatVa", "-gnatyabcefhiklmnoprst") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
-        & Checks.Optimisation_Switches;
+      for Default_Switches ("ada") use Sdk.Compiler_Switches;
    end Compiler;
 
    package Binder is
-      for Default_Switches ("ada") use ("-E");
+      for Default_Switches ("ada") use Sdk.Binder_Switches;
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Project'Project_Dir & "linker.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
+      for Default_Switches ("ada") use Sdk.Target_Switches & ("-Wl,-T" & Project'Project_Dir & "linker.ld") & Sdk.Linker_Switches;
    end Linker;
 
    package Pretty_Printer is

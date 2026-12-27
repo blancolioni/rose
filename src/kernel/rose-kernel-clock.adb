@@ -156,6 +156,22 @@ package body Rose.Kernel.Clock is
       return Rose.Kernel.Interrupts.Finished;
    end Handle_Clock_Tick;
 
+   ------------------
+   -- Read_Counter --
+   ------------------
+
+   function Read_Counter return Rose.Words.Word_64 is
+      Low  : Word_32;
+      High : Word_32;
+   begin
+      System.Machine_Code.Asm
+        ("rdtsc",
+         Outputs  => (Word_32'Asm_Output ("=a", Low),
+                      Word_32'Asm_Output ("=d", High)),
+         Volatile => True);
+      return Rose.Words.Word_64 (High) * 2 ** 32 + Rose.Words.Word_64 (Low);
+   end Read_Counter;
+
    -----------------
    -- Set_Timeout --
    -----------------
