@@ -63,18 +63,22 @@ package Rose.Limits is
    Max_Virtual_Pages : constant := 2 ** 20 - 1;
 
    Min_Memory_MB : constant :=
-                     (if Standard'Address_Size = 32 then 64 else 128);
-   --  The least memory, in MB, that Rose runs in (#1345): 64 on i686,
+                     (if Standard'Address_Size = 32 then 96 else 128);
+   --  The least memory, in MB, that Rose runs in (#1345): 96 on i686,
    --  and 128 on x86_64, whose processes take more of the kernel's heap
-   --  for their page tables (#1769). The kernel refuses to boot a machine
-   --  with less (#1346), so the install media refuses to install, and a
-   --  disk refuses to restore, on it. scripts/arch.sh has the same
-   --  figures, as MIN_MEMORY, for the boot tests.
+   --  for their page tables (#1769). It was 64 on i686 until #2358: an
+   --  install on 64 MB could change nearly every page before its first
+   --  checkpoint, leaving the memory server no page to drop but those
+   --  of the process that was faulting, and stall. The kernel refuses
+   --  to boot a machine with less (#1346), so the install media
+   --  refuses to install, and a disk refuses to restore, on it.
+   --  scripts/arch.sh has the same figures, as MIN_MEMORY, for the boot
+   --  tests.
 
    Min_Mapped_Pages : constant := Min_Memory_MB * 2 ** 20 / Page_Size;
    --  The fewest pages the memory server's table of mapped pages
    --  (Mem.Page_Table) has room for: as many as a machine with
-   --  Min_Memory_MB has, 16,384 on i686. The memory server sizes the table
+   --  Min_Memory_MB has, 24,576 on i686. The memory server sizes the table
    --  when it starts, at twice its physical pages, since processes can
    --  map a shared or cached page more than once, and at least this many
    --  (#998). It takes the table's pages from its own memory, not from
