@@ -48,6 +48,38 @@ package body Rose.TLS.Framing is
       end if;
    end Add;
 
+   ---------
+   -- Add --
+   ---------
+
+   procedure Add
+     (Item     : in out Message_Reader;
+      Fragment : System.Storage_Elements.Storage_Array;
+      Taken    : out System.Storage_Elements.Storage_Count;
+      Result   : out Outcome)
+   is
+   begin
+      Taken := 0;
+      if Fragment'Length = 0 then
+         Result := Failure (Unexpected_Message);
+         return;
+      end if;
+
+      Taken := Storage_Count'Min (Fragment'Length, Room (Item));
+      Item.Buffer (Item.Filled + 1 .. Item.Filled + Taken) :=
+        Fragment (Fragment'First .. Fragment'First + Taken - 1);
+      Item.Filled := Item.Filled + Taken;
+
+      if Item.Filled >= Handshake_Header_Length
+        and then Body_Length (Item.Buffer, 2)
+                   > Item.Capacity - Handshake_Header_Length
+      then
+         Result := Failure (Internal_Error);
+      else
+         Result := Success;
+      end if;
+   end Add;
+
    ----------
    -- Feed --
    ----------
@@ -249,6 +281,18 @@ package body Rose.TLS.Framing is
    begin
       Item.Filled := 0;
    end Reset;
+
+   ----------
+   -- Room --
+   ----------
+
+   function Room
+     (Item : Message_Reader)
+      return System.Storage_Elements.Storage_Count
+   is
+   begin
+      return Item.Capacity - Item.Filled;
+   end Room;
 
    ----------
    -- Take --
