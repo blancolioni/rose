@@ -344,6 +344,15 @@ package body Mem.Server is
      (Id  : Rose.Objects.Capability_Identifier;
       Log : Rose.Capabilities.Capability);
 
+   procedure Set_Checkpointer
+     (Id                 : Rose.Objects.Capability_Identifier;
+      Request_Checkpoint : Rose.Capabilities.Capability);
+
+   procedure Keep_Request_Checkpoint
+     (Request_Checkpoint : Rose.Capabilities.Capability);
+   --  Keep Request_Checkpoint as the cap that Ask_For_Checkpoint sends
+   --  to, in place of the one kept before, if it differs.
+
    procedure Processes_Ended (Id : Rose.Objects.Capability_Identifier);
 
    procedure Log_Committed (Id : Rose.Objects.Capability_Identifier);
@@ -705,15 +714,9 @@ package body Mem.Server is
       Request_Checkpoint : Rose.Capabilities.Capability)
    is
       pragma Unreferenced (Id);
-      use type Rose.Capabilities.Capability;
       use type Rose.Words.Word_32;
    begin
-      if Request_Checkpoint /= Request_Checkpoint_Cap then
-         if Request_Checkpoint_Cap /= 0 then
-            Rose.System_Calls.Delete_Cap (Request_Checkpoint_Cap);
-         end if;
-         Request_Checkpoint_Cap := Request_Checkpoint;
-      end if;
+      Keep_Request_Checkpoint (Request_Checkpoint);
 
       --  The kernel saved its tables before this call, so mem saves its
       --  own as they were then, and ends no process first: the processes
@@ -916,7 +919,8 @@ package body Mem.Server is
          Set_Process_Banks => Set_Process_Banks'Access,
          Processes_Ended => Processes_Ended'Access,
          Set_Page_Log => Set_Page_Log'Access,
-         Log_Committed => Log_Committed'Access);
+         Log_Committed => Log_Committed'Access,
+         Set_Checkpointer => Set_Checkpointer'Access);
 
       Rose.Interfaces.Processes.Process.Server.Attach_Interface
         (Server_Context => Server,
@@ -1652,6 +1656,23 @@ package body Mem.Server is
       return False;
    end In_Handover;
 
+   -----------------------------
+   -- Keep_Request_Checkpoint --
+   -----------------------------
+
+   procedure Keep_Request_Checkpoint
+     (Request_Checkpoint : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Request_Checkpoint /= Request_Checkpoint_Cap then
+         if Request_Checkpoint_Cap /= 0 then
+            Rose.System_Calls.Delete_Cap (Request_Checkpoint_Cap);
+         end if;
+         Request_Checkpoint_Cap := Request_Checkpoint;
+      end if;
+   end Keep_Request_Checkpoint;
+
    ---------------------
    -- Kernel_Activity --
    ---------------------
@@ -2132,12 +2153,33 @@ package body Mem.Server is
       pragma Unreferenced (Id);
       use type Rose.Objects.Object_Id;
       use type Rose.Objects.Capability_Identifier;
+      use type Rose.Words.Word_32;
       Activity : Rose.Words.Word;
       Oid      : Rose.Objects.Object_Id;
       Pid      : Process_Id;
    begin
       if Current_Replacement.Active then
          Rose.System_Calls.Delete_Cap (Old);
+         return 0;
+      end if;
+
+      --  The dirty limit follows the log only once the last checkpoint
+      --  has committed, so until then the room is judged against the
+      --  limit from before it, which its commit can take to 0 during the
+      --  handover. Another process's write would then wait for ever, as
+      --  exec's did while it launched the new version (#2233). The
+      --  caller tries again, as for room; that checkpoint needs no
+      --  asking for.
+
+      if Awaiting_Commit
+        and then Mem.Page_Log.Space.Last_Sequence >= Commit_Sequence
+      then
+         Note_Commit;
+      end if;
+
+      if Awaiting_Commit then
+         Rose.System_Calls.Delete_Cap (Old);
+         Rose.Server.Fail (Rose.Invocation.Request_Would_Block);
          return 0;
       end if;
 
@@ -2348,6 +2390,24 @@ package body Mem.Server is
          end;
       end loop;
    end Serve_Waiting_Faults;
+
+   ----------------------
+   -- Set_Checkpointer --
+   ----------------------
+
+   procedure Set_Checkpointer
+     (Id                 : Rose.Objects.Capability_Identifier;
+      Request_Checkpoint : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Keep_Request_Checkpoint (Request_Checkpoint);
+
+      --  A fault held before the cap came, or a table of changes that
+      --  filled, asks now.
+
+      Ask_For_Checkpoint;
+   end Set_Checkpointer;
 
    -------------------
    -- Set_Page_Log --

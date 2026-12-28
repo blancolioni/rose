@@ -14,8 +14,9 @@ is
    type Status is (Found, End_Of_Text, Bad_Base64, Too_Large, Unterminated);
    --  Found: a certificate's bytes were decoded. End_Of_Text: there are no
    --  more blocks. Bad_Base64: a block that isn't valid base 64. Too_Large:
-   --  a block with more bytes than fit. Unterminated: a block without its
-   --  END line.
+   --  a block with more bytes than fit, even if it has other faults after
+   --  the bytes that don't. Unterminated: a block without its END line,
+   --  which another BEGIN line or the end of the text ends (#2343).
 
    function Fits (Text : Storage_Array) return Boolean
    is (Text'First > 0 and then Text'Last < Rose.DER.Max_Offset);
@@ -41,8 +42,9 @@ is
    --  Decode the bytes of the next certificate in Text, starting at Next,
    --  into Into (Into'First .. Last), and move Next past its END line.
    --  After a block that isn't Found, Next is still past it, if it has an
-   --  END line, so that the blocks after it can be read; End_Of_Text and
-   --  Unterminated leave Next at Text'Last + 1. Into's bytes are a
-   --  certificate only if Decode says so.
+   --  END line, so that the blocks after it can be read. Unterminated
+   --  leaves Next at the BEGIN line that ended the block, so that its
+   --  block is read next, or at Text'Last + 1, as End_Of_Text does. Into's
+   --  bytes are a certificate only if Decode says so.
 
 end Rose.X509.PEM;
