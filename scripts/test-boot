@@ -1354,6 +1354,24 @@ if in_section "^Rose.Core.Package_Needs_Test 1 1.0.0"; then
     show_section
     fail "florist list still lists the removed package"
 fi
+# The system's package sources (#2389): none on an ordinary build, and
+# those that make-sources wrote, in order, on a release or nightly one.
+# florist sources needs no sudo.
+check_section florist-sources 30
+SOURCES_ORDER=build/library-generated/rose-core/florist/settings/sources/order
+if [ -f "$SOURCES_ORDER" ]; then
+    for source in $(cat "$SOURCES_ORDER"); do
+        in_section "^$source  http://" \
+            || { show_section; fail "florist sources did not list $source"; }
+    done
+    if in_section "^skipped"; then
+        show_section
+        fail "florist sources skipped one of the build's sources"
+    fi
+else
+    in_section "^no sources: " \
+        || { show_section; fail "florist sources listed sources on a build with none"; }
+fi
 
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of

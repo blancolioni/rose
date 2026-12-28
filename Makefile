@@ -198,6 +198,26 @@ MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p)))
 # build checks them and puts them on the ISO in place of its own.
 RELEASE ?= no
 RELEASE_KEYS=$(sort $(wildcard keys/*.public))
+# The system's package sources, which florist reads (ADR 0077, section
+# 7; #2389): make-sources writes them in the library directory of
+# florist's package, rose-core/florist/settings/sources, and the paths
+# that it wrote in FLORIST_SOURCES_FILES, which go on the install list
+# that the build installs, GENERATED_INSTALL_LIST. A release lists
+# rose, with the release keys. A nightly build, make NIGHTLY=yes
+# NIGHTLY_KEY=PATH, lists rose-nightly, with the nightly key in the
+# public key file PATH (#2087), and then rose. Other builds list none.
+NIGHTLY ?= no
+NIGHTLY_KEY ?=
+FLORIST_SOURCES_FILES=build/florist-sources.files
+GENERATED_INSTALL_LIST=build/$(ARCH)/install.list
+ifeq ($(RELEASE),yes)
+FLORIST_SOURCES=--release $(RELEASE_KEYS)
+else ifeq ($(NIGHTLY),yes)
+FLORIST_SOURCES=--nightly $(NIGHTLY_KEY) \
+    $(if $(RELEASE_KEYS),--release $(RELEASE_KEYS))
+else
+FLORIST_SOURCES=
+endif
 FOR_SIGNING=build/packages-for-signing/$(ARCH)
 RELEASE_PACKAGES=build/release-packages/$(ARCH)
 RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
@@ -263,6 +283,7 @@ all:
     sdk \
     test-sdk \
     check-release \
+    florist-sources \
     packages-for-signing \
     check-install-list \
     install-list \
@@ -300,6 +321,7 @@ all:
     test-launch-manifests \
     test-command-help \
     test-configuration \
+    test-package-sources \
     test-qoi \
     test-time-zones \
     test-crypto \
@@ -405,17 +427,28 @@ test-sdk:
 INSTALL_LIST=src/servers/restore/install.list
 INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
 
-check-install-list:
-	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
-	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)" \
+check-install-list: florist-sources
+	python3 ./scripts/make-sources list $(INSTALL_LIST) \
+	    $(FLORIST_SOURCES_FILES) $(GENERATED_INSTALL_LIST)
+	python3 ./scripts/check-install-list $(GENERATED_INSTALL_LIST) \
+	    $(INSTALL_FLAGS) "$(DRIVERS)" "$(UTILITIES)" \
+	    "$(LIBRARY) $(LIBRARY_GENERATED) $$(cat $(FLORIST_SOURCES_FILES))" \
 	    "$(MEDIA_PACKAGE_NAMES)"
 
 install-list: $(INSTALL_DIR)/list
 
-$(INSTALL_DIR)/list: $(INSTALL_LIST) $(INSTALL_FLAGS) scripts/check-install-list Makefile
+# The list is made each time, since the package sources that it names
+# depend on how the build is made (RELEASE, NIGHTLY), not only on files.
+$(INSTALL_DIR)/list: florist-sources $(INSTALL_LIST) $(INSTALL_FLAGS) \
+    scripts/check-install-list scripts/make-sources Makefile
 	$(MAKE) check-install-list
 	mkdir -p $(INSTALL_DIR)
-	cp $(INSTALL_LIST) $@
+	cp $(GENERATED_INSTALL_LIST) $@
+
+florist-sources:
+	python3 ./scripts/make-sources settings \
+	    --output $(GENERATED_LIBRARY_DIR) --files $(FLORIST_SOURCES_FILES) \
+	    $(FLORIST_SOURCES)
 
 # Boot the ISO under QEMU, run the self tests, and check the checkpoint log.
 # This doesn't build anything, so run "make" first.  It takes about ten
@@ -505,6 +538,14 @@ test-configuration:
 	cd src/library/rose/tests \
 	    && gprbuild -q -P configuration_text_tests.gpr \
 	    && ./build/test_configuration_text
+
+# The tests of the leaves of a package source's entry, which florist
+# reads (ADR 0077, section 7; #2389), built and run on the host, in a few
+# seconds.  CI runs them.
+test-package-sources:
+	cd src/library/rose/tests \
+	    && gprbuild -q -P package_sources_tests.gpr \
+	    && ./build/test_package_sources
 
 # The tests of the QOI decoder (ADR 0051, #705), built and run on the
 # host, in a few seconds: small images written by hand, and GRUB's splash,
@@ -942,13 +983,14 @@ copy-test-images: replaceable_test
 # library, which is /rose/install/library on the ISO. The directory is made
 # again each time, so that a file taken out of LIBRARY isn't left there.
 # The files of LIBRARY_GENERATED come from GENERATED_LIBRARY_DIR.
-library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
+library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED)) \
+    florist-sources
 	rm -rf $(INSTALL_DIR)/library
 	for f in $(LIBRARY); do \
 	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
 	    cp $$f $(INSTALL_DIR)/library/$$f || exit 1; \
 	done
-	for f in $(LIBRARY_GENERATED); do \
+	for f in $(LIBRARY_GENERATED) $$(cat $(FLORIST_SOURCES_FILES)); do \
 	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
 	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
