@@ -15,9 +15,10 @@ package body Rose.Packages.Signatures is
      (Manifest_Text : String;
       Signature     : System.Storage_Elements.Storage_Array;
       Keys          : Trusted_Key_Array;
-      Development   : Boolean)
+      Kind          : Rose.Packages.Versions.Version_Kind)
       return Check_Result
    is
+      use all type Rose.Packages.Versions.Version_Kind;
       Key : Natural;
    begin
       if Signature'Length /= Signature_Length then
@@ -39,9 +40,18 @@ package body Rose.Packages.Signatures is
          return Not_Verified;
       end if;
 
-      if Development and then Keys (Key).Use_As = Release_Key then
-         return Development_By_Release_Key;
-      end if;
+      case Keys (Key).Use_As is
+         when Test_Key =>
+            null;
+         when Release_Key =>
+            if Kind in Development_Version | Nightly_Version then
+               return Development_By_Release_Key;
+            end if;
+         when Nightly_Key =>
+            if Kind /= Nightly_Version then
+               return Not_Nightly_By_Nightly_Key;
+            end if;
+      end case;
 
       return Verified;
    end Check;

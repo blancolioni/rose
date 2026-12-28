@@ -11,7 +11,8 @@
 --
 --    package_check versions FILE
 --       For each line of FILE, print "version MAJOR", with " dev" for a
---       -dev version, "major" for a major, or "neither".
+--       -dev version and " nightly" for a -dev.YYYYMMDD one (#2387),
+--       "major" for a major, or "neither".
 --
 --    package_check order FILE
 --       Each line of FILE is two versions, or two majors, "A B": print
@@ -215,17 +216,27 @@ procedure Package_Check is
             if Signature_Node /= Zip_Trees.No_Node then
                declare
                   use type Signatures.Check_Result;
+                  Valid  : constant Boolean :=
+                    Manifests.Is_Valid (Manifest);
                   Result : constant Signatures.Check_Result :=
                     Signatures.Check
                       (Manifest_Text => Manifests.Text (Manifest),
                        Signature     => Entry_Bytes (Tree, Signature_Node),
                        Keys          => Keys,
-                       Development   =>
-                         Manifests.Is_Valid (Manifest)
-                       and then Versions.Is_Development
-                         (Manifests.Version (Manifest)));
+                       Kind          =>
+                         (if Valid
+                          then Versions.Kind_Of (Manifests.Version (Manifest))
+                          else Versions.Release_Version));
                begin
-                  if Result /= Signatures.Verified then
+
+                  --  A manifest that isn't valid has no version to hold
+                  --  against the key's use, as check-package has none.
+
+                  if Result /= Signatures.Verified
+                    and then (Valid
+                              or else Result
+                                /= Signatures.Not_Nightly_By_Nightly_Key)
+                  then
                      Report ("signature "
                              & Signatures.Check_Result'Image (Result));
                   end if;
@@ -361,8 +372,9 @@ procedure Package_Check is
          begin
             if Versions.Is_Version (Line) then
                Put_Line ("version " & Versions.Major_Of (Line)
-                         & (if Versions.Is_Development (Line)
-                           then " dev" else ""));
+                         & (if Versions.Is_Nightly (Line) then " nightly"
+                           elsif Versions.Is_Development (Line) then " dev"
+                           else ""));
             elsif Versions.Is_Major (Line) then
                Put_Line ("major");
             else
@@ -517,6 +529,9 @@ procedure Package_Check is
                   Found := Found + 1;
                elsif Line = "use release" then
                   Result.Use_As := Signatures.Release_Key;
+                  Found := Found + 1;
+               elsif Line = "use nightly" then
+                  Result.Use_As := Signatures.Nightly_Key;
                   Found := Found + 1;
                elsif Line'Length = 7 + 2 * Signatures.Point_Length
                  and then Line (Line'First .. Line'First + 6) = "public "

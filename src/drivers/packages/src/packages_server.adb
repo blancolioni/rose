@@ -1018,7 +1018,7 @@ package body Packages_Server is
                 (Manifest_Text => Manifests.Text (Manifest),
                  Signature     => Signature (1 .. Last),
                  Keys          => Packages_Build.Keys,
-                 Development   => Versions.Is_Development (Version));
+                 Kind          => Versions.Kind_Of (Version));
             Seen    : Seen_Array (1 .. Manifests.Entry_Count (Manifest)) :=
               [others => False];
          begin

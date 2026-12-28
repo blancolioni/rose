@@ -1926,12 +1926,12 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "ping from the prompt had no replies"; }
 
     # A name is looked up with dns's Resolver (#300). Whether
-    # example.org answers echoes through QEMU depends on the machine
+    # rose-os.org answers echoes through QEMU depends on the machine
     # that runs it, so only the lookup is required: ping runs, and
     # counts what it sent. A name in .invalid has no address.
     check_section ping-names 60
     in_section "^1 sent, " \
-        || { show_section; fail "petal didn't resolve example.org"; }
+        || { show_section; fail "petal didn't resolve rose-os.org"; }
     in_section "no host 'nothing.invalid'" \
         || { show_section; fail "petal found a host for nothing.invalid"; }
 

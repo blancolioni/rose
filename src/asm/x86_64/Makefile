@@ -42,6 +42,7 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-invocation.o \
 	$(BUILDDIR)/rose-invocation-trace.o \
 	$(BUILDDIR)/rose-kernel.o \
+	$(BUILDDIR)/rose-kernel-accounts.o \
 	$(BUILDDIR)/rose-kernel-arch.o \
 	$(BUILDDIR)/rose-kernel-cap_slots.o \
 	$(BUILDDIR)/rose-kernel-cap_tables.o \

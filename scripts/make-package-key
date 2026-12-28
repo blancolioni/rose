@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""make-package-key [--test | --release] PREFIX: make a key that signs
-packages (ADR 0077, section 1), in PREFIX.key, the private key, and
-PREFIX.public, the public key that check-package and Rose trust.
+"""make-package-key [--test | --release | --nightly] PREFIX: make a key
+that signs packages (ADR 0077, section 1), in PREFIX.key, the private key,
+and PREFIX.public, the public key that check-package and Rose trust.
 
 A test key is for builds that aren't releases, and the build makes one in
 build/package-keys the first time it needs one. A release key is kept
-off the build machines and out of the tree. Only a test key signs a -dev
-version. Neither file is written over."""
+off the build machines and out of the tree. A nightly key is kept on the
+server that builds the nightlies, outside the build's clone, and only
+nightly installs trust it (ADR 0077, section 7; #2387). A test key signs
+any version, a release key no -dev version, and a nightly key only a
+nightly one, -dev.YYYYMMDD. Neither file is written over."""
 
 import argparse
 import importlib.util
@@ -33,6 +36,8 @@ def main():
                      "releases")
     use.add_argument("--release", action="store_const", dest="use",
                      const="release", help="a key for releases")
+    use.add_argument("--nightly", action="store_const", dest="use",
+                     const="nightly", help="a key for nightly builds")
     parser.add_argument("prefix", help="write PREFIX.key and PREFIX.public")
     args = parser.parse_args()
 

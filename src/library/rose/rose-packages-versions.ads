@@ -3,10 +3,13 @@
 --
 --  A version is MAJOR.MINOR.PATCH, each a decimal number without a
 --  leading zero, of any length, then "-rcN" for a release candidate (N
---  from 1), or "-dev" for a build that isn't a release. Versions are
---  ordered by their numbers, and within one MAJOR.MINOR.PATCH a -dev
---  build comes first, then the release candidates in order of N, then
---  the release: 1.6.0-dev < 1.6.0-rc1 < 1.6.0-rc2 < 1.6.0.
+--  from 1), "-dev" for a build that isn't a release, or "-dev.YYYYMMDD"
+--  for a nightly build, with the build's date: eight digits, a month from
+--  01 to 12 and a day from 01 to 31 (#2387). Versions are ordered by their
+--  numbers, and within one MAJOR.MINOR.PATCH a -dev build comes first,
+--  then the nightly builds in order of their dates, then the release
+--  candidates in order of N, then the release: 1.6.0-dev <
+--  1.6.0-dev.20270103 < 1.6.0-rc1 < 1.6.0-rc2 < 1.6.0.
 --
 --  A version's major is its first number, or "0.MINOR" below 1.0.0:
 --  "1" for 1.4.2, "0.4" for 0.4.1. Each major is a package of its own in
@@ -27,9 +30,24 @@ package Rose.Packages.Versions is
 
    function Is_Version (Text : String) return Boolean;
 
+   type Version_Kind is
+     (Development_Version, Nightly_Version, Candidate_Version,
+      Release_Version);
+   --  What a version's suffix says it is: "-dev", "-dev.YYYYMMDD",
+   --  "-rcN", or none. A key's use limits the kinds it signs (ADR 0077,
+   --  section 9; Rose.Packages.Signatures).
+
+   function Kind_Of (Version : String) return Version_Kind
+     with Pre => Is_Version (Version);
+
    function Is_Development (Version : String) return Boolean
      with Pre => Is_Version (Version);
-   --  True if Version ends with "-dev"
+   --  True if Version ends with "-dev" or "-dev.YYYYMMDD": a build that
+   --  isn't a release, which a release key never signs
+
+   function Is_Nightly (Version : String) return Boolean
+     with Pre => Is_Version (Version);
+   --  True if Version ends with "-dev.YYYYMMDD"
 
    function Earlier
      (Left, Right : String)
