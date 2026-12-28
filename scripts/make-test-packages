@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""make-test-packages DIRECTORY --command PATH --probe PATH --key KEY
---other-key KEY --target TARGET: make, in DIRECTORY, the packages that
-init's packages test installs (ADR 0077, section 2; #2193), and the two
-that test-boot gives florist (#2082):
+"""make-test-packages DIRECTORY --command PATH --probe PATH --probe-2 PATH
+--key KEY --other-key KEY --target TARGET: make, in DIRECTORY, the
+packages that init's packages test installs (ADR 0077, section 2; #2193),
+and the three that test-boot gives florist (#2082, #2084):
 
     rose-core-package-test-1.0.0.zip
         Rose.Core.Package_Test 1.0.0, for TARGET, signed by the key KEY,
@@ -25,6 +25,11 @@ that test-boot gives florist (#2082):
         Rose.Core.Package_Missing_Test 1.0.0, which needs
         Rose.Core.No_Such_Package 1, which is never installed, and has
         only the file library/hello.txt
+    rose-core-package-test-2.0.0.zip
+        Rose.Core.Package_Test 2.0.0, the second major, which florist
+        installs beside the first (#2084), with the command package-probe,
+        from the executable --probe-2, whose metadata names major 2, and
+        the file library/hello.txt; package-echo is major 1's alone
 
 The other key is made, as a test key, if it isn't there. KEY and the
 other key are private keys, as make-package-key makes them. Run it from
@@ -82,6 +87,7 @@ def main():
     parser.add_argument("directory")
     parser.add_argument("--command", required=True)
     parser.add_argument("--probe", required=True)
+    parser.add_argument("--probe-2", required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--other-key", required=True)
     parser.add_argument("--target", required=True, choices=TARGETS)
@@ -147,6 +153,20 @@ def main():
         check=True)
     shutil.copyfile(os.path.join(WORK, "missing", missing),
                     os.path.join(args.directory, missing))
+
+    # The second major (#2084).
+    major_2 = "rose-core-package-test-2.0.0.zip"
+    os.makedirs(os.path.join(WORK, "major-2"))
+    subprocess.run(
+        [sys.executable, "./scripts/make-package",
+         os.path.join(WORK, "major-2", major_2),
+         "--package", PACKAGE, "--version", "2.0.0",
+         "--key", args.key, "--target", args.target,
+         "--command", "package-probe=" + args.probe_2,
+         "--file", "hello.txt=" + hello],
+        check=True)
+    shutil.copyfile(os.path.join(WORK, "major-2", major_2),
+                    os.path.join(args.directory, major_2))
 
 
 if __name__ == "__main__":

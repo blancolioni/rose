@@ -150,6 +150,18 @@ package Petal.Session is
    --  0077, section 9; #2078); without it, as for no major. The null cap
    --  if petal has neither. Release_Files deletes the cap.
 
+   function Previous_Package_State
+     (Package_Name : String;
+      Major        : String)
+      return Rose.Capabilities.Capability;
+   --  For the Previous_Package_State role (ADR 0077, section 9; #2084):
+   --  the state directory of the newest major of Package_Name before
+   --  Major that the user has, home/package-state/<package>-<major>,
+   --  read-only, so that a new major's first run can convert it; or, if
+   --  there is none, or Major is "" for a command of the base system, the
+   --  system directory's null-directory. The null cap only if petal has
+   --  neither. Release_Files deletes the cap.
+
    function Path_Error return String;
    --  Why the last path that couldn't be resolved couldn't be.
 

@@ -1,0 +1,15 @@
+command Rose.Core.Package_Test.Package_Probe
+  : Streams.Standard_Output, Files.Package_State, Files.Package_Library,
+    Files.Previous_Package_State
+  with Summary     => "Show what petal gives a second major's command.",
+       Description => """
+          Package_Probe is the command of the test package's second
+          major, Rose.Core.Package_Test 2.0.0, which is installed beside
+          major 1 (#2084). It reads hello.txt through //state, writes
+          probe.txt in major 2's state,
+          home/package-state/rose-core-package-test-2, and says whether
+          its Previous_Package_State role, the state of the newest older
+          major, has major 1's probe.txt.
+          """
+is
+end Rose.Core.Package_Test.Package_Probe;

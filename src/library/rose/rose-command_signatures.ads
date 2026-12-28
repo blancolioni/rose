@@ -157,7 +157,7 @@ package Rose.Command_Signatures is
       Console_Cap, Clock_Service_Cap, Storage_Service_Cap,
       Screen_Service_Cap, Create_Signal_Cap, Handle_Signal_Cap,
       Cap_Set_Service_Cap,
-      Package_State_Cap, Package_Library_Cap,
+      Package_State_Cap, Package_Library_Cap, Previous_Package_State_Cap,
       Current_Directory_Cap, Current_Fixed_Directory_Cap,
       Current_Writable_Directory_Cap, Named_Directories_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
@@ -212,7 +212,10 @@ package Rose.Command_Signatures is
    --  Named_Directories role (ADR 0045, section 3; #1396), the package's
    --  directory in home/package-state for the
    --  Package_State role (ADR 0040) and in the library for the
-   --  Package_Library role (ADR 0060), another package's directory in the
+   --  Package_Library role (ADR 0060), the state directory of the newest
+   --  older major of the command's package, read-only, or the null
+   --  directory, for the Previous_Package_State role (ADR 0077, section
+   --  9; #2084), another package's directory in the
    --  library for a library role (ADR 0062), or a role the shell does not
    --  supply.
 

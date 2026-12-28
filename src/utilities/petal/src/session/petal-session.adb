@@ -3048,6 +3048,147 @@ package body Petal.Session is
 
    function Path_Error return String is (Error_Text (1 .. Error_Last));
 
+   ----------------------------
+   -- Previous_Package_State --
+   ----------------------------
+
+   function Previous_Package_State
+     (Package_Name : String;
+      Major        : String)
+      return Rose.Capabilities.Capability
+   is
+      Home   : constant Directory_Access := Find_Directory (Home_Name);
+      Prefix : constant String :=
+                 Rose.Packages.Names.Lower_Dashed (Package_Name) & "-";
+      Best   : String (1 .. 64);
+      Last   : Natural := 0;
+      --  The major of the newest older state directory so far, which is
+      --  shorter than a directory's name.
+      Cap    : Rose.Capabilities.Capability :=
+                 Rose.Capabilities.Null_Capability;
+
+      procedure Consider (Name : String; Is_Directory : Boolean);
+      --  Keep the major of Name in Best, if Name is the state directory
+      --  of a major of the package before Major, and after Best's.
+
+      function Grant_Of
+        (Parent : Directory_Access;
+         Name   : String)
+         return Rose.Capabilities.Capability;
+      --  The read-only directory Name in Parent, or the null cap.
+
+      --------------
+      -- Consider --
+      --------------
+
+      procedure Consider (Name : String; Is_Directory : Boolean) is
+      begin
+         if Is_Directory
+           and then Name'Length > Prefix'Length
+           and then Name (Name'First .. Name'First + Prefix'Length - 1)
+             = Prefix
+         then
+            declare
+               Other : constant String :=
+                 Name (Name'First + Prefix'Length .. Name'Last);
+            begin
+               if Other'Length <= Best'Length
+                 and then Rose.Packages.Versions.Is_Major (Other)
+                 and then Rose.Packages.Versions.Major_Less (Other, Major)
+                 and then
+                   (Last = 0
+                    or else Rose.Packages.Versions.Major_Less
+                      (Best (1 .. Last), Other))
+               then
+                  Last := Other'Length;
+                  Best (1 .. Last) := Other;
+               end if;
+            end;
+         end if;
+      end Consider;
+
+      --------------
+      -- Grant_Of --
+      --------------
+
+      function Grant_Of
+        (Parent : Directory_Access;
+         Name   : String)
+         return Rose.Capabilities.Capability
+      is
+         Index : Natural;
+      begin
+         if Parent = null then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         Index := Entry_Index (Parent, Name);
+         if Index = 0
+           or else Entry_Kind (Parent, Index)
+             /= Rose.Interfaces.Files.Directory.Directory
+         then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         return Entry_Grant (Parent, Index, Read_Only_View);
+      exception
+         when Invocation_Error =>
+            return Rose.Capabilities.Null_Capability;
+      end Grant_Of;
+
+   begin
+      if Found_Count = Max_Found_Files then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      --  A base command has no major, and so no older one. A package's
+      --  command looks in home/package-state for its package's older
+      --  majors, which petal never makes for it: only a major's own run
+      --  makes its directory, so one that is there is one that the user
+      --  has.
+
+      if Home /= null
+        and then Rose.Packages.Versions.Is_Major (Major)
+      then
+         declare
+            Index  : Natural;
+            States : Directory_Access;
+         begin
+            Index := Entry_Index (Home, Package_State_Name);
+            if Index /= 0
+              and then Entry_Kind (Home, Index)
+                = Rose.Interfaces.Files.Directory.Directory
+            then
+               States := Child_Directory (Home, Index);
+            end if;
+            if States /= null then
+               List_Entries (States, Consider'Access);
+               if Last > 0 then
+                  Cap := Grant_Of
+                    (States,
+                     Rose.Packages.Names.Directory_Name
+                       (Package_Name, Best (1 .. Last)));
+               end if;
+               Close_Directory (States);
+            end if;
+         exception
+            when Invocation_Error =>
+               Close_Directory (States);
+         end;
+      end if;
+
+      --  Otherwise the null directory, never the null cap, as for
+      --  Package_Library (ADR 0060, section 1).
+
+      if Cap = Rose.Capabilities.Null_Capability then
+         Cap := Grant_Of (Find_Directory (System_Name), Null_Directory_Name);
+      end if;
+
+      if Cap /= Rose.Capabilities.Null_Capability then
+         Found_Count := Found_Count + 1;
+         Found_Files (Found_Count) := Cap;
+      end if;
+      return Cap;
+   end Previous_Package_State;
+
    -------------------
    -- Publish_Entry --
    -------------------

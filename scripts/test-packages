@@ -629,6 +629,22 @@ def test_checker_versions():
           "package_check orders %d pairs of versions as package-format.py "
           "does" % len(pairs))
 
+    # Majors, in order (#2084): every 0.MINOR before 1, each kind by its
+    # number, however many digits it has.
+    majors = ["0.0", "0.4", "0.5", "0.9", "0.10", "0.123456789012345678901",
+              "1", "2", "9", "10", "99999999999999999999"]
+    pairs = [(a, b) for a in majors for b in majors]
+    path = os.path.join(WORK, "major-order")
+    with open(path, "w") as f:
+        f.write("".join(a + " " + b + "\n" for a, b in pairs))
+    result = checker("order", path)
+    got = result.stdout.split("\n")[:-1]
+    wanted = ["earlier" if majors.index(a) < majors.index(b) else "not"
+              for a, b in pairs]
+    check(result.returncode == 0 and got == wanted,
+          "package_check orders %d pairs of majors: 0.4 < 0.5 < 0.10 < 1 "
+          "< 2 < 10" % len(pairs))
+
 
 def test_checker_archives():
     keys = os.path.join(WORK, "keys")

@@ -14,8 +14,8 @@
 --       -dev version, "major" for a major, or "neither".
 --
 --    package_check order FILE
---       Each line of FILE is two versions, "A B": print "earlier" if A
---       comes before B, or "not".
+--       Each line of FILE is two versions, or two majors, "A B": print
+--       "earlier" if A comes before B, or "not".
 --
 --    package_check check ARCHIVE KEY...
 --       Check the package ARCHIVE as a packages server would, trusting
@@ -324,14 +324,22 @@ procedure Package_Check is
                Left  : constant String := Line (Line'First .. Space - 1);
                Right : constant String := Line (Space + 1 .. Line'Last);
             begin
-               if Space = 0
-                 or else not Versions.Is_Version (Left)
-                 or else not Versions.Is_Version (Right)
+               if Space /= 0
+                 and then Versions.Is_Version (Left)
+                 and then Versions.Is_Version (Right)
                then
-                  raise Usage_Error with "not two versions: " & Line;
+                  Put_Line (if Versions.Earlier (Left, Right)
+                            then "earlier" else "not");
+               elsif Space /= 0
+                 and then Versions.Is_Major (Left)
+                 and then Versions.Is_Major (Right)
+               then
+                  Put_Line (if Versions.Major_Less (Left, Right)
+                            then "earlier" else "not");
+               else
+                  raise Usage_Error
+                    with "not two versions or two majors: " & Line;
                end if;
-               Put_Line (if Versions.Earlier (Left, Right)
-                         then "earlier" else "not");
             end;
          end;
       end loop;
