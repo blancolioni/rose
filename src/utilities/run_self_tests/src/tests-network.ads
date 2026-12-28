@@ -70,8 +70,11 @@ package Tests.Network is
    --  Names (#300), through the Resolver that Run_Self_Tests is given for
    --  its Resolver_Service role:
    --
-   --  - example.org has an address, from QEMU's DNS forwarder, and has
-   --    the same one when it is asked again, from dns's cache;
+   --  - rose-os.org has an address, from QEMU's DNS forwarder, and has
+   --    the same one when it is asked again. It has only one address, so
+   --    the answers agree even if dns's cache misses; a name with several,
+   --    such as example.org, could give another (#2382). The dns host
+   --    tests (make test-dns) check the cache;
    --  - an address is a host as it is, with no query;
    --  - nothing.invalid has no address: .invalid never has (RFC 6761);
    --  - a name with an empty label is refused.

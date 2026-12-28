@@ -169,7 +169,7 @@ def verify(point, message, r, s):
 
 PRIVATE_HEADER = "rose package key"
 PUBLIC_HEADER = "rose package public key"
-USES = ("test", "release")
+USES = ("test", "release", "nightly")
 
 
 class Key:
@@ -197,9 +197,9 @@ class Key:
 
 
 def new_key(use):
-    """A new key for USE, test or release."""
+    """A new key for USE, test, release or nightly."""
     if use not in USES:
-        raise ValueError("a key's use is test or release")
+        raise ValueError("a key's use is test, release or nightly")
     private = 1 + secrets.randbelow(N - 1)
     return Key(use, public_point(private), private)
 
@@ -228,7 +228,8 @@ def read_key(path):
     if fields["curve"] != "P-256":
         raise ValueError(path + ": the curve must be P-256")
     if fields["use"] not in USES:
-        raise ValueError(path + ": a key's use is test or release")
+        raise ValueError(path + ": a key's use is test, release or "
+                         "nightly")
     public = bytes.fromhex(fields["public"])
     if len(public) != 64:
         raise ValueError(path + ": a public point is 64 bytes")
@@ -251,27 +252,57 @@ def read_key(path):
 # ----------------------------------------------------------------------
 # Versions (ADR 0077, section 9)
 
+# A nightly build's version ends with -dev.YYYYMMDD, the build's date: a
+# month from 01 to 12 and a day from 01 to 31 (#2387).
 VERSION = re.compile(
     r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
-    r"(-rc[1-9][0-9]*|-dev)?\Z")
+    r"(-rc[1-9][0-9]*|-dev"
+    r"|-dev\.[0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?\Z")
 
 
 def parse_version(text):
-    """TEXT as a tuple that sorts as versions do: a -dev build before a
-    release candidate, which is before its release. None if it isn't a
-    version."""
+    """TEXT as a tuple that sorts as versions do: a -dev build, then the
+    nightly builds in order of their dates, then the release candidates,
+    then the release. None if it isn't a version."""
     m = VERSION.match(text)
     if not m:
         return None
     major, minor, patch = (int(m.group(i)) for i in (1, 2, 3))
     suffix = m.group(4)
     if suffix is None:
-        rank = (2, 0)
+        rank = (3, 0)
     elif suffix == "-dev":
         rank = (0, 0)
+    elif suffix.startswith("-dev."):
+        rank = (1, int(suffix[5:]))
     else:
-        rank = (1, int(suffix[3:]))
+        rank = (2, int(suffix[3:]))
     return (major, minor, patch) + rank
+
+
+def version_kind(text):
+    """What the version TEXT is: "dev", "nightly", "candidate" or
+    "release"."""
+    suffix = VERSION.match(text).group(4)
+    if suffix is None:
+        return "release"
+    if suffix == "-dev":
+        return "dev"
+    if suffix.startswith("-dev."):
+        return "nightly"
+    return "candidate"
+
+
+def signing_problem(version, use):
+    """Why a key of USE mustn't sign VERSION, or None if it may: a test
+    key signs anything, a release key no -dev version, nightly or not,
+    and a nightly key only a nightly one (ADR 0077, section 9; #2387)."""
+    kind = version_kind(version)
+    if use == "release" and kind in ("dev", "nightly"):
+        return "a -dev version is signed by a release key"
+    if use == "nightly" and kind != "nightly":
+        return "a version that isn't a nightly one is signed by a nightly key"
+    return None
 
 
 def major_of(text):
@@ -806,8 +837,12 @@ def write_package(output, manifest, contents, key, store=()):
     deflated, as are the manifest and the signature."""
     if key.private is None:
         raise ValueError("signing needs a private key")
-    if manifest.version.endswith("-dev") and key.use != "test":
-        raise ValueError("a -dev version is signed only with a test key")
+    if VERSION.match(manifest.version):
+        if version_kind(manifest.version) == "dev" and key.use != "test":
+            raise ValueError("a -dev version is signed only with a test key")
+        if signing_problem(manifest.version, key.use):
+            raise ValueError("a %s key doesn't sign %s"
+                             % (key.use, manifest.version))
     for path, data in contents.items():
         if path.startswith("library/"):
             manifest.files[path[len("library/"):]] = sha256(data)
@@ -907,10 +942,9 @@ def check_package(path, keys):
                     if not verify(key.point, manifest_bytes, r, s):
                         problems.append("the signature doesn't verify")
                     elif (manifest is not None
-                          and manifest.version.endswith("-dev")
-                          and key.use != "test"):
-                        problems.append("a -dev version is signed by a "
-                                        "release key")
+                          and signing_problem(manifest.version, key.use)):
+                        problems.append(signing_problem(manifest.version,
+                                                        key.use))
     return problems, manifest
 
 
@@ -938,7 +972,7 @@ def resign_package(path, output, key):
                 if not p.startswith("the signature is by key")]
     if problems:
         raise ValueError("; ".join(problems))
-    if manifest.version.endswith("-dev"):
+    if version_kind(manifest.version) in ("dev", "nightly"):
         raise ValueError("a -dev version is signed only with a test key")
 
     with zipfile.ZipFile(path) as archive:

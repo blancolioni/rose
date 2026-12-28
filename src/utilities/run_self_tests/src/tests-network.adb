@@ -787,17 +787,17 @@ package body Tests.Network is
          Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client
            renames Tests.Registry.Resolver_Client.all;
          Gate     : constant String := Address_Of (Resolver, Gateway);
-         First    : constant String := Address_Of (Resolver, "example.org");
+         First    : constant String := Address_Of (Resolver, "rose-os.org");
          Again    : constant String :=
-           Address_Of (Resolver, "Example.ORG.");
+           Address_Of (Resolver, "Rose-OS.ORG.");
          Invalid  : constant String :=
            Address_Of (Resolver, "nothing.invalid");
          Empty    : constant String :=
-           Address_Of (Resolver, "example..org");
+           Address_Of (Resolver, "rose-os..org");
       begin
          Check ("an address resolves to '" & Gate & "'", Gate = Gateway);
-         Check ("example.org has no address", First /= "");
-         Check ("example.org is '" & Again & "' the second time",
+         Check ("rose-os.org has no address", First /= "");
+         Check ("rose-os.org is '" & Again & "' the second time",
                 Again = First);
          Check ("nothing.invalid has an address", Invalid = "");
          Check ("a name with an empty label", Empty = "");
