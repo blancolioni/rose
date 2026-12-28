@@ -41,11 +41,13 @@ build machine, with keys that it is given; Rose verifies with its own
 Rose.Crypto.ECDSA (#1860).
 """
 
+import binascii
 import fnmatch
 import hashlib
 import hmac
 import re
 import secrets
+import struct
 import zipfile
 
 # ----------------------------------------------------------------------
@@ -621,7 +623,14 @@ def resign_package(path, output, key):
     """Write OUTPUT: the package PATH with its signature replaced by one
     made by KEY, a release key, and nothing else changed. PATH must be
     whole: every entry matches the manifest, whoever signed it. The
-    manifest that it returns is the package's."""
+    manifest that it returns is the package's.
+
+    The archive is copied as it is, and only the signature's 96 bytes and
+    its CRC, in its local header and in the central directory, are
+    written: nothing is compressed again. A deflated entry made again
+    comes out the same only with the same zlib, and the machine that holds
+    the release key needn't have the build machine's: Python 3.14 on
+    Windows has zlib-ng."""
     if key.private is None:
         raise ValueError("signing needs a private key")
     if key.use != "release":
@@ -638,22 +647,50 @@ def resign_package(path, output, key):
         infos = archive.infolist()
         if [i.filename for i in infos][-1:] != ["signature"]:
             raise ValueError("the signature isn't the archive's last entry")
+        info = infos[-1]
         manifest_bytes = archive.read("manifest")
-        r, s = sign(key.private, manifest_bytes)
-        signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
-        # Each entry is written again as write_package wrote it: the same
-        # name, time, method and attributes, so that every entry but the
-        # signature comes out the same, byte for byte.
-        with zipfile.ZipFile(output, "w") as signed:
-            for info in infos:
-                copy = zipfile.ZipInfo(info.filename,
-                                       date_time=info.date_time)
-                copy.compress_type = info.compress_type
-                copy.external_attr = info.external_attr
-                copy.create_system = info.create_system
-                data = (signature if info.filename == "signature"
-                        else archive.read(info))
-                signed.writestr(copy, data)
+    # write_package stores the signature, with its sizes in its local
+    # header (no data descriptor), so its 96 bytes are in the file as
+    # they are.
+    if (info.compress_type != zipfile.ZIP_STORED
+            or info.file_size != SIGNATURE_LENGTH
+            or info.compress_size != SIGNATURE_LENGTH
+            or info.flag_bits & 0x08):
+        raise ValueError("the signature isn't stored as make-package "
+                         "stores it")
+    r, s = sign(key.private, manifest_bytes)
+    signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    crc = binascii.crc32(signature)
+
+    with open(path, "rb") as f:
+        data = bytearray(f.read())
+    local = info.header_offset
+    if data[local:local + 4] != b"PK\x03\x04":
+        raise ValueError("the signature has no local header")
+    name_length, extra_length = struct.unpack_from("<HH", data, local + 26)
+    start = local + 30 + name_length + extra_length
+    data[start:start + SIGNATURE_LENGTH] = signature
+    struct.pack_into("<I", data, local + 14, crc)
+
+    end = data.rfind(b"PK\x05\x06")
+    if end < 0:
+        raise ValueError("the archive has no end of central directory")
+    count, _, directory = struct.unpack_from("<HII", data, end + 10)
+    at = directory
+    found = False
+    for _ in range(count):
+        if data[at:at + 4] != b"PK\x01\x02":
+            raise ValueError("the central directory is damaged")
+        name_length, extra_length, comment_length = \
+            struct.unpack_from("<HHH", data, at + 28)
+        if struct.unpack_from("<I", data, at + 42)[0] == local:
+            struct.pack_into("<I", data, at + 16, crc)
+            found = True
+        at += 46 + name_length + extra_length + comment_length
+    if not found:
+        raise ValueError("the central directory doesn't list the signature")
+    with open(output, "wb") as f:
+        f.write(data)
 
     problems, _ = check_package(output, [key])
     if problems:
