@@ -114,13 +114,25 @@ Command names are not case sensitive, so \code{LIST} and \code{list} are the sam
 \begin{description}
 \item[{\code{cd [PATH]}}] Makes the directory at PATH the current directory, or \code{//home} if no PATH is given (\issue{342}). If there is no directory at PATH, petal says why, and the current directory stays as it was.
 \item[{\code{pwd}}] Writes the current directory as a path that petal accepts anywhere, such as \code{//home/docs} (\issue{343}).
-\item[{\code{time COMMAND [ARGUMENT]...}}] Runs the rest of the line, which can be a pipeline or start with \code{sudo}, \code{toolbar} or \code{with}, and then writes how long it took, from the clock's monotonic time, to the microsecond (\issue{1837}). It doesn't run a job in the background.
+\item[{\code{time COMMAND [ARGUMENT]...}}] Runs the rest of the line, which can be a pipeline or start with \code{sudo}, \code{toolbar} or \code{with}, and then writes where the time went and how long it took, from the clock's monotonic time, to the microsecond (\issue{1837}). It doesn't run a job in the background.
+
+Petal makes an account for each stage that it launches (see Section~\ref{accounts}), and the stage's processes are charged to it.
+When the line has ended, petal writes a table of \code{Core.Timings.Stage\_Timing} records, one for each stage: its time from launch to end, the time its processes ran, the calls they made, their page faults, and the time that other processes spent serving them.
+A line for each stage follows the table, with that served time by what was served, largest first; \code{other} is the time for endpoints that the account doesn't name.
+The columns and the lines come from the account, so a server's time is the stage's even though the server isn't one of its processes.
 
 \begin{verbatim}
-petal> time list
+petal> time list //library | sort name
 ...
-took 0.124810 s
+stage  name    real     cpu  calls  read_faults  write_faults  execute_faults  served
+    1  list  143 ms  6.8 ms     75          116            52               0   25 ms
+    2  sort   84 ms  7.9 ms     19          141            62               0   20 ms
+1 list: processes.memory.page_fault 14.3 ms, processes.executable.launch_command 1.6 ms, ...
+2 sort: processes.memory.page_fault 12.5 ms, processes.executable.launch_command 1.6 ms, ...
+took 0.152729 s
 \end{verbatim}
+
+A petal with no \code{Processes.Accounting\_Service} role, such as a terminal window's, writes only how long the line took. A \code{time} inside another, as in \code{time run FILE} with \code{time} in FILE, does the same.
 \item[{\code{sudo CATEGORIES COMMAND [ARGUMENT]...}}] Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see Section~\ref{sudo}).
 \item[{\code{toolbar left|right WIDTH COMMAND [ARGUMENT]...}}] Runs COMMAND with its surface in the display server's toolbar, WIDTH pixels wide, at the left or right end, in place of a tile (see Section~\ref{_toolbar}).
 \item[{\code{with ROLE=SERVER... COMMAND [ARGUMENT]...}}] Runs COMMAND with each ROLE given by the capability that the command SERVER completes with, in place of the one that petal would give (see Section~\ref{_with}).

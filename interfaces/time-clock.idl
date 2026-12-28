@@ -23,4 +23,9 @@ interface Time.Clock is
    --  checkpoint's time after a restore. True otherwise, and again after
    --  Set_Realtime.
 
+   function Cycles_To_Nanoseconds (Cycles : Word_64) return Word_64;
+   --  Cycles of the processor's time-stamp counter, such as an account's
+   --  (ADR 0081), in nanoseconds, at the rate that the clock has found
+   --  for the counter; 0 if it hasn't found it yet.
+
 end Time.Clock;

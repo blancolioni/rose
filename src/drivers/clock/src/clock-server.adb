@@ -60,6 +60,11 @@ package body Clock.Server is
      (Item : in out Clock_Object)
       return Boolean;
 
+   overriding function Cycles_To_Nanoseconds
+     (Item   : in out Clock_Object;
+      Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64;
+
    overriding procedure Set_Realtime
      (Item        : in out Clock_Object;
       Nanoseconds : Rose.Words.Word_64);
@@ -331,6 +336,28 @@ package body Clock.Server is
       Sync :=
         Rose.Interfaces.Time.Clock_Sync.Server.Cap_Of (Context, The_Clock);
    end Create_Server;
+
+   ---------------------------
+   -- Cycles_To_Nanoseconds --
+   ---------------------------
+
+   overriding function Cycles_To_Nanoseconds
+     (Item   : in out Clock_Object;
+      Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64
+   is
+      pragma Unreferenced (Item);
+      High : constant Word_64 := Cycles / 2 ** 32;
+      Low  : constant Word_64 := Cycles mod 2 ** 32;
+   begin
+
+      --  Scale is nanoseconds a cycle times 2 ** 32, more than 2 ** 32
+      --  for a counter slower than 1 GHz. Each is split at 2 ** 32, so
+      --  that no product of the parts overflows.
+
+      return High * Scale + Low * (Scale / 2 ** 32)
+        + (Low * (Scale mod 2 ** 32)) / 2 ** 32;
+   end Cycles_To_Nanoseconds;
 
    ------------
    -- Divide --

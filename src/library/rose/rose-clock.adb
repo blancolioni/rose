@@ -15,6 +15,21 @@ package body Rose.Clock is
    --  Monotonic and Realtime, for Rose.Clock_Source, which can't have
    --  preconditions.
 
+   ---------------------------
+   -- Cycles_To_Nanoseconds --
+   ---------------------------
+
+   function Cycles_To_Nanoseconds
+     (Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64
+   is
+   begin
+      return Source.Cycles_To_Nanoseconds (Cycles);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         raise Program_Error with "Rose.Clock: the clock can't be reached";
+   end Cycles_To_Nanoseconds;
+
    -------------
    -- Is_Open --
    -------------

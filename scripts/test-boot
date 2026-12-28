@@ -1060,6 +1060,18 @@ for rest in "$@"; do
 done
 [ "$fine" = yes ] \
     || fail "time's readings are whole ticks: the clock has no finer time"
+# With accounts (ADR 0081), a table of each stage comes first, and then
+# what other processes served for each stage, mem's page faults among it.
+in_section "^stage  *name  *real  *cpu  *calls  *read_faults  *write_faults  *execute_faults  *served$" \
+    || { show_section; fail "time did not write a table of its stages"; }
+in_section "^ *1  *cat  " \
+    || { show_section; fail "time did not write a line for cat"; }
+in_section "^ *2  *sort  " \
+    || { show_section; fail "time did not write a line for each stage of a pipeline"; }
+in_section "^1 cat: .*processes\.memory\.page_fault [0-9]*\.[0-9] ms" \
+    || { show_section; fail "time did not say what was served for cat"; }
+in_section "^2 sort: .*processes\.memory\.page_fault " \
+    || { show_section; fail "time did not say what was served for each stage"; }
 in_section "^Usage: time COMMAND" \
     || { show_section; fail "time with no command did not say how to use it"; }
 in_section "time: a job in the background can't be timed" \

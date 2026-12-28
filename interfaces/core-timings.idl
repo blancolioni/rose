@@ -1,0 +1,30 @@
+--  The record that petal's time prefix writes for each stage of what it
+--  timed (ADR 0081; #1837). Within a series it only gains fields, at its
+--  end, each with a default (ADR 0048, section 4).
+
+interface Core.Timings is
+
+   type Stage_Timing is record
+      Stage          : Natural;
+      Name           : String;
+      Real           : Core.Units.Duration;
+      Cpu            : Core.Units.Duration;
+      Calls          : Natural;
+      Read_Faults    : Natural;
+      Write_Faults   : Natural;
+      Execute_Faults : Natural;
+      Served         : Core.Units.Duration;
+      Served_By      : String;
+   end record;
+   --  Stage is the stage's place in its pipeline, from 1, and Name the
+   --  command it ran. Real is the time from its launch to its end.
+   --  The rest is its account's: Cpu is the time that the processes
+   --  charged to it ran, the stage's and those it started; Calls the
+   --  calls they made; and the faults their page faults by access.
+   --  Served is the time other processes spent serving those calls and
+   --  faults, and Served_By that time by the endpoint served, largest
+   --  first, separated by ", ", such as "processes.memory.page_fault
+   --  121.4 ms", with "other" for the endpoints that the account doesn't
+   --  name.
+
+end Core.Timings;

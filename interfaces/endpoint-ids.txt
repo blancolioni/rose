@@ -100,6 +100,8 @@
 16#C1ED_CAB9_1C92_03F3#  record rose.interfaces.core.processes.held_cap
 16#C6BF_0713_6433_B55B#  interface rose.interfaces.core.statistics
 16#BB85_7923_DE31_68BA#  record rose.interfaces.core.statistics.totals
+16#A153_EA13_769D_5DDD#  interface rose.interfaces.core.timings
+16#FFF1_7E7D_802A_7E8F#  record rose.interfaces.core.timings.stage_timing
 16#E245_8E22_1EC7_813F#  interface rose.interfaces.core.units
 16#031A_56C0_8635_63BF#  interface rose.interfaces.devices.ata
 16#D851_CBDE_A4DD_3515#  rose.interfaces.devices.ata.get_device return interface rose.interfaces.storage.block_array
@@ -562,6 +564,7 @@
 16#C73E_86CF_A156_3F07#  rose.interfaces.time.clock.monotonic return word_64
 16#BB0D_1B44_A85E_6467#  rose.interfaces.time.clock.realtime return word_64
 16#276B_7E33_9815_5260#  rose.interfaces.time.clock.realtime_is_trusted return boolean
+16#073F_A8E3_EDE2_B338#  rose.interfaces.time.clock.cycles_to_nanoseconds(in word_64) return word_64
 16#1E17_1FF7_66F3_AE2E#  interface rose.interfaces.time.clock_admin
 16#C3CB_0208_EF55_067F#  rose.interfaces.time.clock_admin.set_realtime(in word_64)
 16#2BB6_783A_5302_0901#  interface rose.interfaces.time.clock_sync

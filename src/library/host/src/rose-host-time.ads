@@ -37,6 +37,13 @@ package Rose.Host.Time is
       return Boolean
    is (True);
 
+   overriding function Cycles_To_Nanoseconds
+     (Item   : in out Clock;
+      Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64
+   is (0);
+   --  The host has no accounts (ADR 0081), and no counter to scale.
+
    function Monotonic_Now return Rose.Words.Word_64;
    --  Nanoseconds since the program started, from Ada.Real_Time.
 

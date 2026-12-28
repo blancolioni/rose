@@ -184,6 +184,11 @@ package body Rights_Server is
      (Item : in out Clock_Grant)
       return Boolean;
 
+   overriding function Cycles_To_Nanoseconds
+     (Item   : in out Clock_Grant;
+      Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64;
+
    overriding procedure Set_Realtime
      (Item        : in out Clock_Grant;
       Nanoseconds : Rose.Words.Word_64);
@@ -585,6 +590,20 @@ package body Rights_Server is
       Rose.Interfaces.Processes.Restorable.Server
         .Attach (Context, The_Broker'Access);
    end Create_Server;
+
+   ---------------------------
+   -- Cycles_To_Nanoseconds --
+   ---------------------------
+
+   overriding function Cycles_To_Nanoseconds
+     (Item   : in out Clock_Grant;
+      Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64
+   is
+   begin
+      Check (Item.Number);
+      return Real_Clock.Cycles_To_Nanoseconds (Cycles);
+   end Cycles_To_Nanoseconds;
 
    ----------
    -- Find --
