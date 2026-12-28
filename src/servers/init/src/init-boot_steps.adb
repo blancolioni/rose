@@ -1,4 +1,5 @@
 with Rose.Init_Capabilities;
+with Rose.Invocation;
 with Rose.System_Calls;
 with Rose.Words;
 
@@ -25,6 +26,24 @@ package body Init.Boot_Steps is
    --  Launch a partition server for hd0's blocks Start .. Bound, in
    --  512-byte blocks, tell it so with Partition_Setup, and return its
    --  block device interface, which has blocks of Block_Size bytes.
+
+   --------------------------
+   -- Choose_Install_Media --
+   --------------------------
+
+   procedure Choose_Install_Media is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Init.Boot.Install_Image_Range_Cap
+        /= Rose.Capabilities.Null_Capability
+      then
+         Init.Calls.Send_String
+           ("init: reading the install media from memory");
+         Init.Boot.Install_Media_Cap := Init.Boot.Ramdisk_Cap;
+      else
+         Init.Boot.Install_Media_Cap := Init.Boot.Hd1_Cap;
+      end if;
+   end Choose_Install_Media;
 
    ----------------------
    -- Connect_Page_Log --
@@ -134,6 +153,26 @@ package body Init.Boot_Steps is
       Init.Boot.Bootcaps_Release_Cap := Rose.Capabilities.Null_Capability;
       Init.Boot.Cap_Set_Cap := Rose.Capabilities.Null_Capability;
    end End_Boot_Cap_Sets;
+
+   ------------------------
+   -- Find_Install_Image --
+   ------------------------
+
+   procedure Find_Install_Image is
+      use Rose.Invocation;
+      Params : aliased Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send
+        (Params, Rose.Init_Capabilities.Install_Image_Cap);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if not Params.Control.Flags (Error)
+        and then Params.Control.Flags (Send_Caps)
+      then
+         Init.Boot.Install_Image_Range_Cap := Params.Caps (0);
+      end if;
+   end Find_Install_Image;
 
    -----------------------------
    -- Launch_Partition_Server --

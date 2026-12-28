@@ -14,8 +14,8 @@ package body Rose.Kernel.Modules.Init is
 
    Install_Modules : constant String :=
                        "init-install console mem pci ata store isofs "
-                       & "restore-install scan partition elf timer bootcaps "
-                       & "checkpoint log";
+                       & "ramdisk restore-install scan partition elf timer "
+                       & "bootcaps checkpoint log";
    --  The install media's boot/iso/grub/grub.cfg
 
    Disk_Modules    : constant String :=
@@ -26,14 +26,63 @@ package body Rose.Kernel.Modules.Init is
    --  Init launches boot modules by position, so these have to match
    --  the modules in src/servers/init/boot.yaml, which the build writes
    --  to each grub.cfg and to init's module tables (#374).  The first
-   --  module's name says which list applies (#373).
+   --  module's name says which list applies (#373). The install image
+   --  (Install_Image_Name, #1773), and the room for the kernel's heap
+   --  before it (Kernel_Heap_Name), come after them, and aren't among
+   --  them.
 
    procedure Check_Modules (Expected_Modules : String);
+
+   procedure Add_Install_Image
+     (Base : Physical_Address;
+      Mod_End : Rose.Words.Word_32);
+   --  Keep the install image's pages (Rose.Kernel.Modules.Install_Image_Name)
+   --  from the memory server, and record them for init's Install_Image_Cap.
 
    procedure Process_Module
      (Mod_Start  : Rose.Words.Word_32;
       Mod_End    : Rose.Words.Word_32;
       Mod_Text   : String);
+
+   -----------------------
+   -- Add_Install_Image --
+   -----------------------
+
+   procedure Add_Install_Image
+     (Base : Physical_Address;
+      Mod_End : Rose.Words.Word_32)
+   is
+      use type Rose.Words.Word;
+      Success : Boolean;
+      Bound   : constant Physical_Address :=
+                  (Physical_Address (Mod_End) + Physical_Page_Bytes - 1)
+                  / Physical_Page_Bytes * Physical_Page_Bytes;
+      --  GRUB's end address is the byte after the module. The whole of
+      --  the last page is kept, so that the memory server never has the
+      --  rest of it, which the image's holder can read.
+   begin
+      if Install_Image_Pages > 0 then
+         Rose.Kernel.Panic.Panic ("more than one install image");
+      end if;
+
+      if Base mod Physical_Page_Bytes /= 0 then
+         Rose.Kernel.Panic.Panic
+           ("the install image is not page-aligned: ", Base);
+      end if;
+
+      Physical_Memory.Allocate_Region
+        (Base, Bound,
+         Physical_Memory.RAM,
+         Physical_Memory.Initial_System_Image,
+         Success);
+
+      if not Success then
+         Errors.Fatal ("could not allocate the install image",
+                       Base, Bound);
+      end if;
+
+      Set_Install_Image (Base, Bound);
+   end Add_Install_Image;
 
    -------------------
    -- Check_Modules --
@@ -123,6 +172,15 @@ package body Rose.Kernel.Modules.Init is
       Rose.Boot.Console.Put (Mod_End);
       Rose.Boot.Console.Put (": ");
       Rose.Boot.Console.Put_Line (Mod_Text);
+
+      if Mod_Text = Install_Image_Name then
+         Add_Install_Image (Base, Mod_End);
+         return;
+      end if;
+
+      if Mod_Text = Kernel_Heap_Name then
+         return;
+      end if;
 
       if Bound > Boot_Mapped_Bound then
          Rose.Kernel.Panic.Panic

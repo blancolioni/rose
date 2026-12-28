@@ -30,6 +30,12 @@ package Rose.Kernel.Capabilities.Physical_Memory is
    --  Pages.Identity_Range_Bound, and the cap maps the range at its own
    --  addresses (#291).
 
+   Install_Image         : constant Rose.Objects.Endpoint_Index :=
+                             Rose.Init_Capabilities.Install_Image_Endpoint;
+   --  Only init's Install_Image_Cap has this endpoint. It replies with
+   --  the number of pages in the install image in data word 0, and if
+   --  there is one, with a Pages.Map_Image_Range cap for it (#1773).
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);

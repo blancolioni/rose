@@ -46,6 +46,11 @@ package NTP.Server_Lists with Pure is
    --  Names, which hold as many as there is room for. The rest are
    --  left out.
 
+   function Whole_Lines (Text : String) return String;
+   --  Text up to and including its last line feed: what is left of a
+   --  list that was cut at Max_Size, without a last line that may have
+   --  been cut short. "" if Text has no line feed.
+
    function First_Bad_Line (Text : String) return Natural;
    --  The number of the first line of Text, from 1, that is neither
    --  blank, nor only a comment, nor a server; 0 if there is none.

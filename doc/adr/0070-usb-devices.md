@@ -84,6 +84,7 @@ Every device that was there at the checkpoint is treated as unplugged, then plug
 
 - `usb-hid` gets its keyboards and mice back as new sources. A key held at the checkpoint is released.
 - `usb-storage` serves a stick that it finds after a restore as a new `Block_Array`, never as the one it served before. The stick may have been changed while the machine was off, and a holder of the old `Block_Array` must not read another stick's blocks through it.
+- A controller process touches no DMA page between the restore and its `Restored` (#2229). Its state still says that its controllers run, as they did at the checkpoint, but the DMA pages aren't saved, and are only mapped again by `Restored`. An interrupt on a line that a controller shares with another card, a poll or a client's call can come first. So `usb-uhci` reads its controllers' registers, which the restore has reset, to tell whether it has started them since: until then it touches none of their pages, and still acknowledges their interrupts, so that the shared line stays open for the other card.
 
 ### 6. Taking controllers from the BIOS
 

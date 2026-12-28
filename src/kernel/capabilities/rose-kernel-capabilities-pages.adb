@@ -113,6 +113,78 @@ package body Rose.Kernel.Capabilities.Pages is
             Rose.Kernel.Processes.Set_Current_State
               (Pid, Rose.Kernel.Processes.Ready);
 
+         when Map_Image_Range =>
+            declare
+               use Rose.Invocation;
+               use Rose.Words;
+               Range_Id    : constant Rose.Objects.Object_Id :=
+                               Cap.Payload
+                               - Rose.Objects.Page_Object_Id'First;
+               First_Page  : constant Physical_Page_Address :=
+                               Physical_Page_Address
+                                 (Range_Id mod 2 ** 32);
+               Range_Pages : constant Word :=
+                               Word (Range_Id / 2 ** 32);
+               Has_Words   : constant Boolean :=
+                               Params.Control.Flags (Send_Words);
+               Address     : constant Word := Params.Data (0);
+               Offset      : constant Word := Params.Data (1);
+               Page_Count  : constant Word := Params.Data (2);
+               Valid       : constant Boolean :=
+                               not Has_Words
+                               or else
+                                 (Params.Control.Last_Sent_Word = 2
+                                  and then Address mod Physical_Page_Bytes
+                                    = 0
+                                  and then Address >= Device_Window_Base
+                                  and then Address < Device_Window_Bound
+                                  and then Page_Count > 0
+                                  and then Page_Count
+                                    <= (Device_Window_Bound - Address)
+                                       / Physical_Page_Bytes
+                                  and then Offset <= Range_Pages
+                                  and then Page_Count
+                                    <= Range_Pages - Offset);
+            begin
+               if not Valid then
+                  Rose.Kernel.Processes.Return_Error (Params, Request_Error);
+               else
+                  if Has_Words then
+                     for I in 0 .. Page_Count - 1 loop
+                        declare
+                           Page : constant Virtual_Page_Address :=
+                                    Virtual_Address_To_Page
+                                      (Virtual_Address
+                                         (Address
+                                          + I * Physical_Page_Bytes));
+                        begin
+                           --  Unmapping invalidates the old page's
+                           --  translation, which mapping alone doesn't.
+                           Rose.Kernel.Processes.Unmap_Page (Pid, Page);
+                           Rose.Kernel.Processes.Map_Page
+                             (Pid           => Pid,
+                              Virtual_Page  => Page,
+                              Physical_Page =>
+                                First_Page
+                              + Physical_Page_Address (Offset + I),
+                              Readable      => True,
+                              Writable      => False,
+                              Executable    => False,
+                              User          => True);
+                        end;
+                     end loop;
+                  end if;
+
+                  Params.Control.Flags :=
+                    (Reply => True, Send_Words => True, others => False);
+                  Params.Control.Last_Sent_Word := 0;
+                  Params.Data (0) := Range_Pages;
+               end if;
+            end;
+
+            Rose.Kernel.Processes.Set_Current_State
+              (Pid, Rose.Kernel.Processes.Ready);
+
          when Identity_Map_Range =>
             declare
                use Rose.Invocation;

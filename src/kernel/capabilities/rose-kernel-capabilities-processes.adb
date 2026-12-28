@@ -216,6 +216,11 @@ package body Rose.Kernel.Capabilities.Processes is
 
          when Resume_Process_Endpoint =>
 
+            --  mem has served the fault (ADR 0081, section 3; #2364).
+
+            Rose.Kernel.Processes.Stop_Serving
+              (Rose.Kernel.Processes.Current_Process_Id);
+
             Params.Control.Flags :=
               (Rose.Invocation.Reply => True, others => False);
 

@@ -151,7 +151,26 @@ package body Rose.Kernel.Processes is
    --  those it asked for. If To_Process_Id has no room for them, Reply,
    --  and the server's own record, say Out_Of_Capabilities.
 
-   procedure Count_Page_Fault (Pid : Process_Id);
+   procedure Count_Page_Fault
+     (Pid     : Process_Id;
+      Write   : Boolean;
+      Execute : Boolean);
+   --  Count a fault by Pid, to write, to execute or else to read, in the
+   --  process and in the account it is charged to (#2364).
+
+   function Charging_Account
+     (Pid : Process_Id)
+      return Rose.Kernel.Accounts.Account_Reference;
+   --  The account that Pid's calls and faults carry, and that a process it
+   --  creates is charged to: the one it serves, if any, or else the one it
+   --  is charged to (ADR 0081, sections 2 and 3).
+
+   procedure Serve
+     (Pid      : Process_Id;
+      Account  : Rose.Kernel.Accounts.Account_Reference;
+      Endpoint : Rose.Objects.Endpoint_Id);
+   --  Pid serves Account's call to Endpoint, or none if Account is
+   --  No_Account.
    --  Pid has a page fault: count it, for the system and for Pid.
 
    procedure Add_Reference
@@ -656,6 +675,22 @@ package body Rose.Kernel.Processes is
       end if;
    end Charge_Tick;
 
+   ----------------------
+   -- Charging_Account --
+   ----------------------
+
+   function Charging_Account
+     (Pid : Process_Id)
+      return Rose.Kernel.Accounts.Account_Reference
+   is
+      use type Rose.Kernel.Accounts.Account_Reference;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      return (if P.Serving_Account /= Rose.Kernel.Accounts.No_Account
+              then P.Serving_Account
+              else P.Account);
+   end Charging_Account;
+
    ------------------------
    -- Check_Buffer_Pages --
    ------------------------
@@ -766,7 +801,7 @@ package body Rose.Kernel.Processes is
          P.Flags (Reply_Fault) := True;
          Set_Current_State (Pid, Interrupted);
 
-         Count_Page_Fault (Pid);
+         Count_Page_Fault (Pid, Write => True, Execute => False);
 
          Handle_Page_Fault
            (Pid               => Pid,
@@ -922,11 +957,17 @@ package body Rose.Kernel.Processes is
    -- Count_Page_Fault --
    ----------------------
 
-   procedure Count_Page_Fault (Pid : Process_Id) is
+   procedure Count_Page_Fault
+     (Pid     : Process_Id;
+      Write   : Boolean;
+      Execute : Boolean)
+   is
    begin
       Current_Page_Fault_Count := Current_Page_Fault_Count + 1;
       if Has_Entry (Pid) then
          Entry_Of (Pid).Faults := Entry_Of (Pid).Faults + 1;
+         Rose.Kernel.Accounts.Count_Fault
+           (Entry_Of (Pid).Account, Write, Execute);
       end if;
    end Count_Page_Fault;
 
@@ -1094,6 +1135,11 @@ package body Rose.Kernel.Processes is
       Proc.Received := 0;
       Proc.Created_Tick := Current_Tick;
       Proc.Faults := 0;
+      Proc.CPU_Cycles := 0;
+      Proc.Account := Rose.Kernel.Accounts.No_Account;
+      Proc.Serving_Account := Rose.Kernel.Accounts.No_Account;
+      Proc.Serving_Endpoint := 0;
+      Proc.Queued_Account := Rose.Kernel.Accounts.No_Account;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
@@ -1765,7 +1811,7 @@ package body Rose.Kernel.Processes is
 
       Cancel_Open_Call (Pid);
 
-      Count_Page_Fault (Pid);
+      Count_Page_Fault (Pid, Write => Write, Execute => False);
 
       Handle_Page_Fault
         (Pid               => Pid,
@@ -2021,7 +2067,10 @@ package body Rose.Kernel.Processes is
          Debug.Report_Process (Current_Process_Id);
       end if;
 
-      Count_Page_Fault (Current_Process_Id);
+      Count_Page_Fault
+        (Current_Process_Id,
+         Write   => Write_Attempt,
+         Execute => Execution_Attempt);
 
       --  While mem writes a checkpoint, the kernel makes a page writable
       --  itself where it can, and the process goes on at once with the
@@ -2666,6 +2715,18 @@ package body Rose.Kernel.Processes is
         and then (P.Ignored_Signals and 2 ** Bit) /= 0;
    end Ignores_Signal;
 
+   ---------------------
+   -- Inherit_Account --
+   ---------------------
+
+   procedure Inherit_Account
+     (Child   : Process_Id;
+      Creator : Process_Id)
+   is
+   begin
+      Entry_Of (Child).Account := Charging_Account (Creator);
+   end Inherit_Account;
+
    ----------------------------
    -- Is_Blocked_On_Endpoint --
    ----------------------------
@@ -3123,6 +3184,8 @@ package body Rose.Kernel.Processes is
          Debug.Put (Process);
          Rose.Boot.Console.Put (": trace: exit; page faults since created: ");
          Rose.Boot.Console.Put (Current_Page_Fault_Count - P.Faults_At_Create);
+         Rose.Boot.Console.Put ("; cycles: ");
+         Rose.Boot.Console.Put (P.CPU_Cycles);
          Rose.Boot.Console.New_Line;
       end if;
 
@@ -4917,6 +4980,11 @@ package body Rose.Kernel.Processes is
          Sender_Cap      => 0,
          Receiver_Cap    => Mem_Page_Fault_Cap,
          Params          => Params);
+
+      --  A fault is a call to mem from the faulting process (ADR 0081,
+      --  section 3).
+
+      Serve (Mem_Process, Charging_Account (Pid), Params.Endpoint);
    end Send_Page_Fault;
 
    ---------------------------------
@@ -4973,14 +5041,27 @@ package body Rose.Kernel.Processes is
       end if;
 
       To.Flags (Message_Queued) := False;
-      Send_To_Endpoint
-        (From_Process_Id => 1,
-         To_Process_Id   => Process,
-         Sender_Cap      => To.Queued_Params.Cap,
-         Endpoint        => To.Queued_Endpoint,
-         Identifier      => To.Queued_Cap_Id,
-         Params          => To.Queued_Params,
-         Kind            => To.Queued_Kind);
+
+      declare
+         Account : constant Rose.Kernel.Accounts.Account_Reference :=
+                     To.Queued_Account;
+      begin
+         To.Queued_Account := Rose.Kernel.Accounts.No_Account;
+
+         Send_To_Endpoint
+           (From_Process_Id => 1,
+            To_Process_Id   => Process,
+            Sender_Cap      => To.Queued_Params.Cap,
+            Endpoint        => To.Queued_Endpoint,
+            Identifier      => To.Queued_Cap_Id,
+            Params          => To.Queued_Params,
+            Kind            => To.Queued_Kind);
+
+         --  The message comes from the kernel now, but the call is its
+         --  caller's, and carries the caller's account (#2364).
+
+         Serve (Process, Account, To.Current_Params.Endpoint);
+      end;
 
    end Send_Queued_Message;
 
@@ -5224,6 +5305,18 @@ package body Rose.Kernel.Processes is
                                Endpoint   => To.Endpoints (Endpoint).Endpoint,
                                Identifier => Identifier);
 
+            Call_Account : constant Rose.Kernel.Accounts.Account_Reference :=
+                             (if Kind = Call
+                                and then From_Process_Id /= 1
+                                and then not Rose.Capabilities.Is_Null
+                                  (Params.Reply_Cap)
+                              then Charging_Account (From_Process_Id)
+                              else Rose.Kernel.Accounts.No_Account);
+            --  A call with a reply cap carries its caller's account; a send
+            --  without a reply carries none (ADR 0081, section 3). A
+            --  message from the kernel carries none either, but a queued
+            --  call keeps its account for Send_Queued_Message.
+
             procedure Queue_Message;
             --  Keep the message until the process next receives.
 
@@ -5255,6 +5348,7 @@ package body Rose.Kernel.Processes is
                To.Queued_Cap_Id := Identifier;
                To.Queued_Kind := Kind;
                To.Queued_From := From_Process_Id;
+               To.Queued_Account := Call_Account;
                To.Flags (Message_Queued) := True;
 
                if To.Flags (Trace) then
@@ -5281,6 +5375,8 @@ package body Rose.Kernel.Processes is
                      To.Received := To.Received + 1;
                      Send_Cap (From_Process_Id, To_Process_Id,
                                Sender_Cap, Sender_Cap, Send_Params);
+                     Serve (To_Process_Id, Call_Account,
+                            Send_Params.Endpoint);
 
                      --  An open call goes on once its receiver has it
                      --  (#1068).
@@ -5327,6 +5423,23 @@ package body Rose.Kernel.Processes is
 
       return Open_Call_Index'First;
    end Sending_Slot;
+
+   -----------
+   -- Serve --
+   -----------
+
+   procedure Serve
+     (Pid      : Process_Id;
+      Account  : Rose.Kernel.Accounts.Account_Reference;
+      Endpoint : Rose.Objects.Endpoint_Id)
+   is
+      use type Rose.Kernel.Accounts.Account_Reference;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      P.Serving_Account := Account;
+      P.Serving_Endpoint :=
+        (if Account = Rose.Kernel.Accounts.No_Account then 0 else Endpoint);
+   end Serve;
 
    -------------
    -- Set_Cap --
@@ -5615,6 +5728,7 @@ package body Rose.Kernel.Processes is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       P.Invocations := P.Invocations + 1;
+      Rose.Kernel.Accounts.Count_Call (P.Account);
 
       --  Receive sets both again if this invocation receives. Until then
       --  the process's state may say Blocked, and its last receive cap is
@@ -5678,6 +5792,15 @@ package body Rose.Kernel.Processes is
    begin
       Entry_Of (Process).Flags (Trace) := True;
    end Start_Trace;
+
+   ------------------
+   -- Stop_Serving --
+   ------------------
+
+   procedure Stop_Serving (Pid : Process_Id) is
+   begin
+      Serve (Pid, Rose.Kernel.Accounts.No_Account, 0);
+   end Stop_Serving;
 
    ----------------
    -- Stop_Trace --
@@ -6386,6 +6509,8 @@ package body Rose.Kernel.Processes is
             Last_Fault_Pid := Pid;
             Rose.Invocation.Send_Word (Params, 1);
             Put_Fault (Params, Pid);
+            Serve (Mem_Process, Charging_Account (Pid),
+                   Rose.Interfaces.Processes.Memory.Page_Fault_Endpoint);
             return;
          end if;
       end loop;

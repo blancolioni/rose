@@ -230,11 +230,13 @@ before_checkpoint=$shown
 wait_for_checkpoint 120 || fail "no checkpoint"
 set_mode at $(( $(date -u +%s) - 86400 ))
 stop_qemu
-# This restore still sleeps instead of waiting for the round: ntp sometimes
-# starts none after a restore (#2359), and the checks below can't tell.
-# Wait for the round here too once that is fixed.
+# The restore starts ntp again, which asks both servers, as after the
+# first restore. It used to start none at times: usb-uhci faulted on an
+# interrupt before its Restored, and the line that the first UHCI
+# controller shares with the network card stayed masked (#2229, #2359).
+before=$(request_count)
 boot_restore
-sleep 10
+wait_for_round "$before" 120
 read_clock
 echo "after a restore, with the servers a day behind: date says $time"
 [ "$trusted" = no ] \

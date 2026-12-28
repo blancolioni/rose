@@ -1,7 +1,7 @@
 echo == ping-remote
 ping -c 2 10.0.2.2
 echo == ping-names
-ping -c 1 example.org
+ping -c 1 rose-os.org
 ping nothing.invalid
 echo == url
 copy http://10.0.2.100/hello.txt .

@@ -1,3 +1,4 @@
+with Ada.Exceptions;
 with Ada.Text_IO;
 with System.Storage_Elements;
 
@@ -20,6 +21,7 @@ with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Network.Status.Client;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
@@ -172,7 +174,7 @@ package body NTP.Server is
    Restore_Pending : Boolean := False;
    --  A restore notice has come, and the poller hasn't been told.
 
-   Format : constant Rose.Words.Word_32 := 2;
+   Format : constant Rose.Words.Word_32 := 3;
    --  The version of this server's part of the state (#1094):
    --
    --    the restore notice's identifier
@@ -181,8 +183,9 @@ package body NTP.Server is
    --    the Time.Time_Servers_Admin object's identifier (from format 2,
    --    #1885)
    --
-   --  Read_State reads format 1 too, from a version without
-   --  Time.Time_Servers_Admin.
+   --  Read_State reads formats 1 and 2 too: format 1 has no
+   --  Time.Time_Servers_Admin, and both hold the poller without where its
+   --  next round starts (format 3, #2342).
 
    Taken_Over    : Boolean := False;
    Restorable_Id : Rose.Objects.Capability_Identifier := 0;
@@ -209,15 +212,23 @@ package body NTP.Server is
    --  clock if the servers agree.
 
    procedure Gather_Servers
-     (Names : out NTP.Polling.Name_Array;
-      Count : out Natural)
+     (Names        : out NTP.Polling.Name_Array;
+      Count        : out Natural;
+      Network_Read : out Boolean)
      with Pre => Names'Length >= NTP.Polling.Max_Servers + Defaults'Length;
    --  The network's time servers, and then the defaults, in the first
-   --  Count elements of Names.
+   --  Count elements of Names. If net couldn't be asked, Network_Read is
+   --  False, and they are only the defaults.
 
    function Is_Address (Name : String) return Boolean;
    --  Name is an IPv4 address in dotted form, rather than a name to
    --  resolve.
+
+   function Is_Refusal (Message : String) return Boolean;
+   --  Message, of the Invocation_Error from Correct_Realtime, carries a
+   --  reason: the clock answered by raising, which is how it refuses a
+   --  correction (Time.Clock_Sync). A call that didn't reach the clock,
+   --  as while it is replaced, fails with the operation's name alone.
 
    procedure Load_Defaults;
    --  Read the default servers from the settings' list, or if there is
@@ -252,7 +263,9 @@ package body NTP.Server is
    --  Found says. Raises if the list can't be read.
 
    procedure Refresh_Servers;
-   --  Give the poller the network's time servers, and the defaults.
+   --  Give the poller the network's time servers, and the defaults. If
+   --  net can't be asked, the poller keeps the servers it has, unless it
+   --  has none.
 
    procedure Reschedule;
    --  Set a timer for the poller's next event, unless one is set for
@@ -297,12 +310,22 @@ package body NTP.Server is
    begin
       Clock.Correct_Realtime (Rose.Interfaces.Core.Units.Duration (Offset));
    exception
+      when E : Rose.Interfaces.Objects.Invocation_Error =>
+         if Is_Refusal (Ada.Exceptions.Exception_Message (E)) then
+
+            --  The clock refused it (ADR 0072, section 4): an
+            --  administrator has to decide.
+
+            NTP.Polling.Refused (Poller, Monotonic, Offset);
+         else
+
+            --  The clock couldn't be reached, as during an update: ask
+            --  again soon.
+
+            NTP.Polling.Retry (Poller, Last_Seen);
+         end if;
       when others =>
-
-         --  The clock refused it (ADR 0072, section 4): an administrator
-         --  has to decide.
-
-         NTP.Polling.Refused (Poller, Monotonic, Offset);
+         NTP.Polling.Retry (Poller, Last_Seen);
    end Correct;
 
    -------------------
@@ -422,11 +445,13 @@ package body NTP.Server is
    --------------------
 
    procedure Gather_Servers
-     (Names : out NTP.Polling.Name_Array;
-      Count : out Natural)
+     (Names        : out NTP.Polling.Name_Array;
+      Count        : out Natural;
+      Network_Read : out Boolean)
    is
    begin
       Count := 0;
+      Network_Read := True;
       begin
          for I in 1 .. Status.Time_Server_Count loop
             exit when Count = NTP.Polling.Max_Servers;
@@ -443,9 +468,10 @@ package body NTP.Server is
       exception
          when others =>
 
-            --  net may be between restores, or gone: ask the defaults.
+            --  net may be between restores, or being replaced.
 
-            null;
+            Count := 0;
+            Network_Read := False;
       end;
 
       for Name of Defaults (1 .. Default_Count) loop
@@ -463,6 +489,24 @@ package body NTP.Server is
       return Name'Length > 0
         and then (for all Ch of Name => Ch in '0' .. '9' | '.');
    end Is_Address;
+
+   ----------------
+   -- Is_Refusal --
+   ----------------
+
+   function Is_Refusal (Message : String) return Boolean is
+   begin
+
+      --  The message is "Operation: reason" (Rose.System_Calls.Reasons),
+      --  and an operation's name has no colon.
+
+      for I in Message'First .. Message'Last - 1 loop
+         if Message (I) = ':' and then Message (I + 1) = ' ' then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Is_Refusal;
 
    -------------------
    -- Load_Defaults --
@@ -730,10 +774,11 @@ package body NTP.Server is
       declare
          File   : Rose.Interfaces.Files.File.File_Object'Class :=
            Directory.Get_Ordinary_File (Index);
+         Length : constant Ada.Streams.Stream_Element_Offset :=
+           Ada.Streams.Stream_Element_Offset (File.Size);
          Size   : constant Ada.Streams.Stream_Element_Offset :=
            Ada.Streams.Stream_Element_Offset'Min
-             (NTP.Server_Lists.Max_Size,
-              Ada.Streams.Stream_Element_Offset (File.Size));
+             (NTP.Server_Lists.Max_Size, Length);
          Bytes  : Ada.Streams.Stream_Element_Array (1 .. Size);
          Reader : Rose.Interfaces.Streams.Releasable_Reader
            .Releasable_Reader_Object'Class := File.Open_Reader;
@@ -756,7 +801,17 @@ package body NTP.Server is
                Text (I) := Character'Val
                  (Bytes (Ada.Streams.Stream_Element_Offset (I)));
             end loop;
-            NTP.Server_Lists.Parse (Text, Defaults, Default_Count);
+            if Length > Size then
+
+               --  The list was cut: leave out a last name that may have
+               --  been cut short.
+
+               NTP.Server_Lists.Parse
+                 (NTP.Server_Lists.Whole_Lines (Text),
+                  Defaults, Default_Count);
+            else
+               NTP.Server_Lists.Parse (Text, Defaults, Default_Count);
+            end if;
          end;
       end;
    end Read_List;
@@ -773,14 +828,18 @@ package body NTP.Server is
       Version : Rose.Words.Word_32;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version not in 1 | Format then
+      if Version not in 1 .. Format then
          raise Rose.Replacement.Bad_State with "ntp: unknown format";
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
       Boolean'Read (Stream, Started);
       Boolean'Read (Stream, Restore_Pending);
-      NTP.Polling.Poller'Read (Stream, Poller);
+      if Version >= 3 then
+         NTP.Polling.Poller'Read (Stream, Poller);
+      else
+         NTP.Polling.Read_Without_Start (Stream, Poller);
+      end if;
       if Version >= 2 then
          Rose.Objects.Capability_Identifier'Read (Stream, Admin_Id);
          Has_Admin_Id := True;
@@ -794,12 +853,20 @@ package body NTP.Server is
    ---------------------
 
    procedure Refresh_Servers is
-      Names : NTP.Polling.Name_Array
-                (1 .. NTP.Polling.Max_Servers + Defaults'Length);
-      Count : Natural;
+      Names        : NTP.Polling.Name_Array
+                       (1 .. NTP.Polling.Max_Servers + Defaults'Length);
+      Count        : Natural;
+      Network_Read : Boolean;
    begin
-      Gather_Servers (Names, Count);
-      NTP.Polling.Set_Servers (Poller, Names (1 .. Count));
+      Gather_Servers (Names, Count, Network_Read);
+
+      --  Without the network's servers, the poller would forget their
+      --  state, such as a DENY that dropped one, and ask them afresh when
+      --  net answers again.
+
+      if Network_Read or else NTP.Polling.Count (Poller) = 0 then
+         NTP.Polling.Set_Servers (Poller, Names (1 .. Count));
+      end if;
    end Refresh_Servers;
 
    ----------------
@@ -866,9 +933,10 @@ package body NTP.Server is
       return String
    is
       pragma Unreferenced (Item);
-      Names : NTP.Polling.Name_Array
-                (1 .. NTP.Polling.Max_Servers + Defaults'Length);
-      Count : Natural;
+      Names           : NTP.Polling.Name_Array
+                          (1 .. NTP.Polling.Max_Servers + Defaults'Length);
+      Count           : Natural;
+      Ignored_Network : Boolean;
 
       function Lines (First : Positive) return String
       is (if First > Count then ""
@@ -879,7 +947,7 @@ package body NTP.Server is
       if not Defaults_Loaded then
          Load_Defaults;
       end if;
-      Gather_Servers (Names, Count);
+      Gather_Servers (Names, Count, Ignored_Network);
       return Lines (1);
    end Servers;
 
@@ -1034,18 +1102,11 @@ package body NTP.Server is
       when others =>
 
          --  The clock or net may be gone for a moment, as during an
-         --  update: try again at the next timer.
+         --  update: end the round, if there is one, as one that failed,
+         --  and try again at the next timer.
 
          Close_Endpoints;
-         if NTP.Polling.In_Round (Poller) then
-            declare
-               Ignored_Agreed : Boolean;
-               Ignored_Offset : Nanoseconds;
-            begin
-               NTP.Polling.Finish_Round
-                 (Poller, Last_Seen, True, Ignored_Agreed, Ignored_Offset);
-            end;
-         end if;
+         NTP.Polling.Retry (Poller, Last_Seen);
          declare
             Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
               Timer.Set_Timer

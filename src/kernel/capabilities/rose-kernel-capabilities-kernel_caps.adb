@@ -258,6 +258,11 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                   Rose.Boot.Console.Put ("kernel: create process ");
                   Rose.Kernel.Processes.Debug.Put (Pid);
 
+                  --  The new process is charged to its creator's account
+                  --  (ADR 0081, section 2; #2364).
+
+                  Inherit_Account (Pid, Current_Process_Id);
+
                   if Params.Control.Flags (Rose.Invocation.Send_Caps) then
                      for Index in 0 .. Params.Control.Last_Sent_Cap loop
                         Copy_Cap (Current_Process_Id, Pid,

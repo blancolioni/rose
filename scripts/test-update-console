@@ -207,13 +207,13 @@ wait_for "^2 sent, 2 received" 60 \
     || fail "the gateway didn't answer pings through the new virtio_net and net"
 
 # The new dns looks names up on the endpoints that it took over, which
-# the new net reopened: its cache started empty. Whether example.org
+# the new net reopened: its cache started empty. Whether rose-os.org
 # answers echoes through QEMU depends on the machine that runs it, so
 # only the lookup is required, as in test-boot: ping runs, and counts
 # what it sent.
-type_text "ping -c 1 example.org
+type_text "ping -c 1 rose-os.org
 "
-wait_for "^1 sent, " 60 || fail "the new dns didn't resolve example.org"
+wait_for "^1 sent, " 60 || fail "the new dns didn't resolve rose-os.org"
 type_text "ping nowhere.invalid
 "
 wait_for "no host 'nowhere.invalid'" 60 \

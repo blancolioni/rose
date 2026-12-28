@@ -170,6 +170,12 @@ KILO_PACKAGE=build/packages/$(ARCH)/editors-kilo-$(KILO_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
+# A directory of a target's published packages: make-package checks
+# each package against the previous release in its major there, and
+# refuses one that breaks the major's promise (ADR 0077, section 9;
+# #2072). Empty, the default, checks nothing.
+PREVIOUS_PACKAGES ?=
+PREVIOUS_RELEASE=$(if $(PREVIOUS_PACKAGES),--previous-from $(PREVIOUS_PACKAGES))
 # The packages that the install media carries (ADR 0077, section 8;
 # #2079), each NAME=ARCHIVE: install-packages copies ARCHIVE to
 # build/ARCH/install/packages/NAME.zip, which the install list's line
@@ -180,6 +186,28 @@ MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
     editors-kilo=$(KILO_PACKAGE)
 MEDIA_PACKAGE_TARGETS=aragain-package delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
+# A release build (ADR 0077, section 7; #2242): make RELEASE=yes. Its
+# packages server trusts only the release keys in keys/, so every package
+# that its ISO installs has to be signed by the release key, which never
+# comes to a build machine. RELEASE_SIGNED_ARCHIVES are those packages: the
+# install media's, and the test packages that the self tests install or
+# refuse for a reason other than their key. (package-test-other-key stays
+# signed by a key nobody trusts, and package-test-changed, which doesn't
+# match its manifest, can't be signed again: both are still refused.)
+# packages-for-signing collects them in FOR_SIGNING; the maintainer signs
+# them with scripts/sign-packages into RELEASE_PACKAGES; and the release
+# build checks them and puts them on the ISO in place of its own.
+RELEASE ?= no
+RELEASE_KEYS=$(sort $(wildcard keys/*.public))
+FOR_SIGNING=build/packages-for-signing/$(ARCH)
+RELEASE_PACKAGES=build/release-packages/$(ARCH)
+RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
+    package-test-other-target.zip rose-core-package-needs-test-1.0.0.zip \
+    rose-core-package-missing-test-1.0.0.zip
+RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+RELEASE_TAKE=python3 ./scripts/release-packages take \
+    --signed $(RELEASE_PACKAGES) $(addprefix --key ,$(RELEASE_KEYS))
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
 PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
@@ -199,7 +227,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
+rose: check-env check-release config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs check-sdk-boundary install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -232,6 +260,11 @@ all:
     check-endpoint-ids \
     check-machine-code \
     check-arch-dirs \
+    check-sdk-boundary \
+    sdk \
+    test-sdk \
+    check-release \
+    packages-for-signing \
     check-install-list \
     install-list \
     install-packages \
@@ -345,6 +378,24 @@ check-machine-code:
 # that a tree holds both architectures' builds.
 check-arch-dirs:
 	sh ./scripts/check-arch-dirs
+
+# Check that the applications in projects/applications.txt keep to the SDK
+# (ADR 0076, #2240): each withs only projects/sdk.gpr, takes its sources
+# from its own directory, and withs only its own units and the public ones
+# in projects/sdk-units.txt. It reads only sources, so it needs no build.
+check-sdk-boundary:
+	python3 ./scripts/check-sdk-boundary
+
+# The rose-sdk archive for ARCH (ADR 0076, #2241), from the built tree:
+# build/sdk/rose-sdk-VERSION-ARCH.tar.xz, which a program outside the
+# tree is built against. A release makes it for each architecture and
+# attaches both to its GitHub release. test-sdk builds delve outside the
+# tree against it, and checks that it is identical to the tree's build.
+sdk:
+	IDLE=$(IDLE) sh ./scripts/make-sdk
+
+test-sdk:
+	IDLE=$(IDLE) sh ./scripts/test-sdk
 
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
@@ -635,7 +686,7 @@ test-random:
 # the times to the first seed. The processor is QEMU's default for ARCH,
 # qemu32 or qemu64, with only those two added (ADR 0016, section 9).
 # test-boot runs the same checks on the default, which has neither. It
-# takes about five minutes, and CI runs it for i686.
+# takes about five minutes, and the nightly build runs it for i686.
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
@@ -903,6 +954,10 @@ library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
 	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
 	done
+ifeq ($(RELEASE),yes)
+	$(RELEASE_TAKE) $(foreach t,$(RELEASE_SIGNED_TESTS),\
+	    $(GENERATED_LIBRARY_DIR)/rose-core-tests/$(t)=$(INSTALL_DIR)/library/rose-core-tests/$(t))
+endif
 
 # The display's default image (ADR 0051, section 4): the same rose as the
 # boot menu's.
@@ -1053,7 +1108,7 @@ $(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
 leander-package: leander library $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
 	    --package Language.Leander --version $(LEANDER_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
 	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
@@ -1070,6 +1125,27 @@ install-packages: $(MEDIA_PACKAGE_TARGETS)
 	for p in $(MEDIA_PACKAGES); do \
 	    cp $${p#*=} $(INSTALL_DIR)/packages/$${p%%=*}.zip || exit 1; \
 	done
+ifeq ($(RELEASE),yes)
+	$(RELEASE_TAKE) $(foreach p,$(MEDIA_PACKAGES),\
+	    $(lastword $(subst =, ,$(p)))=$(INSTALL_DIR)/packages/$(firstword $(subst =, ,$(p))).zip)
+endif
+
+# A release build is allowed (#2242): with RELEASE=yes, the version isn't
+# a -dev one, and keys/ holds the release key's public half. Without it,
+# there is nothing to check.
+check-release:
+ifeq ($(RELEASE),yes)
+	python3 ./scripts/release-packages check --version "$(ISO_VERSION)" \
+	    $(RELEASE_KEYS)
+endif
+
+# The first step of a release build (#2242): the packages that the
+# release key has to sign, built and collected in FOR_SIGNING, for the
+# maintainer to sign on the machine that holds the key.
+packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+	python3 ./scripts/release-packages collect --output $(FOR_SIGNING) \
+	    $(RELEASE_SIGNED_ARCHIVES)
 
 aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	test -n "$(ARAGAIN_VERSION)" || { \
@@ -1077,7 +1153,7 @@ aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
 	    --package Games.Aragain --version $(ARAGAIN_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command aragain=$(PACKAGED_DIR)/aragain
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(ARAGAIN_PACKAGE)
@@ -1088,7 +1164,7 @@ delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(DELVE_PACKAGE) \
 	    --package Games.Delve --version $(DELVE_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command delve=$(PACKAGED_DIR)/delve \
 	    --command delve_map=$(PACKAGED_DIR)/delve_map
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
@@ -1100,7 +1176,7 @@ kilo-package: kilo $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(KILO_PACKAGE) \
 	    --package Editors.Kilo --version $(KILO_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command kilo=$(PACKAGED_DIR)/kilo
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(KILO_PACKAGE)
