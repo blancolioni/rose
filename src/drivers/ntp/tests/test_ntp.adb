@@ -441,7 +441,9 @@ procedure Test_NTP is
       Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("c")));
       Start_Round (P, At_Time (5_000), False, Servers, Slots);
       Check ("polling: a dropped server stays dropped in a new list",
-             Slots = 2 and then Servers (1 .. 2) = (2, 3));
+             Slots = 2
+             and then (Servers (1 .. 2) = (2, 3)
+                       or else Servers (1 .. 2) = (3, 2)));
       Finish_Round (P, At_Time (5_001), False, Correct, Offset);
       Set_Servers (P, (To_Name ("b"), To_Name ("c")));
       Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("c")));
@@ -483,6 +485,85 @@ procedure Test_NTP is
       Answer (2, -90 * Second);
       Finish_Round (P, At_Time (8_001), True, Correct, Offset);
       Check ("polling: and after that, the refused one again", Correct);
+
+      --  Rounds go round the list (#2342): four dead servers from the
+      --  network don't keep the defaults from being asked.
+
+      Start (P, At_Time (10_000));
+      Set_Servers (P, (To_Name ("n1"), To_Name ("n2"), To_Name ("n3"),
+                       To_Name ("n4"), To_Name ("d1"), To_Name ("d2"),
+                       To_Name ("d3"), To_Name ("d4")));
+      Start_Round (P, At_Time (10_000), False, Servers, Slots);
+      Check ("polling: the first round asks the first four",
+             Slots = 4 and then Servers = (1, 2, 3, 4));
+      Finish_Round (P, At_Time (10_002), False, Correct, Offset);
+      Start_Round (P, At_Time (10_004), False, Servers, Slots);
+      Check ("polling: after no answer, the next four",
+             Slots = 4 and then Servers = (5, 6, 7, 8));
+      Answer (1, 3 * Second);
+      Answer (2, 3 * Second);
+      Finish_Round (P, At_Time (10_005), False, Correct, Offset);
+      Check ("polling: the defaults set the clock",
+             Correct and then Offset = 3 * Second);
+      Start_Round (P, At_Time (11_100), False, Servers, Slots);
+      Check ("polling: after agreement, the first four again",
+             Slots = 4 and then Servers = (1, 2, 3, 4));
+      Finish_Round (P, At_Time (11_102), False, Correct, Offset);
+      Start_Round (P, At_Time (11_104), True, Servers, Slots);
+      Check ("polling: a trusted clock goes round past those asked",
+             Slots = 4 and then Servers = (5, 6, 7, 8));
+      Finish_Round (P, At_Time (11_106), True, Correct, Offset);
+      Start_Round (P, At_Time (11_110), False, Servers, Slots);
+      Finish_Round (P, At_Time (11_112), False, Correct, Offset);
+      Set_Servers (P, (To_Name ("n1"), To_Name ("n2"), To_Name ("n3")));
+      Start_Round (P, At_Time (11_200), False, Servers, Slots);
+      Check ("polling: a shorter list starts from the first",
+             Slots = 3 and then Servers (1 .. 3) = (1, 2, 3));
+      Finish_Round (P, At_Time (11_202), False, Correct, Offset);
+
+      --  A call that fails in the middle of a round (#2342).
+
+      Start (P, At_Time (20_000));
+      Set_Servers (P, (To_Name ("a"), To_Name ("b")));
+      Start_Round (P, At_Time (20_000), False, Servers, Slots);
+      Answer (1, 7 * Second);
+      Answer (2, 7 * Second);
+      Retry (P, At_Time (20_001));
+      Check ("polling: a failed call ends the round, to retry soon",
+             not In_Round (P) and then Next_Event (P) = At_Time (20_003));
+      Start_Round (P, At_Time (20_003), False, Servers, Slots);
+      Answer (1, 7 * Second);
+      Answer (2, 7 * Second);
+      Finish_Round (P, At_Time (20_004), False, Correct, Offset);
+      Check ("polling: and the next round corrects",
+             Correct and then Offset = 7 * Second);
+      Retry (P, At_Time (20_004));
+      Check ("polling: a correction that failed is tried again soon",
+             Next_Event (P) = At_Time (20_006));
+      Refused (P, At_Time (20_006), 7 * Second);
+      Start_Round (P, At_Time (20_010), False, Servers, Slots);
+      Retry (P, At_Time (20_011));
+      Start_Round (P, At_Time (20_100), False, Servers, Slots);
+      Answer (1, 7 * Second);
+      Answer (2, 7 * Second);
+      Finish_Round (P, At_Time (20_101), False, Correct, Offset);
+      Check ("polling: a failed call keeps a refusal", not Correct);
+
+      --  A restore starts each server's interval again (#2342).
+
+      Start (P, At_Time (30_000));
+      Set_Servers (P, (To_Name ("a"), To_Name ("b"), To_Name ("c"),
+                       To_Name ("d")));
+      Start_Round (P, At_Time (30_000), True, Servers, Slots);
+      Kiss (1, Kiss_Rate);
+      Finish_Round (P, At_Time (30_002), True, Correct, Offset);
+      Restored (P, At_Time (31_000));
+      Start_Round (P, At_Time (31_000), True, Servers, Slots);
+      Finish_Round (P, At_Time (31_002), True, Correct, Offset);
+      Start_Round (P, At_Time (31_070), True, Servers, Slots);
+      Check ("polling: a restore undoes RATE",
+             Slots = 4 and then Servers (1) = 1);
+      Finish_Round (P, At_Time (31_072), True, Correct, Offset);
    end Test_Polling;
 
    ---------------------
@@ -767,6 +848,13 @@ procedure Test_NTP is
              and then NTP.Server_Lists.Host ("time.example")
                         = "time.example"
              and then NTP.Server_Lists.Port ("time.example") = 123);
+
+      Check ("server list: whole lines of a cut list",
+             NTP.Server_Lists.Whole_Lines ("a" & LF & "b" & LF & "cu")
+               = "a" & LF & "b" & LF
+             and then NTP.Server_Lists.Whole_Lines ("a" & LF) = "a" & LF
+             and then NTP.Server_Lists.Whole_Lines ("abc") = ""
+             and then NTP.Server_Lists.Whole_Lines ("") = "");
 
       Check ("server list: the first bad line",
              NTP.Server_Lists.First_Bad_Line ("") = 0

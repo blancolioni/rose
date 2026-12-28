@@ -179,6 +179,28 @@ MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
     editors-kilo=$(KILO_PACKAGE)
 MEDIA_PACKAGE_TARGETS=aragain-package delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
+# A release build (ADR 0077, section 7; #2242): make RELEASE=yes. Its
+# packages server trusts only the release keys in keys/, so every package
+# that its ISO installs has to be signed by the release key, which never
+# comes to a build machine. RELEASE_SIGNED_ARCHIVES are those packages: the
+# install media's, and the test packages that the self tests install or
+# refuse for a reason other than their key. (package-test-other-key stays
+# signed by a key nobody trusts, and package-test-changed, which doesn't
+# match its manifest, can't be signed again: both are still refused.)
+# packages-for-signing collects them in FOR_SIGNING; the maintainer signs
+# them with scripts/sign-packages into RELEASE_PACKAGES; and the release
+# build checks them and puts them on the ISO in place of its own.
+RELEASE ?= no
+RELEASE_KEYS=$(sort $(wildcard keys/*.public))
+FOR_SIGNING=build/packages-for-signing/$(ARCH)
+RELEASE_PACKAGES=build/release-packages/$(ARCH)
+RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
+    package-test-other-target.zip rose-core-package-needs-test-1.0.0.zip \
+    rose-core-package-missing-test-1.0.0.zip
+RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+RELEASE_TAKE=python3 ./scripts/release-packages take \
+    --signed $(RELEASE_PACKAGES) $(addprefix --key ,$(RELEASE_KEYS))
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
 PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
@@ -198,7 +220,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs check-sdk-boundary install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
+rose: check-env check-release config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs check-sdk-boundary install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -234,6 +256,8 @@ all:
     check-sdk-boundary \
     sdk \
     test-sdk \
+    check-release \
+    packages-for-signing \
     check-install-list \
     install-list \
     install-packages \
@@ -655,7 +679,7 @@ test-random:
 # the times to the first seed. The processor is QEMU's default for ARCH,
 # qemu32 or qemu64, with only those two added (ADR 0016, section 9).
 # test-boot runs the same checks on the default, which has neither. It
-# takes about five minutes, and CI runs it for i686.
+# takes about five minutes, and the nightly build runs it for i686.
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
@@ -923,6 +947,10 @@ library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
 	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
 	done
+ifeq ($(RELEASE),yes)
+	$(RELEASE_TAKE) $(foreach t,$(RELEASE_SIGNED_TESTS),\
+	    $(GENERATED_LIBRARY_DIR)/rose-core-tests/$(t)=$(INSTALL_DIR)/library/rose-core-tests/$(t))
+endif
 
 # The display's default image (ADR 0051, section 4): the same rose as the
 # boot menu's.
@@ -1082,6 +1110,27 @@ install-packages: $(MEDIA_PACKAGE_TARGETS)
 	for p in $(MEDIA_PACKAGES); do \
 	    cp $${p#*=} $(INSTALL_DIR)/packages/$${p%%=*}.zip || exit 1; \
 	done
+ifeq ($(RELEASE),yes)
+	$(RELEASE_TAKE) $(foreach p,$(MEDIA_PACKAGES),\
+	    $(lastword $(subst =, ,$(p)))=$(INSTALL_DIR)/packages/$(firstword $(subst =, ,$(p))).zip)
+endif
+
+# A release build is allowed (#2242): with RELEASE=yes, the version isn't
+# a -dev one, and keys/ holds the release key's public half. Without it,
+# there is nothing to check.
+check-release:
+ifeq ($(RELEASE),yes)
+	python3 ./scripts/release-packages check --version "$(ISO_VERSION)" \
+	    $(RELEASE_KEYS)
+endif
+
+# The first step of a release build (#2242): the packages that the
+# release key has to sign, built and collected in FOR_SIGNING, for the
+# maintainer to sign on the machine that holds the key.
+packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+	python3 ./scripts/release-packages collect --output $(FOR_SIGNING) \
+	    $(RELEASE_SIGNED_ARCHIVES)
 
 aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	test -n "$(ARAGAIN_VERSION)" || { \

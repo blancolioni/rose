@@ -428,6 +428,14 @@ package body USB_UHCI.Server is
    --  An interrupt that came while the host waited, to the interrupt
    --  object Identifier: as Handle_Interrupt
 
+   function Live (Index : Controller_Index) return Boolean;
+   --  Whether controller Index is running, and was started since the
+   --  machine was last reset, so that its DMA pages are mapped. Between
+   --  a restore and Restored, Running still says what it did at the
+   --  checkpoint, but the pages are gone, and an interrupt on a line
+   --  that a controller shares, a poll, or a client's call can come
+   --  first: none of them may touch the pages until then (#2229).
+
    procedure On_Poll;
    --  Read every running controller's root ports, set up the devices
    --  plugged in, and forget those unplugged
@@ -952,6 +960,7 @@ package body USB_UHCI.Server is
    begin
       if not Item.Active
         or else not Devices (Item.Index, Item.Port).Present
+        or else not Live (Item.Index)
       then
          raise Device_Error with "usb-uhci: the device has gone";
       end if;
@@ -1223,6 +1232,13 @@ package body USB_UHCI.Server is
    is (Rose.Interfaces.Devices.Interrupt_Handler.Server.Cap_Of
          (Context, Item));
 
+   ----------
+   -- Live --
+   ----------
+
+   function Live (Index : Controller_Index) return Boolean
+   is (Running (Index) and then Controllers (Index).Is_Started);
+
    -----------------
    -- Next_Change --
    -----------------
@@ -1283,7 +1299,7 @@ package body USB_UHCI.Server is
       Service_Interrupts;
 
       for I in Controller_Index loop
-         if Running (I) then
+         if Live (I) then
             for Port in 1 .. Port_Count loop
                Poll_Port (Controllers (I), Port, Pools (I),
                           Devices (I, Port), Event, Result);
@@ -1534,7 +1550,7 @@ package body USB_UHCI.Server is
                       Interrupt_Endpoints (Item.Index, Slot);
          begin
             if State.Used and then State.Object = Index then
-               if Stop_Polling then
+               if Stop_Polling and then Live (Item.Index) then
                   Controllers (Item.Index).Stop_Interrupt (Slot);
                end if;
                Rose.System_Calls.Delete_Cap (State.Signal);
@@ -1639,7 +1655,7 @@ package body USB_UHCI.Server is
    procedure Service_Interrupts is
    begin
       for I in Controller_Index loop
-         if Running (I) then
+         if Live (I) then
             for Slot in USB_UHCI.Host.Interrupt_Slot loop
                declare
                   use USB_UHCI.Host;
@@ -1712,12 +1728,18 @@ package body USB_UHCI.Server is
 
    procedure Start_Controllers is
    begin
+
+      --  None runs until it is started: Start waits, and an interrupt
+      --  that comes meanwhile services every running controller, so a
+      --  later one must not still say that it runs.
+
+      Running := (others => False);
+
       if Present /= (Controller_Index => False) then
          USB_UHCI.Host.Map_Pages;
       end if;
 
       for I in Controller_Index loop
-         Running (I) := False;
          Pools (I) := Empty_Pool;
          for Port in 1 .. Port_Count loop
             Devices (I, Port) := (others => <>);

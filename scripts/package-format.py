@@ -612,3 +612,60 @@ def check_package(path, keys):
                         problems.append("a -dev version is signed by a "
                                         "release key")
     return problems, manifest
+
+
+# ----------------------------------------------------------------------
+# Signing a release (ADR 0077, section 7; #2242)
+
+def resign_package(path, output, key):
+    """Write OUTPUT: the package PATH with its signature replaced by one
+    made by KEY, a release key, and nothing else changed. PATH must be
+    whole: every entry matches the manifest, whoever signed it. The
+    manifest that it returns is the package's."""
+    if key.private is None:
+        raise ValueError("signing needs a private key")
+    if key.use != "release":
+        raise ValueError("a release is signed only with a release key")
+    problems, manifest = check_package(path, [])
+    problems = [p for p in problems
+                if not p.startswith("the signature is by key")]
+    if problems:
+        raise ValueError("; ".join(problems))
+    if manifest.version.endswith("-dev"):
+        raise ValueError("a -dev version is signed only with a test key")
+
+    with zipfile.ZipFile(path) as archive:
+        infos = archive.infolist()
+        if [i.filename for i in infos][-1:] != ["signature"]:
+            raise ValueError("the signature isn't the archive's last entry")
+        manifest_bytes = archive.read("manifest")
+        r, s = sign(key.private, manifest_bytes)
+        signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+        # Each entry is written again as write_package wrote it: the same
+        # name, time, method and attributes, so that every entry but the
+        # signature comes out the same, byte for byte.
+        with zipfile.ZipFile(output, "w") as signed:
+            for info in infos:
+                copy = zipfile.ZipInfo(info.filename,
+                                       date_time=info.date_time)
+                copy.compress_type = info.compress_type
+                copy.external_attr = info.external_attr
+                copy.create_system = info.create_system
+                data = (signature if info.filename == "signature"
+                        else archive.read(info))
+                signed.writestr(copy, data)
+
+    problems, _ = check_package(output, [key])
+    if problems:
+        raise ValueError("the signed package fails its check: "
+                         + "; ".join(problems))
+    with zipfile.ZipFile(path) as before, zipfile.ZipFile(output) as after:
+        for old, new in zip(before.infolist(), after.infolist()):
+            if old.filename == "signature":
+                continue
+            if (old.filename, old.CRC, old.compress_size, old.header_offset) \
+                    != (new.filename, new.CRC, new.compress_size,
+                        new.header_offset):
+                raise ValueError("signing changed the entry "
+                                 + old.filename)
+    return manifest

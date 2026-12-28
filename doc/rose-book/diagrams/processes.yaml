@@ -68,6 +68,8 @@ processes:
   mem:        {at: [550, 655], kind: boot, label: mem, note: "4"}
   isofs:      {at: [625, 750], kind: boot, label: isofs, note: "8",
                when: install}
+  ramdisk:    {at: [1000, 655], kind: boot, label: ramdisk, note: "21",
+               when: install}
   p_log:      {at: [250, 840], kind: boot, label: partition, note: 17 · log}
   p_swap:     {at: [400, 840], kind: boot, label: partition,
                note: 11 · swap}
@@ -120,6 +122,7 @@ calls:
   - {from: log, to: p_log, label: device}
   - {from: scan, to: ata, label: hd0}
   - {from: isofs, to: ata, label: hd1, when: install}
+  - {from: isofs, to: ramdisk, label: from memory, when: install}
   - [p_log, ata]
   - [p_swap, ata]
   - {from: p_mbr, to: ata, when: install}
