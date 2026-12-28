@@ -9,18 +9,24 @@ package body Rose.Packages.Versions is
 
    type Slice_Array is array (Positive range <>) of Slice;
 
-   type Rank is range 0 .. 2;
+   type Rank is range 0 .. 3;
    Development_Rank : constant Rank := 0;
-   Candidate_Rank   : constant Rank := 1;
-   Release_Rank     : constant Rank := 2;
+   Nightly_Rank     : constant Rank := 1;
+   Candidate_Rank   : constant Rank := 2;
+   Release_Rank     : constant Rank := 3;
 
    type Version_Parts is
       record
          Major, Minor, Patch : Slice;
          Kind                : Rank;
          Candidate           : Slice;
-         --  N of -rcN; empty for another kind
+         --  N of -rcN, or YYYYMMDD of -dev.YYYYMMDD; empty for another
+         --  kind
       end record;
+
+   function Is_Date (Text : String) return Boolean;
+   --  Eight digits, YYYYMMDD, with a month from 01 to 12 and a day from 01
+   --  to 31
 
    procedure Split
      (Text  : String;
@@ -66,10 +72,42 @@ package body Rose.Packages.Versions is
          return L.Kind < R.Kind;
       elsif L.Kind = Candidate_Rank then
          return Less (L.Candidate, R.Candidate);
+      elsif L.Kind = Nightly_Rank then
+
+         --  Two dates of eight digits compare as their digits do.
+
+         return Number_Of (Left, L.Candidate)
+           < Number_Of (Right, R.Candidate);
       else
          return False;
       end if;
    end Earlier;
+
+   -------------
+   -- Is_Date --
+   -------------
+
+   function Is_Date (Text : String) return Boolean is
+   begin
+      if Text'Length /= 8 then
+         return False;
+      end if;
+
+      for Ch of Text loop
+         if Ch not in '0' .. '9' then
+            return False;
+         end if;
+      end loop;
+
+      declare
+         Month : constant String := Text (Text'First + 4 .. Text'First + 5);
+         Day   : constant String := Text (Text'First + 6 .. Text'Last);
+      begin
+         return Month in "01" | "02" | "03" | "04" | "05" | "06"
+                       | "07" | "08" | "09" | "10" | "11" | "12"
+           and then Day >= "01" and then Day <= "31";
+      end;
+   end Is_Date;
 
    --------------------
    -- Is_Development --
@@ -80,7 +118,8 @@ package body Rose.Packages.Versions is
       Valid : Boolean;
    begin
       Split (Version, Parts, Valid);
-      return Valid and then Parts.Kind = Development_Rank;
+      return Valid
+        and then Parts.Kind in Development_Rank | Nightly_Rank;
    end Is_Development;
 
    --------------
@@ -97,6 +136,18 @@ package body Rose.Packages.Versions is
          return Is_Number (Text) and then Text /= "0";
       end if;
    end Is_Major;
+
+   ----------------
+   -- Is_Nightly --
+   ----------------
+
+   function Is_Nightly (Version : String) return Boolean is
+      Parts : Version_Parts;
+      Valid : Boolean;
+   begin
+      Split (Version, Parts, Valid);
+      return Valid and then Parts.Kind = Nightly_Rank;
+   end Is_Nightly;
 
    ---------------
    -- Is_Number --
@@ -130,6 +181,23 @@ package body Rose.Packages.Versions is
       Split (Text, Parts, Valid);
       return Valid;
    end Is_Version;
+
+   -------------
+   -- Kind_Of --
+   -------------
+
+   function Kind_Of (Version : String) return Version_Kind is
+      Parts : Version_Parts;
+      Valid : Boolean;
+   begin
+      Split (Version, Parts, Valid);
+      pragma Assert (Valid);
+      return (case Parts.Kind is
+                 when Development_Rank => Development_Version,
+                 when Nightly_Rank     => Nightly_Version,
+                 when Candidate_Rank   => Candidate_Version,
+                 when Release_Rank     => Release_Version);
+   end Kind_Of;
 
    --------------
    -- Major_Of --
@@ -237,6 +305,12 @@ package body Rose.Packages.Versions is
          begin
             if Suffix = "-dev" then
                Parts.Kind := Development_Rank;
+            elsif Suffix'Length = 13
+              and then Suffix (Dash .. Dash + 4) = "-dev."
+              and then Is_Date (Suffix (Dash + 5 .. Suffix'Last))
+            then
+               Parts.Kind := Nightly_Rank;
+               Parts.Candidate := (Dash + 5, Text'Last);
             elsif Suffix'Length > 3
               and then Suffix (Dash .. Dash + 2) = "-rc"
               and then Is_Number (Suffix (Dash + 3 .. Suffix'Last))

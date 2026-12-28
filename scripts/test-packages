@@ -242,9 +242,20 @@ def test_manifests():
     bad(GOOD.replace("a" * 64, "A" * 64), "a hash in upper case")
     bad(GOOD + "extra line\n", "an unknown line")
     bad("\n".join(header) + "\n", "a package with nothing in it")
-    check(pf.parse_version("1.0.0-dev") < pf.parse_version("1.0.0-rc1")
+    check(pf.parse_version("1.0.0-dev")
+          < pf.parse_version("1.0.0-dev.20261231")
+          < pf.parse_version("1.0.0-dev.20270103")
+          < pf.parse_version("1.0.0-rc1")
           < pf.parse_version("1.0.0-rc2") < pf.parse_version("1.0.0")
           < pf.parse_version("1.0.1"), "versions sort as ADR 0077 says")
+    check(all(pf.parse_version(v) is None
+              for v in ("1.0.0-dev.2027013", "1.0.0-dev.202701031",
+                        "1.0.0-dev.20271301", "1.0.0-dev.20270001",
+                        "1.0.0-dev.20270100", "1.0.0-dev.20270132",
+                        "1.0.0-dev.", "1.0.0-dev-20270103",
+                        "1.0.0-rc1.20270103")),
+          "and a nightly version has a date of eight digits, with a month "
+          "and a day")
 
 
 # ----------------------------------------------------------------------
@@ -312,6 +323,11 @@ def test_packages():
     check(run(os.path.join(HERE, "make-package-key"), "--test",
               os.path.join(keys, "other")).returncode == 0,
           "and another test key")
+    check(run(os.path.join(HERE, "make-package-key"), "--nightly",
+              os.path.join(keys, "nightly")).returncode == 0
+          and pf.read_key(os.path.join(keys, "nightly.public")).use
+          == "nightly",
+          "make-package-key makes a nightly key")
     test_key = os.path.join(keys, "test.key")
     test_public = pf.read_key(os.path.join(keys, "test.public"))
     release_key = os.path.join(keys, "release.key")
@@ -421,6 +437,45 @@ def test_packages():
     check(make(release, release_key).returncode == 0
           and problems_of(release, [release_public]) == [],
           "a release key signs a release")
+
+    # Which key signs which kind of version (ADR 0077, section 9; #2387).
+    nightly_key = os.path.join(keys, "nightly.key")
+    nightly_public = pf.read_key(os.path.join(keys, "nightly.public"))
+    signs = {"test": test_key, "release": release_key,
+             "nightly": nightly_key}
+    kinds = {"dev": "1.2.0-dev", "nightly": "1.2.0-dev.20270103",
+             "candidate": "1.2.0-rc1", "release": "1.2.0"}
+    allowed = {("test", k) for k in kinds} | {
+        ("release", "candidate"), ("release", "release"),
+        ("nightly", "nightly")}
+    signed = os.path.join(WORK, "signed")
+    wrong = []
+    for use, key in signs.items():
+        for kind, version in kinds.items():
+            output = os.path.join(signed, use,
+                                  pf.archive_name("Rose.Test_Tools",
+                                                  version))
+            result = make(output, key, version=version)
+            if (result.returncode == 0) != ((use, kind) in allowed):
+                wrong.append("%s key, %s version: %s"
+                             % (use, kind, result.stderr.strip()))
+    for line in wrong:
+        print("   " + line)
+    check(not wrong, "make-package signs with each key only the kinds of "
+          "version that its use allows")
+    nightly = os.path.join(out, "rose-test-tools-1.2.0-dev.20270103.zip")
+    check(make(nightly, nightly_key, version="1.2.0-dev.20270103")
+          .returncode == 0
+          and problems_of(nightly, [nightly_public]) == [],
+          "a nightly key signs a nightly version, and check-package "
+          "accepts it")
+    check(pf.check_package(os.path.join(signed, "test",
+                                        "rose-test-tools-1.2.0-dev.zip"),
+                           [test_public])[0] == []
+          and pf.signing_problem("1.2.0", "nightly") is not None
+          and pf.signing_problem("1.2.0-dev.20270103", "release")
+          is not None,
+          "check-package holds a key's use against the version")
     result = make(os.path.join(out, "wrong-name.zip"), test_key)
     check(result.returncode != 0 and "rose-test-tools-1.2.0.zip"
           in result.stderr, "make-package refuses a name that isn't the "
@@ -589,15 +644,29 @@ def test_checker_versions():
              "1.2.3 ", "1..3", ".1.2", "1.2.", "1.2.3-RC1",
              "1.2.3-rc1-dev", "99999999999999999999.0.0",
              "0.123456789012345678901.1", "9.0.0", "10.0.0", "1.10.0",
-             "1.9.0", "0.4.1", "0.4.10", "0.10.0"]
+             "1.9.0", "0.4.1", "0.4.10", "0.10.0",
+             "1.2.3-dev.20270103", "1.2.3-dev.20261231",
+             "1.2.3-dev.00000101", "1.2.3-dev.99991231",
+             "1.2.3-dev.20270229", "1.2.3-dev.20271301",
+             "1.2.3-dev.20270001", "1.2.3-dev.20270100",
+             "1.2.3-dev.20270132", "1.2.3-dev.2027013",
+             "1.2.3-dev.202701031", "1.2.3-dev.", "1.2.3-dev.2027O103",
+             "1.2.3-dev-20270103", "1.2.3-rc1.20270103",
+             "1.2.3-dev.20270103-rc1"]
     cases += ["".join(rng.choice("0123456789.-rcdev")
                       for _ in range(rng.randrange(1, 13)))
               for _ in range(1000)]
+    cases += ["1.2.3-dev." + "".join(rng.choice("0123456789")
+                                     for _ in range(rng.choice([7, 8, 8,
+                                                                8, 9])))
+              for _ in range(300)]
     for _ in range(60):
         cases.append("%d.%d.%d%s" % (
             rng.choice([0, 1, 2, 9, 10]), rng.choice([0, 1, 9, 10]),
             rng.choice([0, 1, 10]),
-            rng.choice(["", "-dev", "-rc1", "-rc2", "-rc10"])))
+            rng.choice(["", "-dev", "-rc1", "-rc2", "-rc10",
+                        "-dev.20270103", "-dev.20270104",
+                        "-dev.20261231"])))
     path = os.path.join(WORK, "versions")
     with open(path, "w") as f:
         f.write("".join(case + "\n" for case in cases))
@@ -606,8 +675,10 @@ def test_checker_versions():
     wanted = []
     for case in cases:
         if pf.VERSION.match(case):
+            kind = pf.version_kind(case)
             wanted.append("version " + pf.major_of(case)
-                          + (" dev" if case.endswith("-dev") else ""))
+                          + {"dev": " dev", "nightly": " nightly"}
+                          .get(kind, ""))
         elif pf.MAJOR.match(case):
             wanted.append("major")
         else:
@@ -637,7 +708,7 @@ def test_checker_archives():
         check(False, "test_packages left archives to check")
         return
     key_files = {name: os.path.join(keys, name + ".public")
-                 for name in ("test", "other", "release")}
+                 for name in ("test", "other", "release", "nightly")}
 
     # A -dev version signed by a release key, which make-package won't
     # make.
@@ -653,6 +724,22 @@ def test_checker_archives():
     rewrite(os.path.join(out, "a.zip"), os.path.join(out, "k.zip"),
             lambda t: t.update(manifest=b"format 2\n"))
 
+    # A nightly version signed by a release key, and a release signed by
+    # a nightly key, which make-package won't make either (#2387).
+    nightly = pf.read_key(os.path.join(keys, "nightly.key"))
+
+    def resign_nightly(table):
+        r, s = pf.sign(nightly.private, table["manifest"])
+        table["signature"] = (nightly.id + r.to_bytes(32, "big")
+                              + s.to_bytes(32, "big"))
+
+    rewrite(os.path.join(out, "rose-test-tools-1.2.0-dev.20270103.zip"),
+            os.path.join(out, "l.zip"), resign)
+    rewrite(os.path.join(out, "rose-test-tools-1.2.0.zip"),
+            os.path.join(out, "m.zip"), resign_nightly)
+    rewrite(os.path.join(out, "k.zip"), os.path.join(out, "n.zip"),
+            resign_nightly)
+
     def verdict(path, names):
         result = checker("check", path, *[key_files[n] for n in names])
         return result.returncode, result.stdout.split("\n")[:-1]
@@ -662,7 +749,8 @@ def test_checker_archives():
     for name in archives:
         path = os.path.join(out, name)
         for names in (["test"], ["other"], ["other", "test"], ["release"],
-                      ["test", "release"], []):
+                      ["test", "release"], ["nightly"],
+                      ["test", "release", "nightly"], []):
             python_ok = problems_of(path, [pf.read_key(key_files[n])
                                            for n in names]) == []
             code, lines = verdict(path, names)
@@ -671,7 +759,7 @@ def test_checker_archives():
     for line in disagree[:10]:
         print("   " + line)
     check(not disagree, "package_check agrees with check-package on %d "
-          "archives, with six sets of keys" % len(archives))
+          "archives, with eight sets of keys" % len(archives))
 
     for name, names, wanted in (
             ("rose-test-tools-1.2.0-dev.zip", ["test"], ["ok"]),
@@ -689,6 +777,12 @@ def test_checker_archives():
             ("i.zip", ["test"], ["not-a-zip"]),
             ("j.zip", ["release"],
              ["signature DEVELOPMENT_BY_RELEASE_KEY"]),
+            ("rose-test-tools-1.2.0-dev.20270103.zip", ["nightly"], ["ok"]),
+            ("l.zip", ["release"],
+             ["signature DEVELOPMENT_BY_RELEASE_KEY"]),
+            ("m.zip", ["nightly"],
+             ["signature NOT_NIGHTLY_BY_NIGHTLY_KEY"]),
+            ("n.zip", ["nightly"], ["manifest UNKNOWN_FORMAT 1"]),
             ("k.zip", ["test"], ["manifest UNKNOWN_FORMAT 1",
                                  "signature NOT_VERIFIED"])):
         code, lines = verdict(os.path.join(out, name), names)
@@ -801,7 +895,13 @@ def test_releases():
              ("1.2.0", "2.0.0", None), ("1.2.0", "1.2.0", None),
              ("1.3.0", "1.2.9", None), ("0.1.0", "0.1.1", "patch"),
              ("0.1.3", "0.2.0", None), ("1.3.0-rc1", "1.3.0", "patch"),
-             ("1.2.4", "1.3.0-rc1", "minor"), ("1.2.0-dev", "1.2.0", "patch")]
+             ("1.2.4", "1.3.0-rc1", "minor"), ("1.2.0-dev", "1.2.0", "patch"),
+             ("1.2.0-dev", "1.2.0-dev.20270103", "patch"),
+             ("1.2.0-dev.20270103", "1.2.0-dev.20270104", "patch"),
+             ("1.2.0-dev.20270104", "1.2.0-dev.20270103", None),
+             ("1.2.0-dev.20270103", "1.2.0-rc1", "patch"),
+             ("1.2.0-dev.20270103", "1.3.0-dev.20270101", "minor"),
+             ("1.2.0", "1.2.1-dev.20270103", "patch")]
     check(all(pf.release_kind(old, new) == kind for old, new, kind in kinds),
           "release kinds: patch, minor, and none across a major or "
           "backwards")
