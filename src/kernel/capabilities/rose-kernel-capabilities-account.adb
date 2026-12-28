@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 
 with Rose.Account_Readings;
+with Rose.Words;
 
 with Rose.Kernel.Accounts;
 with Rose.Kernel.Processes;
@@ -42,13 +43,45 @@ package body Rose.Kernel.Capabilities.Account is
                return;
             end if;
 
-            declare
-               Reading : Rose.Account_Readings.Account_Reading
-                 with Import, Address => Params.Buffer_Address;
-            begin
-               Rose.Kernel.Accounts.Read (Account, Reading);
-            end;
-            Reply (Params);
+            if Params.Control.Flags (Rose.Invocation.Send_Words) then
+
+               --  The trace, from the record that the word names (#2413).
+
+               declare
+                  Most    : constant := Rose.Account_Readings.Max_Trace_Pages
+                                        * 4096;
+                  --  More records than any trace holds.
+                  First   : constant Natural :=
+                              Natural (Rose.Words.Word'Min
+                                         (Params.Data (0), Most));
+                  Room    : constant Natural :=
+                              Natural (System.Storage_Elements."/"
+                                (Params.Buffer_Length,
+                                 Rose.Account_Readings.Trace_Record_Bytes));
+                  Copied  : Natural;
+                  Written : Natural;
+                  Dropped : Natural;
+               begin
+                  Rose.Kernel.Accounts.Read_Trace
+                    (Account, First, Params.Buffer_Address, Room,
+                     Copied, Written, Dropped);
+                  Reply (Params);
+                  Rose.Invocation.Send_Word
+                    (Params.all, Rose.Words.Word (Copied));
+                  Rose.Invocation.Send_Word
+                    (Params.all, Rose.Words.Word (Written));
+                  Rose.Invocation.Send_Word
+                    (Params.all, Rose.Words.Word (Dropped));
+               end;
+            else
+               declare
+                  Reading : Rose.Account_Readings.Account_Reading
+                    with Import, Address => Params.Buffer_Address;
+               begin
+                  Rose.Kernel.Accounts.Read (Account, Reading);
+               end;
+               Reply (Params);
+            end if;
 
          when Rose.Account_Readings.Release_Endpoint =>
             Rose.Kernel.Accounts.Release (Account);

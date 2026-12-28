@@ -168,9 +168,12 @@ package body Rose.Kernel.Processes is
    procedure Serve
      (Pid      : Process_Id;
       Account  : Rose.Kernel.Accounts.Account_Reference;
-      Endpoint : Rose.Objects.Endpoint_Id);
-   --  Pid serves Account's call to Endpoint, or none if Account is
-   --  No_Account.
+      Endpoint : Rose.Objects.Endpoint_Id;
+      Caller   : Process_Id := Null_Process_Id;
+      Fault    : Boolean := False);
+   --  Pid serves Account's call to Endpoint from Caller, or Caller's page
+   --  fault if Fault, or none if Account is No_Account. If Pid is running,
+   --  its cycles until now are charged to what it served before.
    --  Pid has a page fault: count it, for the system and for Pid.
 
    procedure Add_Reference
@@ -2744,6 +2747,9 @@ package body Rose.Kernel.Processes is
    is
    begin
       Entry_Of (Child).Account := Charging_Account (Creator);
+      Rose.Kernel.Accounts.Trace_Created
+        (Entry_Of (Child).Account,
+         Rose.Words.Word (Child), Rose.Words.Word (Creator));
    end Inherit_Account;
 
    ----------------------------
@@ -5003,7 +5009,8 @@ package body Rose.Kernel.Processes is
       --  A fault is a call to mem from the faulting process (ADR 0081,
       --  section 3).
 
-      Serve (Mem_Process, Charging_Account (Pid), Params.Endpoint);
+      Serve (Mem_Process, Charging_Account (Pid), Params.Endpoint,
+             Caller => Pid, Fault => True);
    end Send_Page_Fault;
 
    ---------------------------------
@@ -5064,6 +5071,7 @@ package body Rose.Kernel.Processes is
       declare
          Account : constant Rose.Kernel.Accounts.Account_Reference :=
                      To.Queued_Account;
+         Caller  : constant Process_Id := To.Queued_From;
       begin
          To.Queued_Account := Rose.Kernel.Accounts.No_Account;
 
@@ -5079,7 +5087,7 @@ package body Rose.Kernel.Processes is
          --  The message comes from the kernel now, but the call is its
          --  caller's, and carries the caller's account (#2364).
 
-         Serve (Process, Account, To.Current_Params.Endpoint);
+         Serve (Process, Account, To.Current_Params.Endpoint, Caller);
       end;
 
    end Send_Queued_Message;
@@ -5395,7 +5403,7 @@ package body Rose.Kernel.Processes is
                      Send_Cap (From_Process_Id, To_Process_Id,
                                Sender_Cap, Sender_Cap, Send_Params);
                      Serve (To_Process_Id, Call_Account,
-                            Send_Params.Endpoint);
+                            Send_Params.Endpoint, From_Process_Id);
 
                      --  An open call goes on once its receiver has it
                      --  (#1068).
@@ -5450,14 +5458,35 @@ package body Rose.Kernel.Processes is
    procedure Serve
      (Pid      : Process_Id;
       Account  : Rose.Kernel.Accounts.Account_Reference;
-      Endpoint : Rose.Objects.Endpoint_Id)
+      Endpoint : Rose.Objects.Endpoint_Id;
+      Caller   : Process_Id := Null_Process_Id;
+      Fault    : Boolean := False)
    is
       use type Rose.Kernel.Accounts.Account_Reference;
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
+
+      --  A server replies, or receives again, before the switch away
+      --  from it, so its cycles until now are charged first: they were
+      --  spent on what it served until now (#2413).
+
+      if Pid = Current_Process_Id then
+         Rose.Kernel.Processes.Queue.Charge_Running;
+      end if;
+
+      Rose.Kernel.Accounts.Trace_End
+        (P.Serving_Account, Rose.Words.Word (Pid));
+
       P.Serving_Account := Account;
       P.Serving_Endpoint :=
         (if Account = Rose.Kernel.Accounts.No_Account then 0 else Endpoint);
+
+      Rose.Kernel.Accounts.Trace_Serve
+        (Account  => Account,
+         Server   => Rose.Words.Word (Pid),
+         Caller   => Rose.Words.Word (Caller),
+         Endpoint => Endpoint,
+         Fault    => Fault);
    end Serve;
 
    -------------
@@ -6543,7 +6572,8 @@ package body Rose.Kernel.Processes is
             Rose.Invocation.Send_Word (Params, 1);
             Put_Fault (Params, Pid);
             Serve (Mem_Process, Charging_Account (Pid),
-                   Rose.Interfaces.Processes.Memory.Page_Fault_Endpoint);
+                   Rose.Interfaces.Processes.Memory.Page_Fault_Endpoint,
+                   Caller => Pid, Fault => True);
             return;
          end if;
       end loop;

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
+- **Amended by:** #2413, where an account's trace is kept in kernel heap pages, not pages that its maker gives (section 7)
 - **Related:** #1837 (`time`), #1836 (the call profiler), #2139 (their tracker), #1442 (run-time trace flags), #193 (fine time), #194 (per-process accounting), #1834 (the page cache, whose measurements started this), [ADR 0054](0054-observing-the-system.md) (observing the system), [ADR 0055](0055-pipes.md) (pipelines), [ADR 0015](0015-process-ownership.md) (process ownership)
 
 ## Context
@@ -61,8 +62,10 @@ What exists:
 
 ### 7. The call profiler (#1836)
 
-- **An account can have a trace buffer:** pages that its maker gives, into which the kernel writes a record of each call, reply and fault charged to the account, and each switch to and from a process charged to it or serving it: the counter's value, what happened, the endpoint id, and which of the account's processes it was. A server serving the account appears by the interface it serves, as in section 3.
-- **Nothing is printed while tracing.** When the buffer is full, the kernel stops writing to it and counts what it dropped.
+- **An account can have a trace,** into which the kernel writes a record of each process made into the account, each serving of one of its calls or page faults and the end of each, and each run of a process charged to it or serving it, at the switch away from it: the counter's value, what happened, the endpoint id or the cycles, and which of the account's processes it was. A process is named by its number in the trace, in the order that the trace met it, not by its pid, so a server serving the account appears only by the interface it serves, as in section 3.
+- **The trace is kept in kernel heap pages** (amended by #2413), up to as many as the account's maker asks for, at most 64. The kernel takes them as the trace fills, only while its heap has room to spare, and frees them when the account is released. One account at a time has a trace. This first said that the trace was in pages that the maker gives, but a process's page is mem's to page out, and the kernel writes a record at each switch, in whichever process's address space is loaded.
+- **The trace is read through the account's Read cap,** from a given record, as many records at a time as the caller's buffer holds.
+- **Nothing is printed while tracing.** When the trace is full, the kernel stops writing to it and counts what it dropped.
 - **`profile COMMAND...`** runs the command with an account that has a buffer, reads the buffer when it ends, and shows the tree: each call, its inclusive and exclusive time, and the calls made to serve it, with repeated calls under one parent folded together (`page faults ×215`).
 - **This needs no run-time trace flags** (#1442): tracing is switched on for an account, not for a process or server, so the servers serving it are traced only while they serve it. #1442 stays for what a server logs, which this doesn't touch.
 
@@ -90,5 +93,5 @@ What exists:
 3. Kernel: the account cap, `Processes.Accounting_Service`'s kernel cap, reading an account, and charging the caller for a span.
 4. Init and the supervisor: the role.
 5. Petal: `time` with an account per stage, and the `Core.Timings.Stage_Timing` record.
-6. Kernel and a command: trace buffers and `profile` (#1836).
+6. Kernel and a command: trace buffers (#2413) and `profile` (#2414), under #1836.
 7. Tests: a self test that a chain of calls is charged to the caller's account, a test-boot check of `time`'s served time for a command that faults, and the Rose Book's section on observing.

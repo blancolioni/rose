@@ -1130,11 +1130,20 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
             end;
 
          when Create_Account_Endpoint =>
+
+            --  A word asks for a trace of that many pages (ADR 0081,
+            --  section 7; #2413), which one account at a time can have.
+
             declare
+               use type Rose.Words.Word;
                use type Rose.Kernel.Accounts.Account_Reference;
                use type Rose.Capabilities.Capability;
-               Account   : constant Rose.Kernel.Accounts.Account_Reference :=
-                             Rose.Kernel.Accounts.Allocate;
+               Pages     : constant Rose.Words.Word :=
+                             (if Params.Control.Flags
+                                (Rose.Invocation.Send_Words)
+                              then Params.Data (0) else 0);
+               Account   : Rose.Kernel.Accounts.Account_Reference :=
+                             Rose.Kernel.Accounts.No_Account;
                Caps      : Rose.Capabilities.Capability_Array (1 .. 4);
                Endpoints : constant array (Caps'Range)
                  of Rose.Objects.Endpoint_Index :=
@@ -1143,6 +1152,14 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                     Rose.Account_Readings.Charge_Endpoint,
                     Rose.Account_Readings.Stop_Endpoint);
             begin
+               if Pages > Rose.Account_Readings.Max_Trace_Pages then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Request_Error);
+                  return;
+               end if;
+
+               Account := Rose.Kernel.Accounts.Allocate (Natural (Pages));
+
                if Account = Rose.Kernel.Accounts.No_Account then
                   Rose.Kernel.Processes.Return_Error
                     (Params, Rose.Invocation.Request_Would_Block);

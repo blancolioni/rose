@@ -24,19 +24,13 @@ package body Rose.Kernel.Processes.Queue is
    --  before the first (#2363).
 
    --------------------
-   -- Choose_Process --
+   -- Charge_Running --
    --------------------
 
-   procedure Choose_Process is
+   procedure Charge_Running is
       use type Rose.Words.Word_64;
       Now : constant Rose.Words.Word_64 := Rose.Kernel.Clock.Read_Counter;
    begin
-
-      --  The cycles since the last choice are the running process's,
-      --  whether or not it is chosen again (ADR 0081, section 4; #2363).
-      --  An interrupt that the kernel finishes resumes the process
-      --  without a choice, so its cycles are charged at the next one.
-
       if Current_Process /= null and then Last_Counter /= 0 then
          declare
             Cycles : constant Rose.Words.Word_64 := Now - Last_Counter;
@@ -51,10 +45,26 @@ package body Rose.Kernel.Processes.Queue is
               (Charged  => Current_Process.Account,
                Served   => Current_Process.Serving_Account,
                Endpoint => Current_Process.Serving_Endpoint,
+               Process  => Rose.Words.Word (Current_Process.Pid),
                Cycles   => Cycles);
          end;
       end if;
       Last_Counter := Now;
+   end Charge_Running;
+
+   --------------------
+   -- Choose_Process --
+   --------------------
+
+   procedure Choose_Process is
+   begin
+
+      --  The cycles since the last charge are the running process's,
+      --  whether or not it is chosen again (ADR 0081, section 4; #2363).
+      --  An interrupt that the kernel finishes resumes the process
+      --  without a choice, so its cycles are charged at the next one.
+
+      Charge_Running;
 
       if Have_Process_Handlers
         and then Entry_Of (Mem_Process).State = Blocked

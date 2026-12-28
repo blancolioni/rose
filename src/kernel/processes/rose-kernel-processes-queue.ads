@@ -1,5 +1,12 @@
 package Rose.Kernel.Processes.Queue is
 
+   procedure Charge_Running;
+   --  Charge the cycles since the last charge to the running process, and
+   --  to its accounts, as they are now. Choose_Process does this; so does
+   --  a change to what the running process serves, so that its cycles
+   --  until then are charged to what it served (ADR 0081, section 3;
+   --  #2413).
+
    procedure Choose_Process;
 
    procedure Queue_Process
