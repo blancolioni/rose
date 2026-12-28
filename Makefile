@@ -149,23 +149,23 @@ PACKAGE_COMMAND_DIRS := $(sort $(patsubst %/Makefile,%,\
     $(wildcard src/packages/*/*/Makefile)))
 PACKAGE_COMMANDS := $(notdir $(PACKAGE_COMMAND_DIRS))
 package_command_dir = $(filter %/$(1),$(PACKAGE_COMMAND_DIRS))
-# aragain's package, Games.Aragain (ADR 0077, section 8; #2079, #2271):
+# aragain's package, Game.Aragain (ADR 0077, section 8; #2079, #2271):
 # the first that the install media installs, with the command aragain
 # alone. Zork I stays in the base library (stories/zork1.z3).
-ARAGAIN_DIR=src/packages/games-aragain
-ARAGAIN_VERSION := $(call idl_version,$(ARAGAIN_DIR)/games-aragain.idl)
-ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
-# delve's package, Games.Delve (ADR 0077, section 8; #2239): the second
+ARAGAIN_DIR=src/packages/game-aragain
+ARAGAIN_VERSION := $(call idl_version,$(ARAGAIN_DIR)/game-aragain.idl)
+ARAGAIN_PACKAGE=build/packages/$(ARCH)/game-aragain-$(ARAGAIN_VERSION).zip
+# delve's package, Game.Delve (ADR 0077, section 8; #2239): the second
 # that the install media installs, and the first with two commands, delve
 # and delve_map.
-DELVE_DIR=src/packages/games-delve
-DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/games-delve.idl)
-DELVE_PACKAGE=build/packages/$(ARCH)/games-delve-$(DELVE_VERSION).zip
-# kilo's package, Editors.Kilo (ADR 0077, section 8; #2247): the third
+DELVE_DIR=src/packages/game-delve
+DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/game-delve.idl)
+DELVE_PACKAGE=build/packages/$(ARCH)/game-delve-$(DELVE_VERSION).zip
+# kilo's package, Editor.Kilo (ADR 0077, section 8; #2247): the third
 # that the install media installs, with the command kilo alone.
-KILO_DIR=src/packages/editors-kilo
-KILO_VERSION := $(call idl_version,$(KILO_DIR)/editors-kilo.idl)
-KILO_PACKAGE=build/packages/$(ARCH)/editors-kilo-$(KILO_VERSION).zip
+KILO_DIR=src/packages/editor-kilo
+KILO_VERSION := $(call idl_version,$(KILO_DIR)/editor-kilo.idl)
+KILO_PACKAGE=build/packages/$(ARCH)/editor-kilo-$(KILO_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
@@ -180,9 +180,9 @@ PREVIOUS_RELEASE=$(if $(PREVIOUS_PACKAGES),--previous-from $(PREVIOUS_PACKAGES))
 # build/ARCH/install/packages/NAME.zip, which the install list's line
 # "NAME package install" installs. MEDIA_PACKAGE_TARGETS are the targets
 # that make the archives.
-MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
-    games-delve=$(DELVE_PACKAGE) \
-    editors-kilo=$(KILO_PACKAGE)
+MEDIA_PACKAGES=game-aragain=$(ARAGAIN_PACKAGE) \
+    game-delve=$(DELVE_PACKAGE) \
+    editor-kilo=$(KILO_PACKAGE)
 MEDIA_PACKAGE_TARGETS=aragain-package delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
 # A release build (ADR 0077, section 7; #2242): make RELEASE=yes. Its
@@ -791,7 +791,7 @@ test-http:
 # host with a script of commands, and what it prints is compared with a
 # transcript, in a few seconds.  CI runs them.
 test-aragain:
-	cd src/packages/games-aragain/aragain/tests \
+	cd src/packages/game-aragain/aragain/tests \
 	    && gprbuild -q -P aragain_tests.gpr \
 	    && ./build/test_aragain ../../../../../stories/zork1.z3 \
 	        zork1.commands | diff -u zork1.expected -
@@ -1182,10 +1182,10 @@ packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
 
 aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	test -n "$(ARAGAIN_VERSION)" || { \
-	    echo "aragain-package: $(ARAGAIN_DIR)/games-aragain.idl has no" \
+	    echo "aragain-package: $(ARAGAIN_DIR)/game-aragain.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
-	    --package Games.Aragain --version $(ARAGAIN_VERSION) \
+	    --package Game.Aragain --version $(ARAGAIN_VERSION) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command aragain=$(PACKAGED_DIR)/aragain
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
@@ -1193,10 +1193,10 @@ aragain-package: aragain $(PACKAGE_TEST_KEY).key
 
 delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	test -n "$(DELVE_VERSION)" || { \
-	    echo "delve-package: $(DELVE_DIR)/games-delve.idl has no" \
+	    echo "delve-package: $(DELVE_DIR)/game-delve.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(DELVE_PACKAGE) \
-	    --package Games.Delve --version $(DELVE_VERSION) \
+	    --package Game.Delve --version $(DELVE_VERSION) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command delve=$(PACKAGED_DIR)/delve \
 	    --command delve_map=$(PACKAGED_DIR)/delve_map
@@ -1205,10 +1205,10 @@ delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 
 kilo-package: kilo $(PACKAGE_TEST_KEY).key
 	test -n "$(KILO_VERSION)" || { \
-	    echo "kilo-package: $(KILO_DIR)/editors-kilo.idl has no" \
+	    echo "kilo-package: $(KILO_DIR)/editor-kilo.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(KILO_PACKAGE) \
-	    --package Editors.Kilo --version $(KILO_VERSION) \
+	    --package Editor.Kilo --version $(KILO_VERSION) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command kilo=$(PACKAGED_DIR)/kilo
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \

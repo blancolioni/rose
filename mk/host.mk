@@ -14,14 +14,14 @@ HOST_NAME := $(notdir $(CURDIR))
 
 # The directories, besides interfaces/, that hold the IDL of the packages
 # that the command is in: a package that keeps its IDL in its own
-# directory, such as src/packages/games-delve (#2239), has its Makefile
+# directory, such as src/packages/game-delve (#2239), has its Makefile
 # set HOST_IDL_DIRS to it.
 HOST_IDL_DIRS ?=
 
 # The IDL of the packages that the command is in, whose specs idle makes
 # for the host too, since the host has no userland library: rose-core.idl
-# for Rose.Core.Echo, and games.idl and games-delve.idl for
-# Games.Delve.Delve_Map (#1271, #2239). Each one of the command's name
+# for Rose.Core.Echo, and game.idl and game-delve.idl for
+# Game.Delve.Delve_Map (#1271, #2239). Each one of the command's name
 # with its last part taken off that has a file in interfaces/ or in one
 # of HOST_IDL_DIRS is one.
 

@@ -19,7 +19,7 @@ ARCH=${ARCH:-x86_64}
 IDLE=${IDLE:-idle}
 export ARCH IDLE
 
-app=src/packages/games-delve
+app=src/packages/game-delve
 program=delve
 built=$app/$program/build/$ARCH/bin/$program-driver
 
