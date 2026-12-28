@@ -123,7 +123,7 @@ A restore, with a session & the text lock prompt & the lock page, for the sessio
 \subsection{The Sign-in Page}
 \label{_the_sign_in_page}
 
-\code{login} draws \code{login.html}, with \code{login.css}, from \code{//library/rose-core}, its package's library directory, over \code{Rose.UI}'s default stylesheet (\adr{0066}).
+\code{login} draws \code{login.html}, with \code{login.css}, from \code{//library/rose/core}, its package's library directory, over \code{Rose.UI}'s default stylesheet (\adr{0066}).
 
 \begin{itemize}
 \item \textbf{The page has a user name, a password, a button and a line for messages.}
@@ -434,7 +434,7 @@ A key that it answers \code{[]} or \code{[Pass]} for goes to the focused window.
 A script's functions are pure: they read the state from their arguments, such as \code{parameter env "ratio" 50}, and keep nothing between calls.
 A value a layout needs from one change to the next is a parameter of the workspace, which an action such as \code{SetParameter "ratio" 55} sets.
 
-The scripts import \code{Trellis}, \code{Trellis.Host} and the Prelude from \code{//library/language-leander}, which trellis's library role gives it (\adr{0062}).
+The scripts import \code{Trellis}, \code{Trellis.Host} and the Prelude from \code{//library/language/leander}, which trellis's library role gives it (\adr{0062}).
 Each call has a budget of steps, the \code{scripts/budget} setting, 200,000 by default, and the scripts have a heap of \code{scripts/heap} cells, 131,072 by default.
 The installed scripts take at most about 20,000 steps and 57,000 cells.
 

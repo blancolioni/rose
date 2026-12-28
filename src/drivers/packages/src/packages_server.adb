@@ -20,8 +20,10 @@ with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
+with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Packages.Library_Admin.Server;
 with Rose.Interfaces.Packages.Maintenance.Server;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Processes.Launch.Client;
@@ -50,6 +52,9 @@ package body Packages_Server is
    package Directories renames Rose.Interfaces.Files.Directory;
    use type Directories.File_Kind;
    package Directory_Clients renames Rose.Interfaces.Files.Directory.Client;
+   package Linking renames Rose.Interfaces.Files.Linking_Directory;
+   package Linking_Clients renames Linking.Client;
+   package Admin_Server renames Rose.Interfaces.Packages.Library_Admin.Server;
    package File_Clients renames Rose.Interfaces.Files.File.Client;
    package Launches renames Rose.Interfaces.Processes.Launch;
    package Readers renames Rose.Interfaces.Streams.Releasable_Reader;
@@ -58,7 +63,7 @@ package body Packages_Server is
    package Writer_Clients renames Writers.Client;
    package Restorables renames Rose.Interfaces.Processes.Restorable.Server;
 
-   Format : constant Rose.Words.Word_32 := 2;
+   Format : constant Rose.Words.Word_32 := 3;
    --  The version of this server's part of the state:
    --
    --    the system's Packages.Maintenance object's identifier
@@ -71,12 +76,15 @@ package body Packages_Server is
    --    whether an install is pending, and if it is, the package's name
    --    and major, the name of its archive, and the number of exec names
    --    that it has used, and each one
+   --    the number of the library's folders that it can link into, and
+   --    each one's path and whether the server made it
    --
    --  Each package's caps are named: its library tree, "<n>.library", if
    --  it has one, and its commands' launch caps, "<n>.command.<m>". The
    --  archive is found by its name in system/packages, so no cap to it is
-   --  kept. Format 1 had the first identifier
-   --  and a count of 0, and reads as an empty table. Cap_Set_Service,
+   --  kept. Each folder's Linking_Directory is "folder.<n>". Format 2 had
+   --  no folders, and format 1 had the first identifier and a count of 0,
+   --  and reads as an empty table. Cap_Set_Service,
    --  Exec, Commands, Archives and Library are the command's arguments,
    --  which Rose.Replacement hands over (#901).
 
@@ -100,11 +108,12 @@ package body Packages_Server is
    Exec     : Rose.Interfaces.Processes.Exec.Client.Exec_Client;
    Archives : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
      .Kinded_Writable_Directory_Client;
-   Library_Link : Rose.Interfaces.Files.Linking_Directory.Client
-     .Linking_Directory_Client;
+   Library_Root : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
    --  Exec, to install and retire programs; system/packages, where the
-   --  archives are kept, as files of the zip kind; and the library,
-   --  into which each package's library tree is linked.
+   --  archives are kept, as files of the zip kind; and the library's
+   --  Linking_Directory, below which each package's library tree is
+   --  linked.
 
    Last_Found   : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -189,6 +198,29 @@ package body Packages_Server is
    --  undone if the install fails or the system is restored before the
    --  package reached the table (ADR 0077, section 5).
 
+   --  The library's folders (ADR 0077, section 9; #2397).
+
+   type Folder_Record is
+      record
+         Path : Unbounded_String;
+         Link : Rose.Capabilities.Capability :=
+                  Rose.Capabilities.Null_Capability;
+         Made : Boolean := False;
+      end record;
+
+   package Folder_Vectors is
+     new Ada.Containers.Vectors (Positive, Folder_Record);
+
+   Folders : Folder_Vectors.Vector;
+   --  The folders of the library that the server can link into, below
+   --  the library itself: each one's path, such as "language/leander",
+   --  its Linking_Directory, and whether the server made it. A package's
+   --  major is linked into the folder of its package, which the server
+   --  makes, with any group folders above it, when it first needs it: the
+   --  directory gives a folder's Linking_Directory only to whoever made
+   --  it. Init gives the folders that it made through Library_Admin. A
+   --  folder that the server made goes again once it is empty.
+
    --  The system's layer (ADR 0077, section 2).
 
    type Layer_Object is
@@ -267,18 +299,36 @@ package body Packages_Server is
 
    The_Restorable : aliased Restorable_Object;
 
+   --  Init's handover of the library's folders that it made (#2397).
+
+   type Admin_Object is
+     limited new Admin_Server.Library_Admin_Interface with null record;
+
+   overriding function Library_Admin_Cap
+     (Item : in out Admin_Object)
+      return Rose.Capabilities.Capability
+   is (Admin_Server.Cap_Of (Context, Item));
+
+   overriding procedure Add_Directory
+     (Item      : in out Admin_Object;
+      Path      : String;
+      Directory : in out Linking.Linking_Directory_Object'Class);
+
+   The_Admin : aliased Admin_Object;
+
    type Seen_Array is array (Positive range <>) of Boolean;
    --  For each entry of a manifest, whether the archive has it.
 
    procedure Abandon;
    --  Undo the pending install: retire the names it gave exec, delete its
-   --  archive, and clear it. Nothing that fails here is reported, since
-   --  it may not have got that far.
+   --  archive, remove the folders that it made and left empty, and clear
+   --  it. Nothing that fails here is reported, since it may not have got
+   --  that far.
 
    function Archive_Name (Name, Major, Version : String) return String;
    --  The name of a package's archive in system/packages:
-   --  "<name>-<major>-<version>.zip", with the name Lower_Dashed (Rose
-   --  .Packages.Names).
+   --  "<name>-<major>-<version>.zip", with the name as
+   --  Rose.Packages.Names.Dashed_Name gives it.
 
    procedure Check_Tree
      (Directory : in out Directory_Clients.Directory_Client;
@@ -299,6 +349,12 @@ package body Packages_Server is
    procedure Delete_Archive (Name : String);
    --  Delete the file Name in system/packages, if there is one.
 
+   function Ensure_Folder (Path : String) return Rose.Capabilities.Capability;
+   --  The Linking_Directory of the library's folder Path, made now, with
+   --  any folders above it that the library hasn't, if the server has
+   --  none: the library's own for "". It fails if the library has an
+   --  entry of that name that the server can't link into.
+
    function Exec_Name (Name, Major, Version, Command : String) return String;
    --  The name that exec has the program of Command, of the package Name
    --  at Version, in Major, by: "s:<name>-<major>:<version>:<command>"
@@ -316,6 +372,13 @@ package body Packages_Server is
    --  "leander@1", that major (ADR 0077, section 9; #2084). A command's
    --  own name with a major finds nothing if the registry has the name,
    --  as the name alone would find the registry's command.
+
+   function Find_Folder (Path : String) return Natural;
+   --  The index of the folder Path in Folders, or 0.
+
+   function Folder_Cap (Path : String) return Rose.Capabilities.Capability;
+   --  The Linking_Directory of the library's folder Path that the server
+   --  has, or null: the library's own for "".
 
    function Find_Package (Name, Major : String) return Natural;
    --  The index in Table of the package Name in Major, or 0.
@@ -341,15 +404,30 @@ package body Packages_Server is
    --  Root, under its exec name, which is first added to Pending, and add
    --  it to Installed with its Launch.
 
-   function Link_Name (Name, Major : String) return String;
-   --  The name of a package's library directory in the library:
-   --  "<name>-<major>", as Rose.Packages.Names.Directory_Name gives it,
-   --  which petal names the package's state directory with too (#2078).
+   function Leaf_Of (Path : String) return String;
+   --  The last name of Path: "leander" for "language/leander".
 
    procedure Link_Library (Index : Positive);
-   --  Link the library tree of package Index into the library, if it has
-   --  one. A failure isn't reported: the package is in the table, and
-   --  Library still gives its tree.
+   --  Link the library tree of the package Table (Index), if it has one,
+   --  into the folder of its package, as its major, read-only: such as
+   --  language/leander/1 (ADR 0077, section 9). A failure isn't
+   --  reported: the package is in the table, and Library still gives its
+   --  tree.
+
+   procedure Open_Folder
+     (Folder : out Linking_Clients.Linking_Directory_Client;
+      Link   : Rose.Capabilities.Capability);
+   --  Open Folder on the operations that the server uses of the folder
+   --  whose Linking_Directory is Link. Closing it deletes the caps of
+   --  those operations, and not Link, which the server keeps.
+
+   function Parent_Of (Path : String) return String;
+   --  Path without its last name: "language" for "language/leander", and
+   --  "" for "language".
+
+   procedure Prune_Folders (Path : String);
+   --  Remove the folder Path, if the server made it and it is empty, and
+   --  then each folder above it in the same way.
 
    procedure Read_Bytes
      (File   : in out File_Clients.File_Client;
@@ -402,8 +480,36 @@ package body Packages_Server is
          Delete_Archive (To_String (Pending.Archive));
       end if;
 
+      if Length (Pending.Name) > 0 then
+         Prune_Folders
+           (Rose.Packages.Names.Package_Path (To_String (Pending.Name)));
+      end if;
+
       Pending := (others => <>);
    end Abandon;
+
+   -------------------
+   -- Add_Directory --
+   -------------------
+
+   overriding procedure Add_Directory
+     (Item      : in out Admin_Object;
+      Path      : String;
+      Directory : in out Linking.Linking_Directory_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Path'Length = 0 then
+         raise Constraint_Error with "packages: a folder needs a path";
+      elsif Find_Folder (Path) /= 0 then
+         raise Constraint_Error with "packages: " & Path & " is given already";
+      end if;
+
+      Folders.Append
+        (Folder_Record'(Path => To_Unbounded_String (Path),
+                        Link => Directory.Linking_Directory_Cap,
+                        Made => False));
+   end Add_Directory;
 
    ------------------
    -- Archive_Name --
@@ -411,7 +517,8 @@ package body Packages_Server is
 
    function Archive_Name (Name, Major, Version : String) return String is
    begin
-      return Link_Name (Name, Major) & "-" & Version & ".zip";
+      return Rose.Packages.Names.Dashed_Name (Name, Major) & "-" & Version
+        & ".zip";
    end Archive_Name;
 
    ----------------
@@ -560,13 +667,14 @@ package body Packages_Server is
       Archives        : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability;
+      Library_Admin   : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
       Packages_Server.Commands.Open (Commands);
       Packages_Server.Exec.Open (Exec);
       Packages_Server.Archives.Open (Archives);
-      Library_Link.Open (Library);
+      Library_Root := Library;
 
       if Taken_Over then
          Maintenance_Server.Attach (Context, The_System'Access, System_Id);
@@ -580,10 +688,13 @@ package body Packages_Server is
          Restorables.Attach (Context, The_Restorable'Access);
       end if;
 
+      Admin_Server.Attach (Context, The_Admin'Access);
+
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Cap_Set_Service);
 
       System := The_System.Maintenance_Cap;
+      Library_Admin := The_Admin.Library_Admin_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
@@ -599,6 +710,58 @@ package body Packages_Server is
          null;
    end Delete_Archive;
 
+   -------------------
+   -- Ensure_Folder --
+   -------------------
+
+   function Ensure_Folder (Path : String) return Rose.Capabilities.Capability
+   is
+      Have : constant Rose.Capabilities.Capability := Folder_Cap (Path);
+   begin
+      if Have /= Rose.Capabilities.Null_Capability then
+         return Have;
+      end if;
+
+      declare
+         Parent_Link : constant Rose.Capabilities.Capability :=
+           Ensure_Folder (Parent_Of (Path));
+         Leaf        : constant String := Leaf_Of (Path);
+         Parent      : Linking_Clients.Linking_Directory_Client;
+         Made        : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+      begin
+         Open_Folder (Parent, Parent_Link);
+         begin
+            if Parent.Find_Entry (Leaf) = 0 then
+               declare
+                  Created : Rose.Interfaces.Files.Writable_Directory
+                    .Writable_Directory_Object'Class :=
+                      Parent.Create_Directory (Leaf);
+               begin
+                  Made := Created.Writable_Directory_Cap;
+               end;
+            end if;
+         exception
+            when others =>
+               Parent.Close;
+               raise;
+         end;
+         Parent.Close;
+
+         if Made = Rose.Capabilities.Null_Capability then
+            raise Constraint_Error
+              with "packages: the library has " & Path
+              & " already, and packages can't link into it";
+         end if;
+
+         Folders.Append
+           (Folder_Record'(Path => To_Unbounded_String (Path),
+                           Link => Made,
+                           Made => True));
+         return Made;
+      end;
+   end Ensure_Folder;
+
    ---------------
    -- Exec_Name --
    ---------------
@@ -606,7 +769,8 @@ package body Packages_Server is
    function Exec_Name (Name, Major, Version, Command : String) return String
    is
    begin
-      return "s:" & Link_Name (Name, Major) & ":" & Version & ":" & Command;
+      return "s:" & Rose.Packages.Names.Dashed_Name (Name, Major) & ":"
+        & Version & ":" & Command;
    end Exec_Name;
 
    ----------
@@ -656,6 +820,20 @@ package body Packages_Server is
       return Launches.Client.From_Cap
         (Table (Package_Index).Commands (Command_Index).Launch);
    end Find;
+
+   -----------------
+   -- Find_Folder --
+   -----------------
+
+   function Find_Folder (Path : String) return Natural is
+   begin
+      for Index in 1 .. Folders.Last_Index loop
+         if To_String (Folders (Index).Path) = Path then
+            return Index;
+         end if;
+      end loop;
+      return 0;
+   end Find_Folder;
 
    -------------------
    -- Find_In_Table --
@@ -785,6 +963,27 @@ package body Packages_Server is
       end loop;
       return Commands.First_Position (From) + Before;
    end First_Position;
+
+   ----------------
+   -- Folder_Cap --
+   ----------------
+
+   function Folder_Cap (Path : String) return Rose.Capabilities.Capability
+   is
+   begin
+      if Path'Length = 0 then
+         return Library_Root;
+      end if;
+
+      declare
+         Index : constant Natural := Find_Folder (Path);
+      begin
+         if Index = 0 then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         return Folders (Index).Link;
+      end;
+   end Folder_Cap;
 
    -----------------------
    -- Forget_Operations --
@@ -1149,19 +1348,40 @@ package body Packages_Server is
             Installed.Key_Id :=
               Signatures.Key_Id (Packages_Build.Keys (Signer).Point);
 
-            --  Its library directory, whose name the library mustn't
-            --  have already.
+            --  Its library directory, which goes in the folder of its
+            --  package, as its major, which the folder mustn't have
+            --  already. The folders are made now if they are new, and
+            --  Abandon removes them again.
 
             declare
                Index : constant Natural := Root.Find_Entry ("library");
             begin
                if Index /= 0 then
-                  if Library_Link.Find_Entry (Link_Name (Name, Major)) /= 0
-                  then
-                     raise Constraint_Error
-                       with "packages: the library has "
-                       & Link_Name (Name, Major) & " already";
-                  end if;
+                  Pending.Name := To_Unbounded_String (Name);
+                  Pending.Major := To_Unbounded_String (Major);
+                  declare
+                     Folder : Linking_Clients.Linking_Directory_Client;
+                     Taken  : Boolean;
+                  begin
+                     Open_Folder
+                       (Folder,
+                        Ensure_Folder
+                          (Rose.Packages.Names.Package_Path (Name)));
+                     begin
+                        Taken := Folder.Find_Entry (Major) /= 0;
+                     exception
+                        when others =>
+                           Folder.Close;
+                           raise;
+                     end;
+                     Folder.Close;
+                     if Taken then
+                        raise Constraint_Error
+                          with "packages: the library has "
+                          & Rose.Packages.Names.Major_Path (Name, Major)
+                          & " already";
+                     end if;
+                  end;
                   declare
                      Found : Directories.Directory_Object'Class :=
                        Root.Get_Directory (Index);
@@ -1365,6 +1585,20 @@ package body Packages_Server is
    end Installed_At;
 
    -------------
+   -- Leaf_Of --
+   -------------
+
+   function Leaf_Of (Path : String) return String is
+   begin
+      for Index in reverse Path'Range loop
+         if Path (Index) = '/' then
+            return Path (Index + 1 .. Path'Last);
+         end if;
+      end loop;
+      return Path;
+   end Leaf_Of;
+
+   -------------
    -- Library --
    -------------
 
@@ -1400,26 +1634,26 @@ package body Packages_Server is
       end if;
 
       declare
-         Tree : Directory_Clients.Directory_Client :=
+         Tree   : Directory_Clients.Directory_Client :=
            Directory_Clients.From_Cap (Item.Library);
+         Folder : Linking_Clients.Linking_Directory_Client;
       begin
-         Library_Link.Add_Read_Only_Directory
-           (Link_Name (To_String (Item.Name), To_String (Item.Major)),
-            Tree);
+         Open_Folder
+           (Folder,
+            Ensure_Folder
+              (Rose.Packages.Names.Package_Path (To_String (Item.Name))));
+         begin
+            Folder.Add_Read_Only_Directory (To_String (Item.Major), Tree);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+         Folder.Close;
       end;
    exception
-      when Rose.Interfaces.Objects.Invocation_Error =>
+      when Rose.Interfaces.Objects.Invocation_Error | Constraint_Error =>
          null;
    end Link_Library;
-
-   ---------------
-   -- Link_Name --
-   ---------------
-
-   function Link_Name (Name, Major : String) return String is
-   begin
-      return Rose.Packages.Names.Directory_Name (Name, Major);
-   end Link_Name;
 
    -------------
    -- Name_At --
@@ -1509,6 +1743,116 @@ package body Packages_Server is
 
       return "";
    end Need_At;
+
+   -----------------
+   -- Open_Folder --
+   -----------------
+
+   procedure Open_Folder
+     (Folder : out Linking_Clients.Linking_Directory_Client;
+      Link   : Rose.Capabilities.Capability)
+   is
+      None : constant Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+
+      function Bound
+        (Id : Rose.Objects.Endpoint_Id)
+         return Rose.Capabilities.Capability
+      is (Rose.System_Calls.Bound_Cap (Link, Id));
+
+   begin
+      Linking_Clients.Open_Cap_Set
+        (Client                  => Folder,
+         Entry_Count             => Bound (Linking.Entry_Count_Endpoint),
+         Entry_Name              => None,
+         Entry_Kind_Of           => None,
+         Find_Entry              => Bound (Linking.Find_Entry_Endpoint),
+         Get_Branch              => None,
+         Get_Leaf                => None,
+         Created                 => None,
+         Modified                => None,
+         Entry_File_Kind         => None,
+         Entry_Size              => None,
+         Entry_Created           => None,
+         Entry_Modified          => None,
+         Get_Ordinary_File       => None,
+         Get_Directory           => None,
+         Get_Special_Reader      => None,
+         Get_Writable_File       => None,
+         Get_Fixed_Directory     => None,
+         Get_Special_File        => None,
+         Get_Writable_Directory  => None,
+         Create_File             => None,
+         Create_Directory        =>
+           Bound (Linking.Create_Directory_Endpoint),
+         Rename                  => None,
+         Delete_File             => None,
+         Delete_Directory        =>
+           Bound (Linking.Delete_Directory_Endpoint),
+         Add_Special_File        => None,
+         Add_Directory           => None,
+         Add_Read_Only_Directory =>
+           Bound (Linking.Add_Read_Only_Directory_Endpoint));
+   end Open_Folder;
+
+   ---------------
+   -- Parent_Of --
+   ---------------
+
+   function Parent_Of (Path : String) return String is
+   begin
+      for Index in reverse Path'Range loop
+         if Path (Index) = '/' then
+            return Path (Path'First .. Index - 1);
+         end if;
+      end loop;
+      return "";
+   end Parent_Of;
+
+   -------------------
+   -- Prune_Folders --
+   -------------------
+
+   procedure Prune_Folders (Path : String) is
+      Index  : constant Natural := Find_Folder (Path);
+      Folder : Linking_Clients.Linking_Directory_Client;
+      Empty  : Boolean := False;
+   begin
+      if Index = 0 or else not Folders (Index).Made then
+         return;
+      end if;
+
+      Open_Folder (Folder, Folders (Index).Link);
+      begin
+         Empty := Folder.Entry_Count = 0;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end;
+      Folder.Close;
+
+      if not Empty then
+         return;
+      end if;
+
+      declare
+         Parent : Linking_Clients.Linking_Directory_Client;
+      begin
+         Open_Folder (Parent, Folder_Cap (Parent_Of (Path)));
+         begin
+            Parent.Delete_Directory (Leaf_Of (Path));
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Parent.Close;
+               return;
+         end;
+         Parent.Close;
+      end;
+
+      Rose.System_Calls.Delete_Cap (Folders (Index).Link);
+      Folders.Delete (Index);
+      Prune_Folders (Parent_Of (Path));
+   end Prune_Folders;
 
    ----------------
    -- Read_Bytes --
@@ -1643,6 +1987,24 @@ package body Packages_Server is
          end loop;
       end if;
 
+      if Version >= 3 then
+         Natural'Read (Stream, Count);
+         for F in 1 .. Count loop
+            declare
+               Item : Folder_Record;
+            begin
+               Item.Path := Next_Text;
+               Boolean'Read (Stream, Item.Made);
+               Item.Link := Named.Cap ("folder." & Image (F));
+               if Item.Link = Rose.Capabilities.Null_Capability then
+                  raise Rose.Replacement.Bad_State
+                    with "packages: a folder's cap is missing";
+               end if;
+               Folders.Append (Item);
+            end;
+         end loop;
+      end if;
+
       Taken_Over := True;
    end Read_State;
 
@@ -1753,11 +2115,24 @@ package body Packages_Server is
          end loop;
 
          if Removed.Library /= Rose.Capabilities.Null_Capability then
+            declare
+               Path   : constant String :=
+                 Rose.Packages.Names.Package_Path (Name);
+               Link   : constant Rose.Capabilities.Capability :=
+                 Folder_Cap (Path);
+               Folder : Linking_Clients.Linking_Directory_Client;
             begin
-               Library_Link.Delete_Directory (Link_Name (Name, Major));
-            exception
-               when Rose.Interfaces.Objects.Invocation_Error =>
-                  null;
+               if Link /= Rose.Capabilities.Null_Capability then
+                  Open_Folder (Folder, Link);
+                  begin
+                     Folder.Delete_Directory (Major);
+                  exception
+                     when Rose.Interfaces.Objects.Invocation_Error =>
+                        null;
+                  end;
+                  Folder.Close;
+               end if;
+               Prune_Folders (Path);
             end;
             Rose.System_Calls.Delete_Cap (Removed.Library);
          end if;
@@ -1953,6 +2328,13 @@ package body Packages_Server is
             String'Output (Stream, To_String (Name));
          end loop;
       end if;
+
+      Natural'Write (Stream, Natural (Folders.Length));
+      for F in 1 .. Folders.Last_Index loop
+         String'Output (Stream, To_String (Folders (F).Path));
+         Boolean'Write (Stream, Folders (F).Made);
+         Named.Add ("folder." & Image (F), Folders (F).Link);
+      end loop;
    end Write_State;
 
 end Packages_Server;

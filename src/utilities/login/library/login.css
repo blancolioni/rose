@@ -1,5 +1,5 @@
 /* The look of the sign-in page (ADR 0067, #1702), over Rose.UI's
-   default stylesheet, //library/ui-html/default.css, which gives every
+   default stylesheet, //library/ui/html/default.css, which gives every
    control its own. The page fills the sign-in surface, which trellis
    draws centred over the background, 480 by 240 pixels unless the
    display settings sign-in/width and sign-in/height say otherwise. */

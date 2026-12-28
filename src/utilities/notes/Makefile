@@ -8,7 +8,7 @@ all: notes
 # from IDL (ADR 0002) for the user target. Rose.UI comes from
 # src/library/ui/ui.gpr, which the top-level Makefile's ui-library target
 # builds first (ADR 0066). The page and its stylesheet, in library/, are
-# installed in library/rose-core-demos.
+# installed in library/rose/core/demos.
 
 notes:
 	mkdir -p build/$(ARCH)/obj

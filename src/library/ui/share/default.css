@@ -1,5 +1,5 @@
 /*  The stylesheet below every page (ADR 0066, section 5), installed in
-    //library/ui-html, the directory of the package UI.Html, which the
+    //library/ui/html, the directory of the package UI.Html, which the
     library role UI.Html_Library binds (ADR 0062, #1676). It says what
     HTML says of each element's structure, and gives the controls a
     plain look; a page's own stylesheets change any of it. It must stay

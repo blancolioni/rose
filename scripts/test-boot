@@ -236,7 +236,7 @@ grep -q "init: installed package editor-kilo" "$CONSOLE" \
     || fail "init did not install kilo's package"
 
 # Leander's Prelude, in the library directory of its package (#1483).
-grep -q "restore: copying: language-leander/modules/Prelude.hs: done" \
+grep -q "restore: copying: language/leander/modules/Prelude.hs: done" \
     "$CONSOLE" \
     || fail "restore did not copy Leander's Prelude to the library"
 if grep -q "init: cannot copy\|init: unable to create the library" \
@@ -736,7 +736,7 @@ cat hello.txt
 fi
 
 # The checks that don't test the keyboard are not typed (#1642). They
-# are files of petal lines in //library/rose-core-tests/boot-checks
+# are files of petal lines in //library/rose/core/tests/boot-checks
 # (scripts/boot-checks), which petal's run runs as if they had been
 # typed, without echoing them. Each section of a file starts with a line
 # "== NAME", which echo writes, and the file all ends with "== end". One
@@ -750,7 +750,7 @@ run_checks () {
     # run_checks FILE: type the one line that runs boot-checks/FILE, and
     # count CONSOLE's lines for check_section
     checks_mark=$(console_mark)
-    type_text "run //library/rose-core-tests/boot-checks/$1
+    type_text "run //library/rose/core/tests/boot-checks/$1
 "
 }
 
@@ -1289,8 +1289,10 @@ in_section "^editor-kilo-0\.1-0\.1\.0\.zip " \
 # Hold_packages installed the test package again after its removal.
 in_section "^rose-core-package-test-1-1.0.0.zip " \
     || fail "list //system/packages does not show the test package's archive"
-in_section "^rose-core-package-test-1 " \
-    || fail "list //library does not show the test package's library"
+# Its library is its major's directory in its package's, as
+# rose/core/package-test/1 (ADR 0077, section 9; #2397).
+in_section "^1  *directory " \
+    || fail "list //library/rose/core/package-test does not show the test package's library"
 in_section "^stories  *directory " \
     || fail "list //library does not show stories"
 in_section "^zork1.z3  *ordinary_file " \
@@ -1308,7 +1310,7 @@ fi
 # qualified name, and gives its Files.Package_Library and
 # Files.Package_State roles the package's directories, by its major: the
 # library that the packages server installed, and
-# //home/package-state/rose-core-package-test-1.
+# //home/package-state/rose/core/package-test/1.
 echo "Running a package's commands"
 check_section packages 60
 if [ "$(show_section | grep -c "^hello\$")" -lt 2 ]; then
@@ -1323,10 +1325,10 @@ if ! in_section "^package-probe: state: probed\$"; then
     show_section
     fail "package-probe did not write its package state"
 fi
-if ! in_section "^rose-core-package-test-1 " \
+if ! in_section "^1  *directory " \
     || ! in_section "^probe.txt "; then
     show_section
-    fail "the package state is not in //home/package-state/rose-core-package-test-1"
+    fail "the package state is not in //home/package-state/rose/core/package-test/1"
 fi
 
 # Florist (ADR 0077, sections 4 to 6; #2082), under sudo packages: it
@@ -1375,7 +1377,7 @@ fi
 # those that make-sources wrote, in order, on a release or nightly one.
 # florist sources needs no sudo.
 check_section florist-sources 30
-SOURCES_ORDER=build/library-generated/rose-core/florist/settings/sources/order
+SOURCES_ORDER=build/library-generated/rose/core/florist/settings/sources/order
 if [ -f "$SOURCES_ORDER" ]; then
     for source in $(cat "$SOURCES_ORDER"); do
         in_section "^$source  http://" \
@@ -1497,7 +1499,7 @@ in_section "'tree.zip' is not a directory" \
 # archive, of the zip kind (#2162), so it is a directory with no view,
 # with the tz database's release and its zones by area.
 check_section time-zones 60
-in_section "^time-zones: Archives.Zip_Archive$" \
+in_section "^zones: Archives.Zip_Archive$" \
     || { show_section; fail "the time zones aren't of the zip kind"; }
 in_section "^20[0-9][0-9][a-z]$" \
     || { show_section; fail "the time zones have no version"; }
@@ -1645,8 +1647,8 @@ in_section "^hello, world$" \
     || { show_section; fail "cat did not read a file in a view"; }
 in_section "^This archive is a directory as well as a file.$" \
     || { show_section; fail "cat did not read a file in the current directory in a view"; }
-in_section "^//library/rose-core-tests/sample.zip;Archives.Zip_Archive/docs$" \
-    && in_section "^//library/rose-core-tests/sample.zip;Archives.Zip_Archive$" \
+in_section "^//library/rose/core/tests/sample.zip;Archives.Zip_Archive/docs$" \
+    && in_section "^//library/rose/core/tests/sample.zip;Archives.Zip_Archive$" \
     || { show_section; fail "cd did not go into and out of a view"; }
 in_section "petal knows no kind 'No.Such_Kind'" \
     || { show_section; fail "a view of an unknown kind was not refused"; }
@@ -1779,7 +1781,7 @@ in_section "^directories test passed" \
     || { show_section; fail "directories_test failed"; }
 
 # //state and //cache (ADR 0060, #1488). state_test's package has files in
-# library/rose-core-tests. The first run reads them through //state,
+# library/rose/core/tests. The first run reads them through //state,
 # overrides and restores them, and fills //cache; the second, a separate
 # process, reads the cache back, deletes it and finds it made again.
 echo "Package state over the library"
@@ -1797,13 +1799,13 @@ echo "Files in --help"
 check_section help-files 60
 in_section "^Files:$" \
     || { show_section; fail "state_test --help has no Files section"; }
-in_section "^  Files.Package_State    //home/package-state/rose-core-tests$" \
+in_section "^  Files.Package_State    //home/package-state/rose/core/tests$" \
     || { show_section; fail "--help did not list Package_State"; }
 in_section "^                         (read as //state, with //cache)$" \
     || { show_section; fail "--help did not say Package_State is //state"; }
-in_section "^  Files.Package_Library  //library/rose-core-tests  (read as //state)$" \
+in_section "^  Files.Package_Library  //library/rose/core/tests  (read as //state)$" \
     || { show_section; fail "--help did not list Package_Library"; }
-in_section "^  Core.Tests_Library     //library/rose-core-tests$" \
+in_section "^  Core.Tests_Library     //library/rose/core/tests$" \
     || { show_section; fail "--help did not list the library role"; }
 in_section "^  Files.Current_Writable_Directory  the current directory, writable$" \
     || { show_section; fail "--help did not list the current directory"; }
@@ -1851,7 +1853,7 @@ in_section "^HAC waited a quarter of a second" \
     || { show_section; fail "a delay in hac did not wait"; }
 
 # Leander (#1481) runs a small program, Smoke.hs, as a main: the
-# Prelude comes from its image in //library/language-leander (#1560), and
+# Prelude comes from its image in //library/language/leander (#1560), and
 # -d gives the library directory, which leander only reads (#1487).
 # Leander's own suite runs in the nightly, below.
 echo "Running a Haskell program with Leander"
@@ -1995,7 +1997,7 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "cd to a URL was not refused"; }
 
     # Petal has an https scheme too (ADR 0071, section 3; #1866), made
-    # with the root bundle in //library/rose-core/roots.pem. The fixture
+    # with the root bundle in //library/rose/core/roots.pem. The fixture
     # speaks no TLS, but http_reader refuses an address as an https host
     # before the handshake, and only once it has connected, read the
     # bundle, and has random numbers and the clock, so the refusal shows
@@ -2224,7 +2226,7 @@ wait_for_console "^after keytest" 60 "$mark" \
 # it has no glyph for.
 echo "Writing UTF-8 to the console"
 mark=$(console_mark)
-type_text "cat //library/rose-core-tests/boot-checks/utf8
+type_text "cat //library/rose/core/tests/boot-checks/utf8
 "
 wait_for_console "^utf8: " 30 "$mark" \
     || { console_since "$mark" | tail; fail "cat of the UTF-8 file did not finish"; }

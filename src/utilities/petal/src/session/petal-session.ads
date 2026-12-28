@@ -131,11 +131,12 @@ package Petal.Session is
       Major        : String := "")
       return Rose.Capabilities.Capability;
    --  The Writable_Directory of home/package-state/<package> (ADR 0040),
-   --  where <package> is Package_Name in lower case with "-" for ".",
-   --  or, for a package's Major, home/package-state/<package>-<major>,
-   --  named by Rose.Packages.Names.Directory_Name (ADR 0077, section 9;
-   --  #2078), made if it isn't there, or the null cap if there is no
-   --  home or it can't be made. Release_Files deletes the cap.
+   --  where <package> is Package_Name's path, as
+   --  Rose.Packages.Names.Package_Path gives it, such as language/raven,
+   --  or, for a package's Major, home/package-state/<package>/<major>
+   --  (ADR 0077, section 9; #2078, #2397), each directory made if it
+   --  isn't there, or the null cap if there is no home or it can't be
+   --  made. Release_Files deletes the cap.
 
    function Package_Library
      (Package_Name : String;

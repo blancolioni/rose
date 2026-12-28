@@ -109,7 +109,7 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           again.
 
           The scripts import Leander's library, the Prelude and the
-          module Trellis among it, from //library/language-leander,
+          module Trellis among it, from //library/language/leander,
           which the library role Language.Leander_Library gives (ADR
           0062). A new version that takes over keeps the old version's.
 

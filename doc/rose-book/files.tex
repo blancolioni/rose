@@ -90,7 +90,7 @@ It also holds \code{version}, the Rose version and build id, and \code{views}, t
 Init writes both and makes them read-only.
 \item \textbf{The library} (\adr{0050}) holds what comes with Rose, such as \code{stories/zork1.z3}, the story that \code{aragain} plays (\issue{1039}), and \code{display/settings}, the display's default background (\adr{0051}; see Section~\ref{_the_background}).
 The installer copies the files that the install list's \code{library} lines name, makes each one read-only, and links the library into the system directory as \code{library}.
-A line with the flag \code{zip\_archive} names a zip archive, which init creates as a file of the zip kind, so the library shows it as a directory with no view: \code{//library/time-zones/Europe} (\adr{0074}; \issue{2162}).
+A line with the flag \code{zip\_archive} names a zip archive, which init creates as a file of the zip kind, so the library shows it as a directory with no view: \code{//library/time/zones/Europe} (\adr{0074}; \issue{2162}).
 For that, init starts the kinds before it copies the first library file, and gives every library directory the kind table.
 Petal names it \code{library} too, so \code{//library/stories/zork1.z3} and \code{//system/library/stories/zork1.z3} are the same file, and nobody can change it or add to the library.
 A user's own content goes in their home.
@@ -140,7 +140,7 @@ The tree is complete and read-only: every directory in it is a \code{Kinded\_Dir
 Petal knows an archive by the kind that its directory records, never by its name, so \code{cd}, \code{list}, \code{cat} and every other path go into it:
 
 \begin{lstlisting}
-copy //library/rose-core-tests/sample.zip sample.zip
+copy //library/rose/core/tests/sample.zip sample.zip
 retype sample.zip Archives.Zip_Archive
 list sample.zip
 cat sample.zip/docs/readme.txt
@@ -157,12 +157,12 @@ A view reads a file's bytes as a kind, without changing the file or its director
 In a path, \code{NAME;KIND} is a view of the file \code{NAME} as \code{KIND}, a parameter of the path's segment as RFC 3986 allows, and the kind is read without regard to case:
 
 \begin{lstlisting}
-list //library/rose-core-tests/sample.zip;archives.zip_archive
-cd //library/rose-core-tests/sample.zip;Archives.Zip_Archive/docs
+list //library/rose/core/tests/sample.zip;archives.zip_archive
+cd //library/rose/core/tests/sample.zip;Archives.Zip_Archive/docs
 pwd
 \end{lstlisting}
 
-\code{pwd} writes \code{//library/rose-core-tests/sample.zip;Archives.Zip\_Archive/docs}, with the kind as \code{kind} writes it.
+\code{pwd} writes \code{//library/rose/core/tests/sample.zip;Archives.Zip\_Archive/docs}, with the kind as \code{kind} writes it.
 Petal launches the kind's viewer, \code{zip\_view} for a zip archive, which the kinds command's \code{Files.Viewing\_Kind\_Table} gives, in a bank of its own below petal's, and destroys the bank to end the view: a view's caps can be copied, so releasing them can't end it.
 A view on the current directory's path lasts until \code{cd} leaves it, and one in a command's argument until the command ends.
 The viewer reads the file through a reader for each read, and never copies it, and when the file's time of change or size changes, what it gave out from the old tree fails.
@@ -280,7 +280,7 @@ Each reader is a transfer in an \code{http\_reader} process of its own, which co
 A status that isn't 2xx, or a connection that fails, fails that \code{Read}, so a \code{copy} from a missing page fails and leaves its target as it was.
 For now \code{http} speaks HTTP/1.0 and HTTP/1.1, with no redirects or chunked encoding (\adr{0057}, section 5).
 
-Petal's \code{https} scheme is made in the same way, with trust anchors as well: the Mozilla root bundle, which the install puts in \code{//library/rose-core/roots.pem} (\adr{0071}, section 3, \issue{1866}).
+Petal's \code{https} scheme is made in the same way, with trust anchors as well: the Mozilla root bundle, which the install puts in \code{//library/rose/core/roots.pem} (\adr{0071}, section 3, \issue{1866}).
 There is no system-wide store of roots: a scheme trusts the anchors it was made with, and a program that makes one from a bundle of one certificate trusts only that one.
 The \code{http\_reader} of each transfer reads the bundle, and makes the TLS 1.3 handshake itself, so the keys of a connection are in that process alone, and end with it.
 An \code{https} transfer checks:
@@ -575,12 +575,12 @@ role Language.Raven_Library : Files.Directory
   with Library => "Language.Raven";
 \end{lstlisting}
 
-A command that links the library declares the role, and the launcher gives the package's directory in the library, \code{library/language-raven}, read-only, or the null directory if the package has nothing there.
-The generated main gives it to the run-time system with \code{Rose.Command\_Line.Launch.Use\_Library}, which names it \code{//library/language-raven}:
+A command that links the library declares the role, and the launcher gives the package's directory in the library, \code{library/language/raven}, read-only, or the null directory if the package has nothing there.
+The generated main gives it to the run-time system with \code{Rose.Command\_Line.Launch.Use\_Library}, which names it \code{//library/language/raven}:
 
 \begin{lstlisting}[language=Ada]
 Ada.Text_IO.Open (Base, Ada.Text_IO.In_File,
-                  "//library/language-raven/scheme/base.sld");
+                  "//library/language/raven/scheme/base.sld");
 \end{lstlisting}
 
 \begin{itemize}

@@ -29,7 +29,7 @@ procedure Rose.Core.Scheme
 is
    pragma Unreferenced (Raven_Library);
    --  The run-time system reaches the role itself, as
-   --  //library/language-raven, where Rose's Raven.Paths finds the
+   --  //library/language/raven, where Rose's Raven.Paths finds the
    --  Scheme libraries (#1524, ADR 0062). The command declares it so
    --  that petal gives it.
 

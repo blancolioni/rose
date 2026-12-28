@@ -35,7 +35,7 @@ is
    Settings_Path : constant String := "//state/settings";
    Setting_Path  : constant String := Settings_Path & "/time-zone";
    --  The user's setting, which petal reads from the package state of
-   --  rose-core (ADR 0079, section 5).
+   --  Rose.Core (ADR 0079, section 5).
 
    Now : constant Rose.Interfaces.Core.Units.Time :=
            Rose.Interfaces.Core.Units.Time (Clock_Service.Realtime);

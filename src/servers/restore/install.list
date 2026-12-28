@@ -194,7 +194,7 @@ dns                drivers  launch  requires_network is_command provides_resolve
 # The NTP client (ADR 0072, #1883), which keeps the clock set from the
 # network. Saved, not launched: init launches it once, after media, with
 # net's Remote_Hosts and Status, dns's Resolver, the clock's Clock_Sync,
-# which it gives no one else, and the library's rose-core directory,
+# which it gives no one else, and the library's rose/core directory,
 # whose ntp-servers file is the default list (#1884). It writes nothing.
 
 ntp                drivers  save
@@ -414,13 +414,13 @@ stories/zork1.z3   library  copy
 # section 5; #1884), in the base package's directory, which the install
 # makes for login's page already.
 
-rose-core/ntp-servers  library  copy
+rose/core/ntp-servers  library  copy
 
 # The default trust anchors of petal's https scheme, the Mozilla root
 # bundle (ADR 0071, section 3; #1866), in the same directory. Each https
 # transfer reads it.
 
-rose-core/roots.pem  library  copy
+rose/core/roots.pem  library  copy
 
 # The display's default settings (ADR 0051, section 4), which init gives
 # the console, and the console trellis. The image is built from GRUB's
@@ -470,137 +470,137 @@ samples/hac/pause.adb       library  copy    test_only
 # reads through //state (ADR 0060). A package's files are in
 # library/<package>, named as its package state is.
 
-rose-core-tests/Notes.txt                library  copy  test_only
-rose-core-tests/modules/Greeting.txt     library  copy  test_only
-rose-core-tests/modules/deep/Inner.txt   library  copy  test_only
+rose/core/tests/Notes.txt                library  copy  test_only
+rose/core/tests/modules/Greeting.txt     library  copy  test_only
+rose/core/tests/modules/deep/Inner.txt   library  copy  test_only
 
 # Files of petal lines that the boot test runs with petal's run, so that
 # the checks that don't test the keyboard aren't typed (#1642).
 
-rose-core-tests/boot-checks/all               library  copy  test_only
-rose-core-tests/boot-checks/network           library  copy  test_only
-rose-core-tests/boot-checks/self-tests        library  copy  test_only
-rose-core-tests/boot-checks/records           library  copy  test_only
-rose-core-tests/boot-checks/pipelines         library  copy  test_only
-rose-core-tests/boot-checks/observe           library  copy  test_only
-rose-core-tests/boot-checks/display-settings  library  copy  test_only
-rose-core-tests/boot-checks/system            library  copy  test_only
-rose-core-tests/boot-checks/files             library  copy  test_only
-rose-core-tests/boot-checks/paths             library  copy  test_only
-rose-core-tests/boot-checks/utf8              library  copy  test_only
-rose-core-tests/boot-checks/languages         library  copy  test_only
-rose-core-tests/boot-checks/jobs              library  copy  test_only
-rose-core-tests/boot-checks/nightly           library  copy  test_only
-rose-core-tests/boot-checks/Smoke.hs          library  copy  test_only
+rose/core/tests/boot-checks/all               library  copy  test_only
+rose/core/tests/boot-checks/network           library  copy  test_only
+rose/core/tests/boot-checks/self-tests        library  copy  test_only
+rose/core/tests/boot-checks/records           library  copy  test_only
+rose/core/tests/boot-checks/pipelines         library  copy  test_only
+rose/core/tests/boot-checks/observe           library  copy  test_only
+rose/core/tests/boot-checks/display-settings  library  copy  test_only
+rose/core/tests/boot-checks/system            library  copy  test_only
+rose/core/tests/boot-checks/files             library  copy  test_only
+rose/core/tests/boot-checks/paths             library  copy  test_only
+rose/core/tests/boot-checks/utf8              library  copy  test_only
+rose/core/tests/boot-checks/languages         library  copy  test_only
+rose/core/tests/boot-checks/jobs              library  copy  test_only
+rose/core/tests/boot-checks/nightly           library  copy  test_only
+rose/core/tests/boot-checks/Smoke.hs          library  copy  test_only
 
 # The zip archive that the boot checks retype (ADR 0074, section 8).
 
-rose-core-tests/sample.zip               library  copy  test_only
+rose/core/tests/sample.zip               library  copy  test_only
 
 # The tree that run_self_tests' contract test checks in a directory, a
 # zip file and a view (ADR 0074, implementation step 5).
 
-rose-core-tests/contract.zip             library  copy  test_only
+rose/core/tests/contract.zip             library  copy  test_only
 
 # The test CA of the https fixture, which https_get trusts in the boot
 # test (#1867).
 
-rose-core-tests/tls-fixture-ca.pem       library  copy  test_only
+rose/core/tests/tls-fixture-ca.pem       library  copy  test_only
 
 # The packages that init's packages test installs, the first, and refuses,
 # the others (#2193), and the two that test-boot gives florist (#2082):
 # one that needs the test package, and one that needs a package that
 # isn't there. They are archives, not package directories.
 
-rose-core-tests/rose-core-package-test-1.0.0.zip  library  copy  test_only
-rose-core-tests/package-test-changed.zip          library  copy  test_only
-rose-core-tests/package-test-other-key.zip        library  copy  test_only
-rose-core-tests/package-test-other-target.zip     library  copy  test_only
-rose-core-tests/rose-core-package-needs-test-1.0.0.zip    library  copy  test_only
-rose-core-tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_only
-rose-core-tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
+rose/core/tests/rose-core-package-test-1.0.0.zip  library  copy  test_only
+rose/core/tests/package-test-changed.zip          library  copy  test_only
+rose/core/tests/package-test-other-key.zip        library  copy  test_only
+rose/core/tests/package-test-other-target.zip     library  copy  test_only
+rose/core/tests/rose-core-package-needs-test-1.0.0.zip    library  copy  test_only
+rose/core/tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_only
+rose/core/tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
 
 # The site that the boot test serves with serve, and reads back with
 # copy (#1441).
 
-rose-core-tests/serve/index.html         library  copy  test_only
-rose-core-tests/serve/served.txt         library  copy  test_only
-rose-core-tests/serve/docs/notes.txt     library  copy  test_only
+rose/core/tests/serve/index.html         library  copy  test_only
+rose/core/tests/serve/served.txt         library  copy  test_only
+rose/core/tests/serve/docs/notes.txt     library  copy  test_only
 
 # Raven's own Scheme test suite, which the boot test pipes into the
 # scheme command (#1037).
 
-rose-core-tests/raven/test-suite.scm     library  copy  test_only
+rose/core/tests/raven/test-suite.scm     library  copy  test_only
 
 # Leander's Haskell tests, which the boot test runs with the leander
 # command (#1487).
 
-rose-core-tests/leander/RunTests.hs      library  copy  test_only
+rose/core/tests/leander/RunTests.hs      library  copy  test_only
 
 # Raven's Scheme libraries, in the directory of the package Language.Raven
 # (ADR 0062, #1524). A command that links Raven declares the library role
-# Language.Raven_Library and reads them from //library/language-raven.
+# Language.Raven_Library and reads them from //library/language/raven.
 
-language-raven/scheme/base.scm           library  copy
-language-raven/scheme/cxr.scm            library  copy
-language-raven/scheme/inexact.scm        library  copy
-language-raven/scheme/lazy.scm           library  copy
-language-raven/scheme/write.scm          library  copy
-language-raven/raven/base.scm            library  copy
-language-raven/raven/base-impl.scm       library  copy
+language/raven/scheme/base.scm           library  copy
+language/raven/scheme/cxr.scm            library  copy
+language/raven/scheme/inexact.scm        library  copy
+language/raven/scheme/lazy.scm           library  copy
+language/raven/scheme/write.scm          library  copy
+language/raven/raven/base.scm            library  copy
+language/raven/raven/base-impl.scm       library  copy
 
 # Rose.UI's default stylesheet, below every page, in the directory of the
 # package UI.Html (ADR 0066, #1676). A command that links Rose.UI declares
-# the library role UI.Html_Library and reads it from //library/ui-html.
+# the library role UI.Html_Library and reads it from //library/ui/html.
 
-ui-html/default.css                      library  copy
+ui/html/default.css                      library  copy
 
 # The page and stylesheet of notes, Rose.UI's demonstration (#1677), in
 # the directory of its package, Rose.Core.Demos, which notes reads as
 # //state.
 
-rose-core-demos/notes.html               library  copy    display_only
-rose-core-demos/notes.css                library  copy    display_only
+rose/core/demos/notes.html               library  copy    display_only
+rose/core/demos/notes.css                library  copy    display_only
 
 # The sign-in page of login and its stylesheet (ADR 0067, #1702), in the
 # directory of its package, Rose.Core, which login reads as //state.
 
-rose-core/login.html                     library  copy
-rose-core/login.css                      library  copy
+rose/core/login.html                     library  copy
+rose/core/login.css                      library  copy
 
 # The time zones (ADR 0079, section 2): the tz database's zones in one zip
 # archive, which zones reads (#2155), of the zip kind, so that the library
-# shows it as a directory, //library/time-zones (#2162).
+# shows it as a directory, //library/time/zones (#2162).
 
-time-zones                               library  copy    zip_archive
+time/zones                               library  copy    zip_archive
 
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR
 # 0060, #1483). The files are Leander's share/leander/modules, each with
 # its compiled image beside it (#1560).
 
-language-leander/modules/Prelude.hs        library  copy
-language-leander/modules/Control/Monad.hs  library  copy
-language-leander/modules/Data/Bits.hs      library  copy
-language-leander/modules/Data/Char.hs      library  copy
-language-leander/modules/Data/List.hs      library  copy
-language-leander/modules/Data/Map.hs       library  copy
-language-leander/modules/Data/Maybe.hs     library  copy
-language-leander/modules/Data/Monoid.hs    library  copy
-language-leander/modules/Data/Ratio.hs     library  copy
-language-leander/modules/Trellis.hs        library  copy
-language-leander/modules/Trellis/Host.hs   library  copy
-language-leander/modules/Prelude.skix        library  copy
-language-leander/modules/Control/Monad.skix  library  copy
-language-leander/modules/Data/Bits.skix      library  copy
-language-leander/modules/Data/Char.skix      library  copy
-language-leander/modules/Data/List.skix      library  copy
-language-leander/modules/Data/Map.skix       library  copy
-language-leander/modules/Data/Maybe.skix     library  copy
-language-leander/modules/Data/Monoid.skix    library  copy
-language-leander/modules/Data/Ratio.skix     library  copy
-language-leander/modules/Trellis.skix        library  copy
-language-leander/modules/Trellis/Host.skix   library  copy
+language/leander/modules/Prelude.hs        library  copy
+language/leander/modules/Control/Monad.hs  library  copy
+language/leander/modules/Data/Bits.hs      library  copy
+language/leander/modules/Data/Char.hs      library  copy
+language/leander/modules/Data/List.hs      library  copy
+language/leander/modules/Data/Map.hs       library  copy
+language/leander/modules/Data/Maybe.hs     library  copy
+language/leander/modules/Data/Monoid.hs    library  copy
+language/leander/modules/Data/Ratio.hs     library  copy
+language/leander/modules/Trellis.hs        library  copy
+language/leander/modules/Trellis/Host.hs   library  copy
+language/leander/modules/Prelude.skix        library  copy
+language/leander/modules/Control/Monad.skix  library  copy
+language/leander/modules/Data/Bits.skix      library  copy
+language/leander/modules/Data/Char.skix      library  copy
+language/leander/modules/Data/List.skix      library  copy
+language/leander/modules/Data/Map.skix       library  copy
+language/leander/modules/Data/Maybe.skix     library  copy
+language/leander/modules/Data/Monoid.skix    library  copy
+language/leander/modules/Data/Ratio.skix     library  copy
+language/leander/modules/Trellis.skix        library  copy
+language/leander/modules/Trellis/Host.skix   library  copy
 
 # The packages (ADR 0077, section 8; #2079), last, after the base commands
 # and the library: init gives each archive, NAME.zip in

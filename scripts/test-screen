@@ -197,7 +197,7 @@ wait_for "^on-screen" 20 || fail "the console on the screen"
 # The console decodes what is written as UTF-8 (#742), and Spleen has
 # glyphs for all four: é in Latin-1, and €, ł and Ω past it.
 echo "Writing UTF-8 to the console on the screen"
-type_line "cat //library/rose-core-tests/boot-checks/utf8"
+type_line "cat //library/rose/core/tests/boot-checks/utf8"
 wait_for "^utf8: é € ł Ω" 20 \
     || { screen | grep "utf8"; fail "the screen did not show é € ł Ω"; }
 

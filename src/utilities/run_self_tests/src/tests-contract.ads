@@ -6,7 +6,7 @@ package Tests.Contract is
    --  unchanged, against the same tree in three places: a directory that
    --  the test fills, a file of the zip kind, and a view of an ordinary
    --  file as Archives.Zip_Archive. The tree is the one in
-   --  //library/rose-core-tests/contract.zip (scripts/make-contract-zip).
+   --  //library/rose/core/tests/contract.zip (scripts/make-contract-zip).
 
    function Contract_Test return Boolean;
    --  Check each tree: its entries, in order, their kinds and sizes, and

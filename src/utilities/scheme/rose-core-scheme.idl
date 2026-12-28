@@ -33,7 +33,7 @@ command Rose.Core.Scheme
 
           The standard libraries (scheme base), (scheme write), (scheme
           cxr), (scheme inexact) and (scheme lazy) are imported at the
-          start, from //library/language-raven, which the library role
+          start, from //library/language/raven, which the library role
           Language.Raven_Library gives. HEAP is the machine's size in
           cells, of eight bytes: half of them hold what is live, and the
           library takes about 15,000. A form that takes more than

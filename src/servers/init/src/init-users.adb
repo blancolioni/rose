@@ -1268,7 +1268,7 @@ package body Init.Users is
          return;
       end if;
 
-      Library := Init.Library.Package_Directory ("rose-core");
+      Library := Init.Library.Package_Directory ("rose/core");
       if Library = Null_Cap then
          return;
       end if;
@@ -1441,7 +1441,8 @@ package body Init.Users is
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       Archives        : out Rose.Capabilities.Capability;
-      Packages        : out Rose.Capabilities.Capability)
+      Packages        : out Rose.Capabilities.Capability;
+      Library_Admin   : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
 
@@ -1477,6 +1478,7 @@ package body Init.Users is
    begin
       Archives := Rose.Capabilities.Null_Capability;
       Packages := Rose.Capabilities.Null_Capability;
+      Library_Admin := Rose.Capabilities.Null_Capability;
 
       if Packages_Launch = Rose.Capabilities.Null_Capability
         or else Exec = Rose.Capabilities.Null_Capability
@@ -1520,7 +1522,8 @@ package body Init.Users is
       --  declares them, each named (ADR 0052): Create_Endpoint, and
       --  Cap_Set_Service, for its handover to a new version; its
       --  arguments Exec, Commands, Archives and Library; and its results
-      --  System and Control. Six caps are more than an invocation
+      --  System, Library_Admin and Control. Six caps are more than an
+      --  invocation
       --  carries, so they are named first and sent with Send_Caps (#234).
       --  Control is
       --  its Replaceable interface, which an update finds for itself, so
@@ -1544,7 +1547,7 @@ package body Init.Users is
          (Create_Endpoint, Cap_Sets, Exec, Commands, Directory, Library));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 2);
+      Rose.System_Calls.Receive_Caps (Params, 3);
       Rose.System_Calls.Invoke_Capability (Params);
 
       if Params.Control.Flags (Rose.Invocation.Error)
@@ -1558,8 +1561,9 @@ package body Init.Users is
 
       Archives := Directory;
       Packages := Params.Caps (0);
-      if Params.Caps (1) /= Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Delete_Cap (Params.Caps (1));
+      Library_Admin := Params.Caps (1);
+      if Params.Caps (2) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Params.Caps (2));
       end if;
 
       --  Its Commands.Lookup and Packages.Installed views (#2078), which

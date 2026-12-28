@@ -5,11 +5,11 @@ command Rose.Core.Tests.State_Test : Streams.Standard_Output, Files.Package_Stat
           State_Test checks the package state over the package's
           library, //state, and the cache in the package state, //cache
           (ADR 0060), for the boot test. Its package, Rose.Core.Tests,
-          has files in library/rose-core-tests. With PART first, it
+          has files in library/rose/core/tests. With PART first, it
           reads them through //state, overrides them in its package
           state and deletes the overrides again, checks that changes to
           library files are refused, and writes an entry in //cache.
-          Then it reads them through //library/rose-core-tests, which
+          Then it reads them through //library/rose/core/tests, which
           its library role Core.Tests_Library gives (ADR 0062), and
           checks that //library lists that one package and that nothing
           there can be changed. With PART second, in a later run, it

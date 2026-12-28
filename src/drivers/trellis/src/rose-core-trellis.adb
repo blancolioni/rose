@@ -41,14 +41,14 @@ is
 begin
 
    --  Leander's library, which the scripts import from
-   --  //library/language-leander (ADR 0065). The main names the role's
+   --  //library/language/leander (ADR 0065). The main names the role's
    --  cap there, but from the launch's arguments, which are null when a
    --  new version takes over (ADR 0032): Leander_Library is the old
    --  version's cap then, so it is named again here.
 
    Rose.Paths.Use_Library
      ("Language.Leander", Leander_Library.Directory_Cap);
-   Leander.Resources.Set_Resource_Path ("//library/language-leander/");
+   Leander.Resources.Set_Resource_Path ("//library/language/leander/");
 
    --  The root signals trellis when it has events. Without a cap to make
    --  the signal cap with, trellis would never hear of them, so it

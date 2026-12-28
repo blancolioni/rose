@@ -1013,10 +1013,10 @@ A note that does not fit on its line goes on the next one, under the directory, 
 For example, \code{state\_test -{}-help} has
 \begin{lstlisting}
 Files:
-  Files.Package_State    //home/package-state/rose-core-tests
+  Files.Package_State    //home/package-state/rose/core/tests
                          (read as //state, with //cache)
-  Files.Package_Library  //library/rose-core-tests  (read as //state)
-  Core.Tests_Library     //library/rose-core-tests
+  Files.Package_Library  //library/rose/core/tests  (read as //state)
+  Core.Tests_Library     //library/rose/core/tests
 \end{lstlisting}
 \item \textbf{Description}, the command's \code{Description}, if it has one.
 \item \textbf{Package footer}, the \code{Help\_Footer} of the command's package (see Section~\ref{packages}), with the command's registered name filled in.
@@ -1169,9 +1169,9 @@ It can't inherit other roles either, since those would still be given or asked f
 \code{optional} is a contextual word: it marks the role only when another name follows it, and it is an error in a role's own list.
 The metadata has an \code{optional} line after the role's \code{category} line.
 \item \textbf{A role can give a package's directory in the library} (\adr{0062}), as \code{role Language.Raven\_Library : Files.Directory with Library => "Language.Raven";}, so that a library linked into another package's command can read the files installed with it.
-The aspect names the package, and the launcher gives its directory, \code{library/language-raven}, read-only, or the null directory if the package has nothing there.
+The aspect names the package, and the launcher gives its directory, \code{library/language/raven}, read-only, or the null directory if the package has nothing there.
 A library role is one member of type \code{Files.Directory}, since the library is read-only; it has no category, since the library is public; and it inherits no other roles.
-The metadata has a \code{library} line after the member's \code{cap} line, and the generated main gives the cap to the run-time system with \code{Rose.Command\_Line.Launch.Use\_Library} instead of \code{Use\_Role}, so that \code{Rose.Paths} names it \code{//library/language-raven} (see Section~\ref{_files_installed_with_a_library}).
+The metadata has a \code{library} line after the member's \code{cap} line, and the generated main gives the cap to the run-time system with \code{Rose.Command\_Line.Launch.Use\_Library} instead of \code{Use\_Role}, so that \code{Rose.Paths} names it \code{//library/language/raven} (see Section~\ref{_files_installed_with_a_library}).
 \code{-{}-help} lists each library role under ``Files'', with the package directory it gives (see Section~\ref{_help}).
 \item \textbf{A role is not an interface.} An interface provides its parents' operations; a command receives its roles' caps.
 \end{itemize}

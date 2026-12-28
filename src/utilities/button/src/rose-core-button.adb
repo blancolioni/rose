@@ -15,7 +15,7 @@ procedure Rose.Core.Button
      Rose.Interfaces.Streams.Writer.Writer_Object'Class)
 is
 
-   --  The run-time system reaches //library/ui-html itself, where Rose.UI
+   --  The run-time system reaches //library/ui/html itself, where Rose.UI
    --  finds its default stylesheet (ADR 0062). The command declares it
    --  so that petal gives it.
 

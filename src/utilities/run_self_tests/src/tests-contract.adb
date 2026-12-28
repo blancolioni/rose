@@ -46,7 +46,7 @@ package body Tests.Contract is
      Rose.Interfaces.Streams.Releasable_Writer.Releasable_Writer_Object'Class;
 
    Library_Archive : constant String :=
-     "//library/rose-core-tests/contract.zip";
+     "//library/rose/core/tests/contract.zip";
    --  The tree, as scripts/make-contract-zip writes it.
 
    Piece_Size : constant := 1024;

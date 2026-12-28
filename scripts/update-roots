@@ -1,7 +1,7 @@
 #!/bin/sh
 # Refresh the default trust anchors of petal's https scheme (ADR 0071,
 # section 3; #1866): the Mozilla root store, as curl extracts it into
-# PEM, which the install copies to //library/rose-core/roots.pem.
+# PEM, which the install copies to //library/rose/core/roots.pem.
 #
 #   scripts/update-roots
 #

@@ -2,7 +2,7 @@
 # make-media-stick ZIP IMAGE: write IMAGE, a 16 MiB stick with no
 # partition table and one FAT file system, labelled ROSE-TEST, that holds
 # the tree of ZIP, run_self_tests' contract tree
-# (//library/rose-core-tests/contract.zip, scripts/make-contract-zip).
+# (//library/rose/core/tests/contract.zip, scripts/make-contract-zip).
 # test-boot plugs it in, and checks the tree in //media/rose-test with
 # tree_contract (ADR 0078, #2035).
 #

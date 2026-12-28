@@ -15,15 +15,15 @@ echo == url-https
 cd https://10.0.2.100/
 copy https://10.0.2.100:80/hello.txt https.txt
 echo == https-good
-with resolver-service=fixed_resolver https_get //library/rose-core-tests/tls-fixture-ca.pem https://good.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://good.test/hello.txt
 echo == https-expired
-with resolver-service=fixed_resolver https_get //library/rose-core-tests/tls-fixture-ca.pem https://expired.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://expired.test/hello.txt
 echo == https-wrong-host
-with resolver-service=fixed_resolver https_get //library/rose-core-tests/tls-fixture-ca.pem https://wrong.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://wrong.test/hello.txt
 echo == https-unknown-issuer
-with resolver-service=fixed_resolver https_get //library/rose-core-tests/tls-fixture-ca.pem https://unknown.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://unknown.test/hello.txt
 echo == serve-start
-sudo network serve //library/rose-core-tests/serve &site
+sudo network serve //library/rose/core/tests/serve &site
 ping -c 2 127.0.0.1
 echo == serve-file
 copy http://127.0.0.1/served.txt .

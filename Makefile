@@ -38,20 +38,20 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
 # converted to QOI (ADR 0051, sections 3 and 4).
-# The state test's files are in its package's directory, rose-core-tests
+# The state test's files are in its package's directory, rose/core/tests
 # (ADR 0060), copied from the test's source directory.
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
 # The files of petal lines that test-boot runs with petal's run (#1642),
 # and the Haskell program it runs with leander, in
-# rose-core-tests/boot-checks, copied from scripts/boot-checks.
+# rose/core/tests/boot-checks, copied from scripts/boot-checks.
 # The site that test-boot serves with serve (#1441), in
-# rose-core-tests/serve, copied from serve's tests/site.
+# rose/core/tests/serve, copied from serve's tests/site.
 SERVE_TEST_SITE=index.html served.txt docs/notes.txt
 BOOT_CHECKS=all network self-tests records pipelines observe \
     display-settings system files paths languages jobs nightly Smoke.hs \
     utf8
 # Raven's Scheme libraries are in the directory of the package
-# Language.Raven, language-raven, which the library role
+# Language.Raven, language/raven, which the library role
 # Language.Raven_Library binds (ADR 0062, #1524), copied from the raven
 # submodule's share/raven/libraries.
 RAVEN_LIBRARY=scheme/base.scm scheme/cxr.scm scheme/inexact.scm \
@@ -83,28 +83,28 @@ TRELLIS_MODULES=Trellis/Host.hs Trellis.hs
 TRELLIS_IMAGES=$(TRELLIS_MODULES:.hs=.skix)
 TRELLIS_HOST_BINDING_DIR=build/trellis-host
 LIBRARY_GENERATED=display/settings/background/image \
-    $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
-    $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
-    rose-core-tests/sample.zip \
-    rose-core-tests/contract.zip \
-    rose-core-tests/tls-fixture-ca.pem \
-    $(addprefix rose-core-tests/,$(PACKAGE_TESTS)) \
-    $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
-    $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
-    rose-core-tests/raven/test-suite.scm \
-    rose-core-tests/leander/RunTests.hs \
-    $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
-    $(addprefix language-leander/modules/,$(LEANDER_IMAGES)) \
-    $(addprefix language-leander/modules/,$(TRELLIS_MODULES)) \
-    $(addprefix language-leander/modules/,$(TRELLIS_IMAGES)) \
-    ui-html/default.css \
-    rose-core-demos/notes.html \
-    rose-core-demos/notes.css \
-    rose-core/login.html \
-    rose-core/login.css \
-    rose-core/ntp-servers \
-    rose-core/roots.pem \
-    time-zones
+    $(addprefix rose/core/tests/,$(STATE_TEST_LIBRARY)) \
+    $(addprefix rose/core/tests/boot-checks/,$(BOOT_CHECKS)) \
+    rose/core/tests/sample.zip \
+    rose/core/tests/contract.zip \
+    rose/core/tests/tls-fixture-ca.pem \
+    $(addprefix rose/core/tests/,$(PACKAGE_TESTS)) \
+    $(addprefix rose/core/tests/serve/,$(SERVE_TEST_SITE)) \
+    $(addprefix language/raven/,$(RAVEN_LIBRARY)) \
+    rose/core/tests/raven/test-suite.scm \
+    rose/core/tests/leander/RunTests.hs \
+    $(addprefix language/leander/modules/,$(LEANDER_MODULES)) \
+    $(addprefix language/leander/modules/,$(LEANDER_IMAGES)) \
+    $(addprefix language/leander/modules/,$(TRELLIS_MODULES)) \
+    $(addprefix language/leander/modules/,$(TRELLIS_IMAGES)) \
+    ui/html/default.css \
+    rose/core/demos/notes.html \
+    rose/core/demos/notes.css \
+    rose/core/login.html \
+    rose/core/login.css \
+    rose/core/ntp-servers \
+    rose/core/roots.pem \
+    time/zones
 GENERATED_LIBRARY_DIR=build/library-generated
 # The tz database (ADR 0079, section 2; #2155): the source release that
 # the build fetches from IANA, checked against its SHA-512, which was
@@ -204,7 +204,7 @@ RELEASE ?= no
 RELEASE_KEYS=$(sort $(wildcard keys/*.public))
 # The system's package sources, which florist reads (ADR 0077, section
 # 7; #2389): make-sources writes them in the library directory of
-# florist's package, rose-core/florist/settings/sources, and the paths
+# florist's package, rose/core/florist/settings/sources, and the paths
 # that it wrote in FLORIST_SOURCES_FILES, which go on the install list
 # that the build installs, GENERATED_INSTALL_LIST. A release lists
 # rose, with the release keys. A nightly build, make NIGHTLY=yes
@@ -229,7 +229,7 @@ RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
     rose-core-package-missing-test-1.0.0.zip \
     rose-core-package-test-2.0.0.zip
 RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
-    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(RELEASE_SIGNED_TESTS))
 RELEASE_TAKE=python3 ./scripts/release-packages take \
     --signed $(RELEASE_PACKAGES) $(addprefix --key ,$(RELEASE_KEYS))
 # The command of the test package, which is built for it alone, and never
@@ -570,12 +570,12 @@ test-qoi:
 
 # The tests of Rose.Time_Zones, the reader of the tz database's zone files
 # (ADR 0079, section 4; #2156), built and run on the host, on the zones of
-# the build's //library/time-zones.  CI runs them.
+# the build's //library/time/zones.  CI runs them.
 TIME_ZONES_TESTS=src/library/rose/tests
-test-time-zones: $(GENERATED_LIBRARY_DIR)/time-zones
+test-time-zones: $(GENERATED_LIBRARY_DIR)/time/zones
 	rm -rf build/time-zones-test
 	python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-	    $(GENERATED_LIBRARY_DIR)/time-zones build/time-zones-test
+	    $(GENERATED_LIBRARY_DIR)/time/zones build/time-zones-test
 	cd $(TIME_ZONES_TESTS) && gprbuild -q -P time_zones_tests.gpr
 	$(TIME_ZONES_TESTS)/build/test_time_zones build/time-zones-test
 
@@ -1015,7 +1015,7 @@ library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED)) \
 	done
 ifeq ($(RELEASE),yes)
 	$(RELEASE_TAKE) $(foreach t,$(RELEASE_SIGNED_TESTS),\
-	    $(GENERATED_LIBRARY_DIR)/rose-core-tests/$(t)=$(INSTALL_DIR)/library/rose-core-tests/$(t))
+	    $(GENERATED_LIBRARY_DIR)/rose/core/tests/$(t)=$(INSTALL_DIR)/library/rose/core/tests/$(t))
 endif
 
 # The display's default image (ADR 0051, section 4): the same rose as the
@@ -1025,18 +1025,18 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 	mkdir -p $(dir $@)
 	python3 ./scripts/png-to-qoi.py $< $@
 
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/%: src/utilities/state_test/library/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
 # The zip archive that the boot checks retype (ADR 0074, section 8).
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/sample.zip: scripts/make-sample-zip
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/sample.zip: scripts/make-sample-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-sample-zip $@
 
 # The tree that run_self_tests' contract test checks in each of its forms
 # (ADR 0074, implementation step 5).
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/contract.zip: \
     scripts/make-contract-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-contract-zip $@
@@ -1044,7 +1044,7 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
 # The test CA of the https fixture (#1867), which the boot test's https_get
 # trusts. scripts/make-tls-fixture makes it, with the fixture's
 # certificates, which are committed, so that the build needs no openssl.
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/tls-fixture-ca.pem: \
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/tls-fixture-ca.pem: \
     scripts/tls-fixture/ca.pem
 	mkdir -p $(dir $@)
 	cp $< $@
@@ -1056,30 +1056,30 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/tls-fixture-ca.pem: \
 $(TZDATA_TARBALL):
 	mkdir -p $(dir $@)
 	curl -sSfL -o $@.part \
-	    https://data.iana.org/time-zones/releases/tzdata$(TZDATA_VERSION).tar.gz
+	    https://data.iana.org/time/zones/releases/tzdata$(TZDATA_VERSION).tar.gz
 	echo "$(TZDATA_SHA512)  $@.part" | sha512sum --quiet -c -
 	mv $@.part $@
 
-$(GENERATED_LIBRARY_DIR)/time-zones: $(TZDATA_TARBALL) \
+$(GENERATED_LIBRARY_DIR)/time/zones: $(TZDATA_TARBALL) \
     scripts/make-time-zones
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-time-zones $< $@
 
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/boot-checks/%: scripts/boot-checks/%
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/boot-checks/%: scripts/boot-checks/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/serve/%: \
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/serve/%: \
     src/utilities/serve/tests/site/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/raven/test-suite.scm: \
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/raven/test-suite.scm: \
     $(RAVEN_TEST_SUITE)
 	mkdir -p $(dir $@)
 	cp $< $@
 
-$(GENERATED_LIBRARY_DIR)/language-raven/%: \
+$(GENERATED_LIBRARY_DIR)/language/raven/%: \
     src/library/raven/raven/share/raven/libraries/%
 	mkdir -p $(dir $@)
 	cp $< $@
@@ -1087,7 +1087,7 @@ $(GENERATED_LIBRARY_DIR)/language-raven/%: \
 # Rose.UI's default stylesheet, in the directory of the package UI.Html,
 # which the library role UI.Html_Library binds (ADR 0066, #1676).
 
-$(GENERATED_LIBRARY_DIR)/ui-html/%: src/library/ui/share/%
+$(GENERATED_LIBRARY_DIR)/ui/html/%: src/library/ui/share/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
@@ -1095,7 +1095,7 @@ $(GENERATED_LIBRARY_DIR)/ui-html/%: src/library/ui/share/%
 # the directory of its package, Rose.Core.Demos, which its
 # Package_Library role binds.
 
-$(GENERATED_LIBRARY_DIR)/rose-core-demos/%: src/utilities/notes/library/%
+$(GENERATED_LIBRARY_DIR)/rose/core/demos/%: src/utilities/notes/library/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
@@ -1103,14 +1103,14 @@ $(GENERATED_LIBRARY_DIR)/rose-core-demos/%: src/utilities/notes/library/%
 # directory of its package, Rose.Core, which its Package_Library role
 # binds.
 
-$(GENERATED_LIBRARY_DIR)/rose-core/%: src/utilities/login/library/%
+$(GENERATED_LIBRARY_DIR)/rose/core/%: src/utilities/login/library/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
 # ntp's default time servers (ADR 0072, section 5; #1884), in the same
 # directory, so that the install makes no directory for them.
 
-$(GENERATED_LIBRARY_DIR)/rose-core/ntp-servers: \
+$(GENERATED_LIBRARY_DIR)/rose/core/ntp-servers: \
     src/drivers/ntp/library/ntp-servers
 	mkdir -p $(dir $@)
 	cp $< $@
@@ -1120,7 +1120,7 @@ $(GENERATED_LIBRARY_DIR)/rose-core/ntp-servers: \
 # scripts/update-roots refreshes. In the same directory, so that the
 # install makes no directory for it.
 
-$(GENERATED_LIBRARY_DIR)/rose-core/roots.pem: \
+$(GENERATED_LIBRARY_DIR)/rose/core/roots.pem: \
     src/drivers/http/library/roots.pem
 	mkdir -p $(dir $@)
 	cp $< $@
@@ -1128,16 +1128,16 @@ $(GENERATED_LIBRARY_DIR)/rose-core/roots.pem: \
 # Leander's own Haskell tests, which test-boot runs with the leander
 # command (#1487).
 
-$(GENERATED_LIBRARY_DIR)/rose-core-tests/leander/RunTests.hs: \
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/leander/RunTests.hs: \
     src/library/leander/leander/share/leander/tests/RunTests.hs
 	mkdir -p $(dir $@)
 	cp $< $@
 
-$(GENERATED_LIBRARY_DIR)/language-leander/modules/%: $(LEANDER_MODULES_DIR)/%
+$(GENERATED_LIBRARY_DIR)/language/leander/modules/%: $(LEANDER_MODULES_DIR)/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
-$(GENERATED_LIBRARY_DIR)/language-leander/modules/%.hs: \
+$(GENERATED_LIBRARY_DIR)/language/leander/modules/%.hs: \
     $(TRELLIS_MODULES_DIR)/%.hs
 	mkdir -p $(dir $@)
 	cp $< $@
@@ -1148,7 +1148,7 @@ $(GENERATED_LIBRARY_DIR)/language-leander/modules/%.hs: \
 # records its source by name, size and contents, not by where it is, so
 # it is the image of the same file in //library on Rose.
 
-$(GENERATED_LIBRARY_DIR)/language-leander/modules/%.skix: \
+$(GENERATED_LIBRARY_DIR)/language/leander/modules/%.skix: \
     $(LEANDER_IMAGE_DIR)/.stamp
 	mkdir -p $(dir $@)
 	cp $(LEANDER_IMAGE_DIR)/modules/$*.skix $@
@@ -1170,7 +1170,7 @@ leander-package: leander library $(PACKAGE_TEST_KEY).key
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
-	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
+	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language/leander/modules/$(m)) \
 	    --store 'library/*.skix'
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(LEANDER_PACKAGE)
@@ -1202,7 +1202,7 @@ endif
 # release key has to sign, built and collected in FOR_SIGNING, for the
 # maintainer to sign on the machine that holds the key.
 packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
-    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(RELEASE_SIGNED_TESTS))
 	python3 ./scripts/release-packages collect --output $(FOR_SIGNING) \
 	    $(RELEASE_SIGNED_ARCHIVES)
 
@@ -1249,12 +1249,12 @@ $(PACKAGE_TEST_KEY).key:
 # copies of it that are changed, signed by another key, and for the other
 # target; the two that florist's checks install (#2082); and the second
 # major, Rose.Core.Package_Test 2.0.0, with package_probe_2 (#2084).
-$(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(PACKAGE_TESTS)) &: \
+$(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(PACKAGE_TESTS)) &: \
     echo package-probe package-probe-2 $(PACKAGE_TEST_KEY).key \
     scripts/make-test-packages \
     scripts/make-package scripts/package-format.py
 	python3 ./scripts/make-test-packages \
-	    $(GENERATED_LIBRARY_DIR)/rose-core-tests \
+	    $(GENERATED_LIBRARY_DIR)/rose/core/tests \
 	    --command $(INSTALL_DIR)/bin/echo --probe $(PACKAGE_PROBE) \
 	    --probe-2 $(PACKAGE_PROBE_2) \
 	    --target $(ARCH) \

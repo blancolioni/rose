@@ -185,14 +185,14 @@ begin
              Files =
                "Files:" & Character'Val (10)
              & "  Files.Package_State    "
-             & "//home/package-state/rose-core-tests"
+             & "//home/package-state/rose/core/tests"
              & Character'Val (10)
              & "                         (read as //state, with //cache)"
              & Character'Val (10)
-             & "  Files.Package_Library  //library/rose-core-tests  "
+             & "  Files.Package_Library  //library/rose/core/tests  "
              & "(read as //state)"
              & Character'Val (10)
-             & "  Core.Tests_Library     //library/rose-core-tests"
+             & "  Core.Tests_Library     //library/rose/core/tests"
              & Character'Val (10));
    end;
 
@@ -226,11 +226,11 @@ begin
              Files =
                "Files:" & Character'Val (10)
              & "  Files.Package_Library             "
-             & "//library/rose-core-tests"
+             & "//library/rose/core/tests"
              & Character'Val (10)
              & "                                    (read as //state)"
              & Character'Val (10)
-             & "  Language.Raven_Library            //library/language-raven"
+             & "  Language.Raven_Library            //library/language/raven"
              & Character'Val (10)
              & "  Files.Current_Writable_Directory  "
              & "the current directory, writable"
@@ -255,7 +255,7 @@ begin
       Check ("a library role with a major",
              Has_Line (Text,
                        "  Core.Test_Library  "
-                       & "//library/rose-core-package-test-1"));
+                       & "//library/rose/core/package-test/1"));
    end;
 
    --  The other two current-directory roles.

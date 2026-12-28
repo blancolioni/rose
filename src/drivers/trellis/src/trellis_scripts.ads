@@ -66,7 +66,7 @@ package Trellis_Scripts is
    --  Make the new handle, of Heap_Size cells. Leander finds its library,
    --  the Prelude, Trellis and Trellis.Host among it, in
    --  Library_Path/modules, or if Library_Path is empty, where
-   --  Leander.Resources says: on Rose, //library/language-leander, which
+   --  Leander.Resources says: on Rose, //library/language/leander, which
    --  the library role Language.Leander_Library gives (ADR 0062).
 
    procedure Load_Script

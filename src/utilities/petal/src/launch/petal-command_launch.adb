@@ -1017,7 +1017,7 @@ package body Petal.Command_Launch is
 
    procedure Add_Secure_Scheme is
       use all type Petal.Session.File_Lookup;
-      Roots_Path : constant String := "//library/rose-core/roots.pem";
+      Roots_Path : constant String := "//library/rose/core/roots.pem";
       Roots      : Rose.Capabilities.Capability;
       Result     : Petal.Session.File_Lookup;
    begin

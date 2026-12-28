@@ -1,4 +1,5 @@
 with Rose.Objects;
+with Rose.Packages.Names;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Files.Directory.Client;
@@ -32,7 +33,16 @@ package body Rose.Libraries is
       Package_Name : String)
       return Rose.Capabilities.Capability;
    --  A new cap on the Directory interface of Package_Name's directory
-   --  in Library, a Directory, or the null cap if Library has none.
+   --  in Library, a Directory, reached one name of its path at a time,
+   --  or the null cap if Library has none.
+
+   function Child_In
+     (Parent : Rose.Capabilities.Capability;
+      Name   : String)
+      return Rose.Capabilities.Capability;
+   --  A new cap on the Directory interface of the directory Name in
+   --  Parent, a Directory, or the null cap if Parent has none. Parent
+   --  stays the caller's.
 
    function System_Entry
      (System : in out Fixed_Clients.Fixed_Directory_Client;
@@ -55,6 +65,75 @@ package body Rose.Libraries is
       return Rose.Capabilities.Capability;
    --  The cap for the operation Id of the object Interface_Cap names,
    --  bound by its endpoint id; Invocation_Error if it has none.
+
+   --------------
+   -- Child_In --
+   --------------
+
+   function Child_In
+     (Parent : Rose.Capabilities.Capability;
+      Name   : String)
+      return Rose.Capabilities.Capability
+   is
+      package Directories renames Rose.Interfaces.Files.Directory;
+      Client : Directory_Clients.Directory_Client;
+      Index  : Natural;
+      Result : Rose.Capabilities.Capability := Null_Cap;
+   begin
+      if Parent = Null_Cap or else Name = "" then
+         return Null_Cap;
+      end if;
+
+      --  Only the operations used, so that closing the client leaves
+      --  Parent with the caller, as for Open_Lookup.
+
+      begin
+         Directory_Clients.Open_Cap_Set
+           (Client             => Client,
+            Entry_Count        => Null_Cap,
+            Entry_Name         => Null_Cap,
+            Entry_Kind_Of      => Null_Cap,
+            Find_Entry         =>
+              Operation_Cap (Parent, Directories.Find_Entry_Endpoint),
+            Get_Branch         => Null_Cap,
+            Get_Leaf           => Null_Cap,
+            Created            => Null_Cap,
+            Modified           => Null_Cap,
+            Entry_File_Kind    =>
+              Operation_Cap (Parent, Directories.Entry_File_Kind_Endpoint),
+            Entry_Size         => Null_Cap,
+            Entry_Created      => Null_Cap,
+            Entry_Modified     => Null_Cap,
+            Get_Ordinary_File  => Null_Cap,
+            Get_Directory      =>
+              Operation_Cap (Parent, Directories.Get_Directory_Endpoint),
+            Get_Special_Reader => Null_Cap);
+      exception
+         when Invocation_Error =>
+            return Null_Cap;
+      end;
+
+      begin
+         Index := Directory_Clients.Find_Entry (Client, Name);
+         if Index > 0
+           and then Directory_Clients.Entry_File_Kind (Client, Index)
+             = Rose.Interfaces.Files.Directory.Directory
+         then
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Directory_Clients.Get_Directory (Client, Index);
+            begin
+               Result := Child.Directory_Cap;
+            end;
+         end if;
+      exception
+         when Invocation_Error =>
+            Result := Null_Cap;
+      end;
+      Directory_Clients.Close (Client);
+      return Result;
+   end Child_In;
 
    -----------------------
    -- Library_Directory --
@@ -163,22 +242,8 @@ package body Rose.Libraries is
    -- Package_Directory --
    -----------------------
 
-   function Package_Directory (Package_Name : String) return String is
-      Result : String (1 .. Package_Name'Length);
-   begin
-      for I in Package_Name'Range loop
-         declare
-            Ch : constant Character := Package_Name (I);
-         begin
-            Result (I - Package_Name'First + 1) :=
-              (if Ch = '.' then '-'
-               elsif Ch in 'A' .. 'Z'
-               then Character'Val (Character'Pos (Ch) + 32)
-               else Ch);
-         end;
-      end loop;
-      return Result;
-   end Package_Directory;
+   function Package_Directory (Package_Name : String) return String
+   is (Rose.Packages.Names.Package_Path (Package_Name));
 
    ------------------------
    -- Package_In_Library --
@@ -189,36 +254,31 @@ package body Rose.Libraries is
       Package_Name : String)
       return Rose.Capabilities.Capability
    is
-      Client : Directory_Clients.Directory_Client;
-      Name   : constant String := Package_Directory (Package_Name);
-      Index  : Natural;
-      Result : Rose.Capabilities.Capability := Null_Cap;
+      Path    : constant String := Package_Directory (Package_Name);
+      First   : Positive := Path'First;
+      Current : Rose.Capabilities.Capability := Library;
    begin
-      if Name = "" then
+      if Path = "" then
          return Null_Cap;
       end if;
 
-      Directory_Clients.Open (Client, Library);
-      begin
-         Index := Directory_Clients.Find_Entry (Client, Name);
-         if Index > 0
-           and then Directory_Clients.Entry_File_Kind (Client, Index)
-             = Rose.Interfaces.Files.Directory.Directory
-         then
+      for I in Path'First .. Path'Last + 1 loop
+         if I > Path'Last or else Path (I) = '/' then
             declare
-               Child : Rose.Interfaces.Files.Directory
-                 .Directory_Object'Class :=
-                   Directory_Clients.Get_Directory (Client, Index);
+               Next : constant Rose.Capabilities.Capability :=
+                 Child_In (Current, Path (First .. I - 1));
             begin
-               Result := Child.Directory_Cap;
+               if Current /= Library then
+                  Rose.System_Calls.Delete_Cap (Current);
+               end if;
+               Current := Next;
             end;
+            exit when Current = Null_Cap;
+            First := I + 1;
          end if;
-      exception
-         when Invocation_Error =>
-            Result := Null_Cap;
-      end;
-      Directory_Clients.Close (Client);
-      return Result;
+      end loop;
+
+      return Current;
    end Package_In_Library;
 
    ------------------

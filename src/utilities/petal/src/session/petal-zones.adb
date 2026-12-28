@@ -16,7 +16,7 @@ package body Petal.Zones is
                 Rose.Capabilities.Null_Capability;
 
    Setting_Path : constant String :=
-                    "package-state/rose-core/settings/time-zone";
+                    "package-state/rose/core/settings/time-zone";
    --  The user's setting, from home.
 
    Max_Name : constant := 64;

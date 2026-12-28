@@ -6,7 +6,7 @@ copy //system/version .
 cat version
 copy version-copy //system
 echo == retype
-copy //library/rose-core-tests/sample.zip sample.zip
+copy //library/rose/core/tests/sample.zip sample.zip
 kind sample.zip
 retype sample.zip Archives.Zip_Archive
 kind sample.zip
@@ -20,7 +20,7 @@ retype sample.zip text.lines
 kind sample.zip
 remove sample.zip
 echo == zip-tree
-copy //library/rose-core-tests/sample.zip tree.zip
+copy //library/rose/core/tests/sample.zip tree.zip
 retype tree.zip Archives.Zip_Archive
 list tree.zip
 cat tree.zip/hello.txt
@@ -46,16 +46,18 @@ retype tree.zip Text.Lines
 cd tree.zip
 remove tree.zip
 echo == time-zones
-kind time-zones //library
-cat //library/time-zones/version
-list //library/time-zones/Europe
+kind zones //library/time
+cat //library/time/zones/version
+list //library/time/zones/Europe
 echo == zone-role
 zone_test
 cd
 mkdir package-state
 cd package-state
-mkdir rose-core
-cd rose-core
+mkdir rose
+cd rose
+mkdir core
+cd core
 mkdir settings
 cd settings
 echo Europe/Amsterdam > time-zone
@@ -69,22 +71,22 @@ remove time-zone
 zone_test
 cd
 echo == zone-display
-list //library/time-zones | columns name,modified
-cd package-state/rose-core/settings
+list //library/time/zones | columns name,modified
+cd package-state/rose/core/settings
 echo America/New_York > time-zone
 cd
-list //library/time-zones | columns name,modified
+list //library/time/zones | columns name,modified
 echo == zone-since
-list //library/time-zones | since 2025-12-31T18:59:59 | columns name
+list //library/time/zones | since 2025-12-31T18:59:59 | columns name
 echo == zone-since-utc
-list //library/time-zones | since 2025-12-31T23:59:59Z | columns name
+list //library/time/zones | since 2025-12-31T23:59:59Z | columns name
 echo == zone-since-offset
-list //library/time-zones | since 2025-12-31T18:59:59-05:00 | columns name
+list //library/time/zones | since 2025-12-31T18:59:59-05:00 | columns name
 echo == zone-since-after
-list //library/time-zones | since 2025-12-31T19:00:01 | columns name
+list //library/time/zones | since 2025-12-31T19:00:01 | columns name
 echo == zone-since-after-utc
-list //library/time-zones | since 2026-01-01T00:00:01Z | columns name
-cd package-state/rose-core/settings
+list //library/time/zones | since 2026-01-01T00:00:01Z | columns name
+cd package-state/rose/core/settings
 remove time-zone
 cd
 echo == zone-command
@@ -98,7 +100,7 @@ zone --system
 zone --system Europe/Amsterdam
 sudo time zone --system America/New_York
 zone --system
-cd package-state/rose-core/settings
+cd package-state/rose/core/settings
 remove time-zone
 cd
 zone
@@ -114,20 +116,20 @@ with standard-output=fixed_random random_test
 with create-endpoint=fixed_random fixed_random
 with clock-admin-service=fixed_random set_date 2026-12-03T12:00:00Z
 echo == zip-view
-list //library/rose-core-tests/sample.zip;archives.zip_archive
-cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt
-cd //library/rose-core-tests/sample.zip;ARCHIVES.ZIP_ARCHIVE/docs
+list //library/rose/core/tests/sample.zip;archives.zip_archive
+cat //library/rose/core/tests/sample.zip;Archives.Zip_Archive/hello.txt
+cd //library/rose/core/tests/sample.zip;ARCHIVES.ZIP_ARCHIVE/docs
 pwd
 cat readme.txt
 cd ..
 pwd
 cd
-cat //library/rose-core-tests/sample.zip;No.Such_Kind/hello.txt
-cd //library/rose-core-tests/sample.zip;Text.Lines
-cd //library/rose-core-tests/no-such.zip;Archives.Zip_Archive
-cd //library/rose-core-tests/sample.zip/docs
-cd //library/rose-core-tests/boot-checks/pipelines/x
-copy //library/rose-core-tests/sample.zip view.zip
+cat //library/rose/core/tests/sample.zip;No.Such_Kind/hello.txt
+cd //library/rose/core/tests/sample.zip;Text.Lines
+cd //library/rose/core/tests/no-such.zip;Archives.Zip_Archive
+cd //library/rose/core/tests/sample.zip/docs
+cd //library/rose/core/tests/boot-checks/pipelines/x
+copy //library/rose/core/tests/sample.zip view.zip
 kind view.zip
 list view.zip;Archives.Zip_Archive/docs
 echo no > view.zip;Archives.Zip_Archive/new.txt
@@ -139,7 +141,7 @@ remove view-dir/view.zip
 rmdir view-dir
 remove view.zip
 echo == tail
-tail -n 2 //library/rose-core-tests/boot-checks/pipelines
+tail -n 2 //library/rose/core/tests/boot-checks/pipelines
 echo == text-files
 text_file_test tft
 text_file_test -f tft

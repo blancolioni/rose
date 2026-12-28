@@ -279,7 +279,7 @@ package body Init.Run is
       Commands        : Rose.Capabilities.Capability)
      with No_Inline;
    --  Test the packages server, with Packages_Cap, and installs from the
-   --  library's rose-core-tests, counting its caps through an observer of
+   --  library's rose/core/tests, counting its caps through an observer of
    --  the root bank, from Observing_Cap, and launch hold_packages, which
    --  checks
    --  the installed package after a restore and removes it (#2193). Out
@@ -602,13 +602,13 @@ package body Init.Run is
 
       procedure Run_Install_Tests is
          Leander_Library : constant Rose.Capabilities.Capability :=
-           Init.Library.Package_Directory ("language-leander");
+           Init.Library.Package_Directory ("language/leander");
          --  The self tests' library role (ADR 0062, ADR 0065). There is
          --  no system directory yet, so no null directory to give if the
-         --  library has no language-leander, and the test of the role
+         --  library has no language/leander, and the test of the role
          --  fails then.
          Tests_Library   : constant Rose.Capabilities.Capability :=
-           Init.Library.Package_Directory ("rose-core-tests");
+           Init.Library.Package_Directory ("rose/core/tests");
          --  The tests' library role, from which the contract test reads
          --  its archive (ADR 0074; #1932), or the null cap.
       begin
@@ -1672,7 +1672,7 @@ package body Init.Run is
 
       --  The time zones (ADR 0079, section 4), before the self tests,
       --  which test them. zones reads the library, which the install has
-      --  copied, and writes the system's zone in its rose-core/settings
+      --  copied, and writes the system's zone in its rose/core/settings
       --  (section 8).
 
       Init.Users.Start_Zones
@@ -1684,7 +1684,7 @@ package body Init.Run is
              (Find_Cap        => Find_Cap,
               Create_Endpoint => Create_Endpoint_Cap,
               Cap_Sets        => Cap_Sets_Cap,
-              Path            => "rose-core/settings"),
+              Path            => "rose/core/settings"),
          Zones           => Zones_Cap,
          Admin           => Zones_Admin_Cap);
       if Zones_Cap = Rose.Capabilities.Null_Capability then
@@ -1709,7 +1709,7 @@ package body Init.Run is
       --  The NTP client (ADR 0072, #1884), which keeps the clock set from
       --  the network. It alone gets the clock's Clock_Sync, and init
       --  keeps no copy (section 3). It keeps the administrator's list of
-      --  servers in the library's rose-core/settings, as zones keeps the
+      --  servers in the library's rose/core/settings, as zones keeps the
       --  system's zone (#1885).
 
       Init.Users.Start_NTP
@@ -1725,7 +1725,7 @@ package body Init.Run is
              (Find_Cap        => Find_Cap,
               Create_Endpoint => Create_Endpoint_Cap,
               Cap_Sets        => Cap_Sets_Cap,
-              Path            => "rose-core/settings"),
+              Path            => "rose/core/settings"),
          Admin      => Servers_Admin_Cap);
       if Clock_Sync_Cap /= Null_Capability then
          Rose.System_Calls.Delete_Cap (Clock_Sync_Cap);
@@ -2128,7 +2128,7 @@ package body Init.Run is
    is
       use type Rose.Capabilities.Capability;
       Tests   : constant Rose.Capabilities.Capability :=
-        Init.Library.Package_Directory ("rose-core-tests");
+        Init.Library.Package_Directory ("rose/core/tests");
       Library : constant Rose.Capabilities.Capability :=
         Init.Library.Package_Directory ("");
    begin
@@ -2214,6 +2214,7 @@ package body Init.Run is
    is
       use type Rose.Capabilities.Capability;
       Library : Rose.Capabilities.Capability;
+      Admin   : Rose.Capabilities.Capability;
    begin
       if Packages_Cap /= Rose.Capabilities.Null_Capability then
          return;
@@ -2231,9 +2232,19 @@ package body Init.Run is
          Kinds           => Kinds,
          Library         => Library,
          Archives        => Archives_Cap,
-         Packages        => Packages_Cap);
+         Packages        => Packages_Cap,
+         Library_Admin   => Admin);
       if Library /= Rose.Capabilities.Null_Capability then
          Rose.System_Calls.Delete_Cap (Library);
+      end if;
+
+      --  The library's folders that init made, for the packages server to
+      --  link packages' libraries into (#2397). Init needs Library_Admin
+      --  for nothing else.
+
+      if Admin /= Rose.Capabilities.Null_Capability then
+         Init.Library.Give_Folders (Admin, Console);
+         Rose.System_Calls.Delete_Cap (Admin);
       end if;
       if Packages_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String

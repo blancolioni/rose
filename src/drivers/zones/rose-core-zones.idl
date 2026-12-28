@@ -5,16 +5,16 @@ command Rose.Core.Zones : Caps.Create_Endpoint, Caps.Cap_Set_Service
           section 4). Init launches it, with the library, read-only, and
           gives its Time.Zones to the programs that have the public
           Time.Zones_Service role. A zone's file is read from
-          //library/time-zones the first time that the zone is asked
+          //library/time/zones the first time that the zone is asked
           for, and kept for as long as zones runs, so a zone costs one
           read. The archive is read when the first zone is asked for.
-          System_Zone reads //library/rose-core/settings/time-zone each
+          System_Zone reads //library/rose/core/settings/time-zone each
           time, and gives UTC if the setting is missing or isn't a zone.
           Zone_Count and Zone_Name list the zones, in the order of their
           names' bytes.
 
           Its Time.Zones_Admin sets the system's zone, by writing that
-          setting through Settings, the library's rose-core/settings,
+          setting through Settings, the library's rose/core/settings,
           which no one else can write (ADR 0079, section 8). Init uses it
           for the zone that the person installing gives, and then gives
           it to the rights broker, which grants it under sudo time.
@@ -34,7 +34,7 @@ is
    Library : in Files.Directory
      with Help => "the library, read-only";
    Settings : in Files.Writable_Directory
-     with Help => "the library's rose-core/settings, for the system's zone";
+     with Help => "the library's rose/core/settings, for the system's zone";
    Zones : out Time.Zones
      with Help => "the zones, by name";
    Admin : out Time.Zones_Admin

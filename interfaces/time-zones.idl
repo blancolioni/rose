@@ -8,7 +8,7 @@ interface Time.Zones is
    --  Raises if there's no such zone.
 
    function System_Zone return interface Time.Zone;
-   --  The system's zone, which //library/rose-core/settings/time-zone
+   --  The system's zone, which //library/rose/core/settings/time-zone
    --  names, or UTC if the setting is missing or isn't a zone.
 
    function Zone_Count return Natural;

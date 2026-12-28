@@ -10,7 +10,7 @@ all: login
 # come from the userland library (projects/user_library.gpr, #1067), and
 # Rose.UI from src/library/ui/ui.gpr, which the top-level Makefile's
 # ui-library target builds first (ADR 0066). The sign-in page and its
-# stylesheet, in library/, are installed in library/rose-core (ADR 0067).
+# stylesheet, in library/, are installed in library/rose/core (ADR 0067).
 
 login:
 	mkdir -p build/$(ARCH)/obj

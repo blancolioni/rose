@@ -40,9 +40,9 @@ package Init.Self_Tests is
    --  Resolver, dns's Resolver or the null cap, for its
    --  Resolver_Service role (#300), and Http, http's Network.HTTP or the
    --  null cap, for its HTTP_Service role (#1382), and Leander_Library,
-   --  the library's language-leander, or the null cap if it has none,
+   --  the library's language/leander, or the null cap if it has none,
    --  for its library role Language.Leander_Library (ADR 0062, ADR
-   --  0065), and Tests_Library, the library's rose-core-tests, or the
+   --  0065), and Tests_Library, the library's rose/core/tests, or the
    --  null cap, for its library role Core.Tests_Library (#1932).
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
@@ -254,7 +254,7 @@ package Init.Self_Tests is
    --  finds a base command and refuses a name that the registry doesn't
    --  have; and, while nothing is installed, it lists no package, has no
    --  package's library, and refuses to remove one. Then, from Tests, the
-   --  Directory of the library's rose-core-tests (#2193): it refuses a
+   --  Directory of the library's rose/core/tests (#2193): it refuses a
    --  package with a changed entry, one signed by a key it doesn't trust
    --  and one for the other target, and still has nothing installed. It
    --  installs and removes the test package, and then does all of that

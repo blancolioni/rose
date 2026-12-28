@@ -13,11 +13,12 @@ procedure Rose.Core.Packages
    Library         : in out
      Rose.Interfaces.Files.Linking_Directory.Linking_Directory_Object'Class;
    System          : out Rose.Capabilities.Capability;
+   Library_Admin   : out Rose.Capabilities.Capability;
    Control         : out Rose.Capabilities.Capability)
 is
 begin
-   --  The launch call completes with the Packages.Maintenance and
-   --  Replaceable caps, and then the generated main runs
+   --  The launch call completes with the Packages.Maintenance,
+   --  Library_Admin and Replaceable caps, and then the generated main runs
    --  Packages_Server.Start_Server, which never returns.
 
    Packages_Server.Create_Server
@@ -27,5 +28,6 @@ begin
       Archives        => Archives.Kinded_Writable_Directory_Cap,
       Library         => Library.Linking_Directory_Cap,
       System          => System,
+      Library_Admin   => Library_Admin,
       Control         => Control);
 end Rose.Core.Packages;

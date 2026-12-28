@@ -9,8 +9,10 @@ package Rose.Libraries is
    --  of system (ADR 0050, section 4).
 
    function Package_Directory (Package_Name : String) return String;
-   --  The name of Package_Name's directory in the library: in lower
-   --  case, with "-" for ".", as Language.Raven gives language-raven.
+   --  The path of Package_Name's directory in the library: in lower
+   --  case, with "/" for "." and "-" for "_", as Language.Raven gives
+   --  language/raven (ADR 0077, section 9), as
+   --  Rose.Packages.Names.Package_Path gives it.
 
    function Library_Directory
      (System       : Rose.Capabilities.Capability;

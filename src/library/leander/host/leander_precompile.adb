@@ -14,7 +14,7 @@
 --
 --  An image records its source by its simple name, size and contents
 --  (blancolioni/leander, image version 10), so it is the image of the
---  same file installed in //library/language-leander/modules on Rose.
+--  same file installed in //library/language/leander/modules on Rose.
 --
 --  Fails, with a message on standard error and a failure status, if a
 --  module can't be compiled.

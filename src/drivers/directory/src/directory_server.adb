@@ -483,6 +483,13 @@ package body Directory_Server is
    --  the clock of the Clock_Service role, or null, which each entry is
    --  given too (ADR 0053, section 4).
 
+   Last_Linking : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The Linking_Directory of the directory entry that was launched
+   --  last, which Create_Directory gives to whoever made it (#2397). The
+   --  reply takes a copy, and the next launch of a directory deletes
+   --  this one, so that the directory keeps one at most.
+
    Created_Time  : Rose.Interfaces.Core.Units.Time := 0;
    Modified_Time : Rose.Interfaces.Core.Units.Time := 0;
    --  When the directory was created, and when an entry was last added,
@@ -892,9 +899,21 @@ package body Directory_Server is
       return Writable_Directory_Class
    is
       pragma Unreferenced (Item);
+      Before : constant Natural := Entry_Count;
+      Served : constant Rose.Capabilities.Capability :=
+        Add_Entry (Name, Rose.Interfaces.Files.Directory.Directory);
    begin
-      return Directory_Clients.From_Cap
-        (Add_Entry (Name, Rose.Interfaces.Files.Directory.Directory));
+      --  A directory made now is given as its Linking_Directory, which
+      --  serves every Writable_Directory operation as well, so that its
+      --  maker can link into it (#2397). One that was there already is
+      --  given as its Writable_Directory, as before.
+
+      if Entry_Count > Before
+        and then Last_Linking /= Rose.Capabilities.Null_Capability
+      then
+         return Directory_Clients.From_Cap (Last_Linking);
+      end if;
+      return Directory_Clients.From_Cap (Served);
    end Create_Directory;
 
    -----------------
@@ -1678,9 +1697,18 @@ package body Directory_Server is
                   Control          => Item.Control,
                   Linking          => Linking);
 
-               --  A child is linked into only by whoever links into this
-               --  directory, through Add_Directory here (#1045).
+               --  Whoever makes a directory may link into it, so
+               --  Create_Directory gives the child's Linking_Directory,
+               --  narrowed from its Protecting_Directory, which this
+               --  directory doesn't keep (#2397). Linking into this one is
+               --  another matter, through Add_Directory here (#1045).
 
+               if Last_Linking /= Rose.Capabilities.Null_Capability then
+                  Rose.System_Calls.Delete_Cap (Last_Linking);
+               end if;
+               Last_Linking :=
+                 Rose.System_Calls.Ancestor_Cap
+                   (Linking, Kinded.Linking_Directory_Interface);
                Rose.System_Calls.Delete_Cap (Linking);
             end;
             Item.Child.Open (Item.Served);

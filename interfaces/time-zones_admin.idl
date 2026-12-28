@@ -7,7 +7,7 @@ interface Time.Zones_Admin is
 
    procedure Set_System_Zone (Name : String);
    --  Make the zone Name, such as Europe/Amsterdam, the system's zone, by
-   --  writing //library/rose-core/settings/time-zone. Names match
+   --  writing //library/rose/core/settings/time-zone. Names match
    --  exactly. Raises if Name isn't a zone, or the setting can't be
    --  written.
 
