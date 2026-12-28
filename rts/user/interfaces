@@ -1,0 +1,26 @@
+# The generated interface specs that the user RTS copies (#538, #727):
+# the interfaces' groups (ADR 0034), then the interfaces. create-sources.sh
+# copies rose-interfaces-NAME.ads for each name, and the top-level Makefile
+# rebuilds the RTS when interfaces/NAME.idl changes, if there is one
+# (#2403).
+caps
+common
+processes
+storage
+streams
+processes-process
+processes-heap
+caps-cap_set
+processes-segment
+processes-server
+processes-process_control
+caps-cap
+storage-region
+storage-region_access
+streams-reader
+streams-writer
+storage-bank
+storage-dependent
+common-resource
+processes-signalled
+processes-restorable
