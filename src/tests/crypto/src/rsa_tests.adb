@@ -112,6 +112,18 @@ is
          Check ("signature-n", not Verify (N, Exponent, N));
          Check ("empty-modulus",
                 not Verify ((1 .. 0 => 0), Exponent, Signature));
+
+         --  A modulus far longer than any key verifies nothing, and isn't
+         --  copied onto the stack first: 16 MiB is more than the host's
+         --  stack holds (#2343).
+
+         declare
+            type Bytes_Access is access Storage_Array;
+            Huge : constant Bytes_Access :=
+                     new Storage_Array'(1 .. 16 * 2 ** 20 => 16#FF#);
+         begin
+            Check ("huge-modulus", not Verify (Huge.all, Exponent, Signature));
+         end;
       end;
    end Check_Key_Rules;
 

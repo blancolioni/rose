@@ -129,6 +129,10 @@ begin
    Text_Check ("END not at a line start",
                Begin_Line & LF & "AAEC" & End_Line & LF, Unterminated);
    Text_Check ("too large", Block ("AAECAwQF"), Too_Large, Room => 5);
+   Text_Check ("too large, then padding", Block ("AAECAwQFBg=="),
+               Too_Large, Room => 5);
+   Text_Check ("too large, then not base 64", Block ("AAECAwQF*"),
+               Too_Large, Room => 5);
    Text_Check ("exactly fits", Block ("AAECAwQF"), Found, (0, 1, 2, 3, 4, 5),
                Room => 6);
    Text_Check ("no END", Begin_Line & LF & "AAEC" & LF, Unterminated);
@@ -152,6 +156,27 @@ begin
                     Result = Found and then Into (1 .. Last) = (1, 2, 3));
       Next_Certificate (Data, Next, Into, Last, Result);
       Checks.Check ("PEM after a bad block: end", Result = End_Of_Text);
+   end;
+
+   --  A block that the next BEGIN line ends, with no END line of its own,
+   --  doesn't swallow the next block (#2343).
+
+   declare
+      Data   : constant Storage_Array :=
+                 Files.Text (Begin_Line & LF & "AAEC" & LF & Block ("AQID"));
+      Next   : Storage_Offset := Data'First;
+      Into   : Storage_Array (1 .. 16);
+      Last   : Storage_Offset;
+      Result : Status;
+   begin
+      Next_Certificate (Data, Next, Into, Last, Result);
+      Checks.Check ("PEM BEGIN inside a block: unterminated",
+                    Result = Unterminated);
+      Next_Certificate (Data, Next, Into, Last, Result);
+      Checks.Check ("PEM BEGIN inside a block: next found",
+                    Result = Found and then Into (1 .. Last) = (1, 2, 3));
+      Next_Certificate (Data, Next, Into, Last, Result);
+      Checks.Check ("PEM BEGIN inside a block: end", Result = End_Of_Text);
    end;
 
    Checks.Report ("PEM", Before, Checks.Checks_Made - Start, "checks");

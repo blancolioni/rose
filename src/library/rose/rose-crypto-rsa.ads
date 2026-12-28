@@ -9,8 +9,10 @@ package Rose.Crypto.RSA is
    --
    --  A key is its modulus and public exponent, as unsigned big-endian
    --  bytes, from which leading zeros may be missing or present. The
-   --  modulus has 2048 to 4096 bits; the exponent is odd, above 1 and below
-   --  the modulus. A key outside that verifies nothing.
+   --  modulus has 2048 to 4096 bits; the exponent is odd, above 1, below
+   --  the modulus and has at most 33 bits, which every exponent in use
+   --  has, 65537 among them: a longer one would only make each check
+   --  slower (#2343). A key outside that verifies nothing.
    --
    --  A signature is exactly as long as the modulus, in bytes. Each check
    --  builds or decodes the one encoding that RFC 8017 allows, and
@@ -22,6 +24,7 @@ package Rose.Crypto.RSA is
 
    Min_Modulus_Bits : constant := 2048;
    Max_Modulus_Bits : constant := 4096;
+   Max_Exponent_Bits : constant := 33;
 
    type Hash_Algorithm is (SHA_256, SHA_384, SHA_512);
 

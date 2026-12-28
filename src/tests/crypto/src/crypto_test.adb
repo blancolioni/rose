@@ -28,10 +28,11 @@ with Rose.Crypto.SHA_512;
 --  (#1859) and ECDSA (#1860) and HKDF, RFC 8439's for ChaCha20 (#1871),
 --  RFC 8439's and Wycheproof's for Poly1305 and ChaCha20-Poly1305
 --  (#1856), NIST's and Wycheproof's for AES-GCM (#1857), and RFC 7748's
---  and Wycheproof's for X25519 (#1858), from rsa.txt, ecdsa.txt,
---  hkdf.txt, chacha20.txt, poly1305.txt, chacha20_poly1305.txt,
---  aes_gcm.txt and x25519.txt in the directory that the argument names,
---  vectors by default. It runs on the host.
+--  and Wycheproof's for X25519 (#1858), and keys with long RSA
+--  exponents (#2343), from rsa.txt, ecdsa.txt, hkdf.txt, chacha20.txt,
+--  poly1305.txt, chacha20_poly1305.txt, aes_gcm.txt, x25519.txt and
+--  rsa_exponents.txt in the directory that the argument names, vectors
+--  by default. It runs on the host.
 
 procedure Crypto_Test is
 
@@ -400,6 +401,7 @@ begin
                      else "vectors");
    begin
       RSA_Tests (Directory & "/rsa.txt", Failures);
+      RSA_Tests (Directory & "/rsa_exponents.txt", Failures);
       ECDSA_Tests (Directory & "/ecdsa.txt", Failures);
       HKDF_Tests (Directory & "/hkdf.txt", Failures);
       ChaCha20_Tests (Directory & "/chacha20.txt", Failures);
