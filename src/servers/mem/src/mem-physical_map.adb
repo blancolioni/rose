@@ -51,7 +51,11 @@ package body Mem.Physical_Map is
       Map_Start : constant Physical_Page_Address :=
                     (if Number_Of_Regions = 0
                      then 0
-                     else Region_Table (Number_Of_Regions).Map_Bound + 1);
+                     else Region_Table (Number_Of_Regions).Map_Bound);
+      --  Map_Bound is the block after the region's last. Starting the
+      --  next region one further on left a block that was in no region,
+      --  which Allocate_Page took as the next region's, and gave out the
+      --  pages below its base (#1773).
       Max_Pages : constant Physical_Page_Address :=
                     (if Map_Start > Allocation_Map'Last
                      then 0
@@ -241,12 +245,15 @@ package body Mem.Physical_Map is
    -----------------
 
    --  The kernel's heap needs contiguous pages. They are the highest run
-   --  of free pages in the first region, and are marked allocated, so
-   --  that no process is given one of them afterwards. Taking the top of
-   --  the region by moving its bound gave the kernel pages that processes
-   --  had, and left them in the allocation map, so that processes were
-   --  given pages of the kernel's heap later, and the kernel's writes to
-   --  them overwrote the processes' memory.
+   --  of free pages in the first region that has enough, and are marked
+   --  allocated, so that no process is given one of them afterwards.
+   --  Taking the top of the region by moving its bound gave the kernel
+   --  pages that processes had, and left them in the allocation map, so
+   --  that processes were given pages of the kernel's heap later, and the
+   --  kernel's writes to them overwrote the processes' memory. The first
+   --  region can be small: on an install from memory, it is what is left
+   --  of the room that GRUB made for the kernel's heap below the install
+   --  image (#1773).
 
    procedure Take_Memory
      (Size   : Rose.Addresses.Physical_Bytes;
@@ -254,26 +261,24 @@ package body Mem.Physical_Map is
       Amount : out Rose.Addresses.Physical_Bytes)
    is
       use type Rose.Words.Word;
-      Region     : Physical_Region renames Region_Table (1);
       Page_Count : constant Physical_Page_Address :=
                      Physical_Page_Address (Size / Rose.Limits.Page_Size);
 
       function Block
-        (Page : Physical_Page_Address)
+        (Region : Physical_Region;
+         Page   : Physical_Page_Address)
          return Physical_Page_Address
       is (Region.Map_Base + (Page - Region.Base) / Allocated_Block'Size);
 
       function Bit
-        (Page : Physical_Page_Address)
+        (Region : Physical_Region;
+         Page   : Physical_Page_Address)
          return Allocated_Block
       is (2 ** Natural ((Page - Region.Base) mod Allocated_Block'Size));
 
-      Page       : Physical_Page_Address := Region.Bound;
-      Run        : Physical_Page_Address := 0;
-      --  The free pages from Page up, below the last allocated page that
-      --  was seen.
-      Best_Start : Physical_Page_Address := 0;
-      Best_Count : Physical_Page_Address := 0;
+      Best_Region : Region_Index := Region_Index'First;
+      Best_Start  : Physical_Page_Address := 0;
+      Best_Count  : Physical_Page_Address := 0;
       --  The longest run seen so far, which is taken if there is none of
       --  Page_Count pages.
    begin
@@ -284,28 +289,46 @@ package body Mem.Physical_Map is
          return;
       end if;
 
-      while Page > Region.Base loop
-         Page := Page - 1;
-         if (Allocation_Map (Block (Page)) and Bit (Page)) = 0 then
-            Run := Run + 1;
-            if Run > Best_Count then
-               Best_Start := Page;
-               Best_Count := Run;
-            end if;
-            exit when Run = Page_Count;
-         else
-            Run := 0;
-         end if;
+      for Index in 1 .. Number_Of_Regions loop
+         declare
+            Region : Physical_Region renames Region_Table (Index);
+            Page   : Physical_Page_Address := Region.Bound;
+            Run    : Physical_Page_Address := 0;
+            --  The free pages from Page up, below the last allocated page
+            --  that was seen.
+         begin
+            while Page > Region.Base loop
+               Page := Page - 1;
+               if (Allocation_Map (Block (Region, Page))
+                   and Bit (Region, Page)) = 0
+               then
+                  Run := Run + 1;
+                  if Run > Best_Count then
+                     Best_Region := Index;
+                     Best_Start := Page;
+                     Best_Count := Run;
+                  end if;
+                  exit when Run = Page_Count;
+               else
+                  Run := 0;
+               end if;
+            end loop;
+         end;
+         exit when Best_Count = Page_Count;
       end loop;
 
       if Best_Count = 0 then
          return;
       end if;
 
-      for Taken in Best_Start .. Best_Start + Best_Count - 1 loop
-         Allocation_Map (Block (Taken)) :=
-           Allocation_Map (Block (Taken)) or Bit (Taken);
-      end loop;
+      declare
+         Region : Physical_Region renames Region_Table (Best_Region);
+      begin
+         for Taken in Best_Start .. Best_Start + Best_Count - 1 loop
+            Allocation_Map (Block (Region, Taken)) :=
+              Allocation_Map (Block (Region, Taken)) or Bit (Region, Taken);
+         end loop;
+      end;
       Current_Allocated_Pages :=
         Current_Allocated_Pages + Rose.Words.Word (Best_Count);
 

@@ -54,8 +54,11 @@ package Rose.Kernel.Physical_Memory is
    function Allocate_Bytes
      (Constraint  : Allocation_Constraint;
       Size        : Physical_Address;
-      Usage       : Memory_Usage)
+      Usage       : Memory_Usage;
+      Limit       : Physical_Address)
       return Physical_Address;
+   --  Allocate Size bytes of available RAM that end at or below Limit,
+   --  and return their address, or 0 if there are none.
 
    procedure Allocate_Region
      (Base        : in  Physical_Address;

@@ -4,6 +4,7 @@
 - **Date:** 2026-12-20
 - **Related:** #1879 (the tracking issue), #1880 (this ADR), #1881 to #1885 (the pieces), #1826 (the clock after a restore under load), #476 (random numbers for secrets), #193 (a finer clock), #1853 (TLS), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0006](0006-signals.md) (signals), [ADR 0007](0007-networking.md) (networking), [ADR 0016](0016-random-numbers.md) (random numbers), [ADR 0020](0020-clock.md) (the clock), [ADR 0021](0021-privilege.md) (privilege), [ADR 0071](0071-tls-1-3.md) (TLS 1.3)
 - **Amended by:** #1885, an administrator's list of servers, which can give ports, set with `time_servers` (sections 2, 5 and 6)
+- **Amended by:** #2342, rounds that go round the list, and failures that aren't refusals (sections 6 and 7)
 
 ## Context
 
@@ -95,7 +96,9 @@ Amended by #1885. An administrator sets the servers, and a server can give a por
 - **At start, and at every restore.** `ntp` implements `Restorable` (ADR 0004). On `Restored` it starts a round at once, since the clock may be held at the checkpoint's time and untrusted. That is what lets https work again soon after a restore.
 - **Until the clock is set, often:** a round every 2 seconds, backing off to 64 seconds.
 - **Then rarely:** a round every 1,024 seconds, and never more than one request to a server in 64 seconds.
-- **A Kiss-o'-Death** `RATE` doubles the interval for that server; `DENY` and `RSTR` drop it until the next restore.
+- **A Kiss-o'-Death** `RATE` doubles the interval for that server, and `DENY` and `RSTR` drop it, until the next restore.
+- **Rounds go round the list** (#2342). A round after one that agreed starts from the first server, the one most preferred. A round after one that didn't starts after the last server that it asked, so that dead servers at the head of the list, such as four from DHCP, don't keep the defaults from being asked.
+- **If `net` can't be asked** for its servers, as while it is replaced, `ntp` keeps asking the servers it has, with what it knows of them, such as a `DENY` (#2342).
 - **Each round is short.** `ntp` sends to every server of the round, and takes the replies that arrive within 2 seconds, on its datagrams' signals (ADR 0006), so it never waits in `net`.
 - **When an administrator sets the servers** (section 5, as amended by #1885), `ntp` starts again as after a restore: it reads the lists again, asks a server again that a Kiss-o'-Death dropped, and starts a round at once.
 
@@ -113,6 +116,7 @@ Then:
 - **Agreement:** at least two replies, from different servers, whose offsets are within 100 ms plus half their delays of each other. The offset used is the median of the largest agreeing set, the mean of the middle two when the set is even. If two different sets tie for the largest, such as two pairs that disagree, the servers disagree about the time, and there is no agreement (#1881).
 - **No agreement, no correction.** The clock stays as it is, trusted or not, and the next round is sooner.
 - **A correction** is made if the clock isn't trusted, or the offset is more than 0.5 s (section 1), with `Correct_Realtime`. If the clock refuses it (section 4), `ntp` doesn't try that offset again until a later round disagrees with it.
+- **A failure isn't a refusal** (#2342). The clock refuses by raising, so its reply carries a reason. A call to the clock that fails without one, as while the clock is replaced, and a round that a failed call to `net`, `dns`, the clock or the timer cuts short, are taken as a round that didn't agree: `ntp` asks again soon.
 
 ### 8. Requests that can't be guessed
 
