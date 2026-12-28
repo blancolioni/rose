@@ -37,19 +37,14 @@ DIRS="$DIRS build/$TARGET/gnat-src"
 # They are copied, not linked, so that they stay as the RTS was built with
 # them when an interface changes, until the RTS is built again.
 
-INTERFACES="processes-process processes-heap caps-cap_set processes-segment
-    processes-server processes-process_control caps-cap storage-region
-    storage-region_access
-    streams-reader streams-writer storage-bank storage-dependent
-    common-resource processes-signalled processes-restorable"
+# The names, groups first (ADR 0034), are in the file interfaces, which
+# the top-level Makefile reads too (#2403).
+
 GENERATED=../../build/$ARCH/user/interfaces/generated
 sh ../../scripts/generate-user-interfaces || exit 1
 mkdir -p build/$TARGET/interfaces
 rm -f build/$TARGET/interfaces/*.ads
-# The interfaces' groups (ADR 0034), whose empty packages idle writes
-# with them, are copied too.
-IDL_GROUPS="caps common processes storage streams"
-for name in $IDL_GROUPS $INTERFACES
+for name in `grep '^[a-z]' interfaces`
 do
     cp $GENERATED/rose-interfaces-$name.ads build/$TARGET/interfaces/ || exit 1
 done

@@ -904,10 +904,32 @@ test-lists:
 KERNEL_RTS_LIB=$(KERNEL_RTS)/adalib/libgnat.a
 USER_RTS_LIB=$(USER_RTS)/adalib/libgnat.a
 
-$(KERNEL_RTS_LIB):
+# Each run-time system is built again when one of its sources is newer
+# than its library, so that a change to one of Rose's units in the user
+# RTS doesn't leave the programs failing to bind (#2403). "make rts"
+# builds both again whatever has changed.
+
+KERNEL_RTS_SOURCES = $(wildcard rts/kernel/custom/adainclude/*) \
+    rts/kernel/copy-runtime.sh rts/kernel/rts.gpr rts/kernel/common.gpr \
+    rts/kernel/gnat.adc rts/kernel/Makefile
+
+USER_RTS_DIRS = rts/user/src/adainclude src/base src/library/capabilities \
+    src/library/kernelapi/system-calls \
+    src/library/kernelapi/system-calls-user \
+    src/library/kernelapi/arch/$(ARCH)
+USER_RTS_INTERFACES = $(shell grep '^[a-z]' rts/user/interfaces)
+USER_RTS_SOURCES = $(foreach d,$(USER_RTS_DIRS),$(wildcard $(d)/*.ad[bs])) \
+    $(wildcard rts/user/gnat-units*) rts/user/restrictions.adc \
+    rts/user/rts.gpr rts/user/create-sources.sh rts/user/Makefile \
+    rts/user/interfaces rts/user/start/start.c \
+    $(wildcard rts/user/support/*.c rts/user/support/Makefile \
+               rts/user/support/gcc/*) \
+    $(wildcard $(USER_RTS_INTERFACES:%=interfaces/%.idl))
+
+$(KERNEL_RTS_LIB): $(KERNEL_RTS_SOURCES)
 	$(MAKE) -C rts/kernel
 
-$(USER_RTS_LIB): $(KERNEL_RTS_LIB)
+$(USER_RTS_LIB): $(KERNEL_RTS_LIB) $(USER_RTS_SOURCES)
 	$(MAKE) -C rts/user
 
 rts:
