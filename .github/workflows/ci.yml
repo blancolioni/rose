@@ -143,6 +143,9 @@ jobs:
       - name: Test the text of a configuration
         run: make test-configuration
 
+      - name: Test the entries of a package source
+        run: make test-package-sources
+
       - name: Test the QOI decoder
         run: make test-qoi
 

@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""make-sources: the system's package sources, which florist reads (ADR
+0077, section 7; #2389). They are installed configuration of florist
+(ADR 0042, section 5), in the library directory of its package,
+Rose.Core: library/rose-core/florist/settings/sources.
+
+    make-sources settings --output DIR --files FILE
+                 [--release KEY...] [--nightly KEY]
+
+writes the settings below DIR, the generated library, and the library
+paths that it wrote in FILE, one to a line. It removes what an earlier
+run wrote first. With --release, the sources are the Rose project's
+own, rose, signed by each release key KEY (keys/*.public). With
+--nightly, they are rose-nightly, signed by the nightly key KEY, with a
+longest age of seven days, and then rose, if --release names keys as
+well. With neither, there are none: an ordinary build installs no
+sources.
+
+    make-sources list INSTALL_LIST FILE OUTPUT
+
+writes OUTPUT, the install list that the build installs: INSTALL_LIST,
+with a library line for each path in FILE before the first package
+line, since a package's lines come last.
+
+Each KEY is a public key file, as make-package-key writes it. Run it from
+the top of the tree."""
+
+import importlib.util
+import os
+import re
+import shutil
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+package_format = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(package_format)
+
+PACKAGE_DIR = "rose-core"
+SETTINGS = PACKAGE_DIR + "/florist/settings/sources"
+
+ROSE_URL = "http://rose-os.org/packages/"
+NIGHTLY_URL = "http://rose-os.org/nightly/packages/"
+NIGHTLY_LONGEST_AGE = "7"
+
+KEY_USES = ("test", "release", "nightly")
+NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*\Z")
+MAX_NAME = 32
+MAX_LIBRARY_PATH = 64     # as scripts/check-install-list allows
+
+
+def fail(message):
+    sys.exit("make-sources: " + message)
+
+
+def read_public_key(path):
+    """The use and the point, as 128 hexadecimal digits, of the public key
+    file PATH. Its own reading, rather than package-format's read_key,
+    so that it reads a nightly key's use (#2387)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+    except OSError as error:
+        fail(str(error))
+    if lines and lines[-1] == "":
+        lines.pop()
+    if lines and lines[0] == package_format.PRIVATE_HEADER:
+        fail(path + " is a private key: the sources name public keys only")
+    if not lines or lines[0] != package_format.PUBLIC_HEADER:
+        fail(path + " isn't a public key file")
+    fields = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(" ")
+        if name in fields or not value:
+            fail("%s: bad line: %s" % (path, line))
+        fields[name] = value
+    if set(fields) != {"curve", "use", "public"}:
+        fail(path + " wants the lines curve, use and public")
+    if fields["curve"] != "P-256":
+        fail(path + ": the curve must be P-256")
+    if fields["use"] not in KEY_USES:
+        fail("%s: a key's use is %s" % (path, ", ".join(KEY_USES)))
+    try:
+        public = bytes.fromhex(fields["public"])
+    except ValueError:
+        fail(path + ": the public point isn't hexadecimal")
+    if len(public) != 64:
+        fail(path + ": a public point is 64 bytes")
+    point = (int.from_bytes(public[:32], "big"),
+             int.from_bytes(public[32:], "big"))
+    if not package_format.on_curve(point):
+        fail(path + ": the public point isn't on P-256")
+    return fields["use"], public.hex()
+
+
+def key_name(path):
+    """The name of the key file PATH in a source's keys: its name without
+    .public, as release for keys/release.public."""
+    name = os.path.basename(path)
+    if name.endswith(".public"):
+        name = name[:-len(".public")]
+    if not NAME.match(name) or len(name) > MAX_NAME:
+        fail("%s: a key's name, %s, must be lower-case letters, digits "
+             "and dashes" % (path, name))
+    return name
+
+
+def settings(args):
+    output = files = None
+    release, nightly = [], None
+    i = 0
+    while i < len(args):
+        if args[i] == "--output" and i + 1 < len(args):
+            output = args[i + 1]
+            i += 2
+        elif args[i] == "--files" and i + 1 < len(args):
+            files = args[i + 1]
+            i += 2
+        elif args[i] == "--nightly" and i + 1 < len(args):
+            nightly = args[i + 1]
+            i += 2
+        elif args[i] == "--release":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                release.append(args[i])
+                i += 1
+        else:
+            fail("unknown argument " + args[i])
+    if output is None or files is None:
+        fail("settings wants --output DIR and --files FILE")
+
+    leaves = {}       # path below SETTINGS -> text
+    order = []
+
+    def add_source(name, url, keys, wanted_use, longest_age=None):
+        if not keys:
+            fail("the source %s has no keys" % name)
+        order.append(name)
+        leaves[name + "/url"] = url
+        for path in keys:
+            use, point = read_public_key(path)
+            if use != wanted_use:
+                fail("%s is a %s key, and the source %s wants %s keys"
+                     % (path, use, name, wanted_use))
+            leaf = name + "/keys/" + key_name(path)
+            if leaf in leaves:
+                fail("two keys of %s are named %s" % (name, key_name(path)))
+            leaves[leaf] = use + " " + point
+        if longest_age is not None:
+            leaves[name + "/longest-age"] = longest_age
+
+    if nightly is not None:
+        add_source("rose-nightly", NIGHTLY_URL, [nightly], "nightly",
+                   NIGHTLY_LONGEST_AGE)
+        if release:
+            add_source("rose", ROSE_URL, release, "release")
+    elif release:
+        add_source("rose", ROSE_URL, release, "release")
+
+    if order:
+        leaves["order"] = " ".join(order)
+
+    top = os.path.join(output, PACKAGE_DIR, "florist")
+    shutil.rmtree(top, ignore_errors=True)
+    written = []
+    for leaf in sorted(leaves):
+        path = SETTINGS + "/" + leaf
+        if len(path) > MAX_LIBRARY_PATH:
+            fail("%s is longer than a library path can be (%d)"
+                 % (path, MAX_LIBRARY_PATH))
+        target = os.path.join(output, path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            f.write(leaves[leaf] + "\n")
+        written.append(path)
+
+    directory = os.path.dirname(files)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(files, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(path + "\n" for path in written))
+    if order:
+        print("make-sources: %s: %s" % (SETTINGS, " ".join(order)))
+    else:
+        print("make-sources: no sources")
+
+
+def install_list(args):
+    if len(args) != 3:
+        fail("list wants INSTALL_LIST FILE OUTPUT")
+    source, files, output = args
+    with open(source, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    with open(files, encoding="utf-8") as f:
+        paths = [line for line in f.read().split("\n") if line]
+
+    added = []
+    if paths:
+        width = max(len(p) for p in paths) + 2
+        added = ["# The system's package sources (ADR 0077, section 7; "
+                 "#2389), which",
+                 "# florist reads: make-sources writes them for a release "
+                 "or a nightly",
+                 "# build, and an ordinary build has none.",
+                 ""]
+        added += [p.ljust(width) + "library  copy" for p in paths]
+        added += [""]
+
+    first_package = None
+    for number, line in enumerate(lines):
+        fields = line.split()
+        if (len(fields) >= 2 and not line.startswith("#")
+                and fields[1] == "package"):
+            first_package = number
+            break
+    if first_package is None:
+        first_package = len(lines)
+    # Before the comment that leads into the package lines, if any.
+    while (first_package > 0 and lines[first_package - 1].startswith("#")):
+        first_package -= 1
+
+    result = lines[:first_package] + added + lines[first_package:]
+    directory = os.path.dirname(output)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    temporary = output + ".new"
+    with open(temporary, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(result))
+    os.replace(temporary, output)
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("settings", "list"):
+        fail("usage: make-sources settings ... | make-sources list ...")
+    if sys.argv[1] == "settings":
+        settings(sys.argv[2:])
+    else:
+        install_list(sys.argv[2:])
+
+
+main()

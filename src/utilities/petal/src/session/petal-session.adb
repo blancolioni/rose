@@ -238,6 +238,25 @@ package body Petal.Session is
       return Natural;
    --  The index of the entry Name in Directory, or 0 if there is none.
 
+   procedure Find_Index
+     (Directory : Directory_Access;
+      Name      : String;
+      Index     : out Natural;
+      Answered  : out Boolean);
+   --  Entry_Index, for a lookup that resolves a path: Index is 0 if Name
+   --  is "". If Directory fails the call, Answered is False, Index is 0,
+   --  and Path_Error says why: that the current directory has gone, if
+   --  Directory is the current directory and doesn't answer at all
+   --  (#2185).
+
+   function Answers
+     (Directory : Directory_Access;
+      Name      : String := "")
+      return Boolean;
+   --  Whether a call to Directory still works. If not, Path_Error says
+   --  so: that the current directory has gone if Directory is the
+   --  current directory, and that Name can't be opened otherwise.
+
    procedure List_Entries
      (Target  : Directory_Access;
       Process : not null access procedure
@@ -732,6 +751,56 @@ package body Petal.Session is
       end;
    end Add_Scheme;
 
+   -------------
+   -- Answers --
+   -------------
+
+   function Answers
+     (Directory : Directory_Access;
+      Name      : String := "")
+      return Boolean
+   is
+   begin
+      declare
+         Entries : constant Natural :=
+           (case Directory.Mode is
+               when Writable_Mode  =>
+                  Directory.Writable_Client.Entry_Count,
+               when Fixed_Mode     =>
+                  Directory.Fixed_Client.Entry_Count,
+               when Read_Only_Mode =>
+                  Directory.Read_Only_Client.Entry_Count);
+         pragma Unreferenced (Entries);
+      begin
+         return True;
+      end;
+   exception
+      when E : Invocation_Error =>
+
+         --  The server's reason, such as media's "the stick has gone",
+         --  comes in the error reply (#2184).
+
+         if Directory = Current_Directory then
+            declare
+               Message : constant String :=
+                 With_Reason ("", E);
+            begin
+               Set_Error
+                 ("the current directory has gone"
+                  & (if Message = "" then ""
+                     else " (" & Message (Message'First + 2 .. Message'Last)
+                          & ")")
+                  & "; cd somewhere else");
+            end;
+         else
+            Set_Error
+              (With_Reason
+                 ((if Name = "" then "cannot open the directory"
+                   else "cannot open '" & Name & "'"), E));
+         end if;
+         return False;
+   end Answers;
+
    ----------------------
    -- Archive_Tree_Cap --
    ----------------------
@@ -1020,6 +1089,16 @@ package body Petal.Session is
       end if;
    end Current_Directory;
 
+   --------------------------------
+   -- Current_Directory_Is_Fixed --
+   --------------------------------
+
+   function Current_Directory_Is_Fixed return Boolean is
+      Directory : constant Directory_Access := Current_Directory;
+   begin
+      return Directory /= null and then Directory.Mode = Fixed_Mode;
+   end Current_Directory_Is_Fixed;
+
    ------------------------------------
    -- Current_Directory_Is_Read_Only --
    ------------------------------------
@@ -1077,6 +1156,15 @@ package body Petal.Session is
       Grant := Rose.Capabilities.Null_Capability;
       if Directory = null then
          Set_Error ("there is no current directory");
+      elsif not Answers (Directory) then
+
+         --  Grant_Of gives the cap that petal's client of the directory
+         --  keeps, and calls nothing, so the directory is asked whether
+         --  it still answers: a command given one that has gone would
+         --  fail on its first call, with a message about itself
+         --  (#2185).
+
+         null;
       else
          Grant := Grant_Of (Directory, View);
          if Grant = Rose.Capabilities.Null_Capability then
@@ -1359,9 +1447,14 @@ package body Petal.Session is
       ----------
 
       procedure Look (Directory : Directory_Access; Name : String) is
-         Index : constant Natural :=
-           (if Name = "" then 0 else Entry_Index (Directory, Name));
+         Index    : Natural;
+         Answered : Boolean;
       begin
+         Find_Index (Directory, Name, Index, Answered);
+         if not Answered then
+            Result := Bad_Path;
+            return;
+         end if;
 
          --  A view is a file as well as a directory: the file of its kind
          --  that its viewer gave (ADR 0074, section 9). It is read-only.
@@ -1437,7 +1530,8 @@ package body Petal.Session is
       ----------
 
       procedure Look (Directory : Directory_Access; Name : String) is
-         Index : Natural;
+         Index    : Natural;
+         Answered : Boolean;
       begin
          if Directory.Mode = Read_Only_Mode and then View /= Read_Only_View
          then
@@ -1457,8 +1551,10 @@ package body Petal.Session is
             return;
          end if;
 
-         Index := Entry_Index (Directory, Name);
-         if Index = 0 then
+         Find_Index (Directory, Name, Index, Answered);
+         if not Answered then
+            null;
+         elsif Index = 0 then
             Set_Error
               ("no directory named '" & Path & "'"
                & Case_Hint
@@ -1515,6 +1611,35 @@ package body Petal.Session is
          end if;
       end if;
    end Find_Grant;
+
+   ----------------
+   -- Find_Index --
+   ----------------
+
+   procedure Find_Index
+     (Directory : Directory_Access;
+      Name      : String;
+      Index     : out Natural;
+      Answered  : out Boolean)
+   is
+   begin
+      Index := 0;
+      Answered := True;
+      if Name /= "" then
+         Index := Entry_Index (Directory, Name);
+      end if;
+   exception
+      when E : Invocation_Error =>
+
+         --  The directory is asked again, so that one that refuses the
+         --  name, but still answers, isn't said to have gone.
+
+         Index := 0;
+         Answered := False;
+         if Answers (Directory, Name) then
+            Set_Error (With_Reason ("cannot look up '" & Name & "'", E));
+         end if;
+   end Find_Index;
 
    ---------------
    -- Find_Root --
@@ -2326,10 +2451,15 @@ package body Petal.Session is
       ----------
 
       procedure Look (Directory : Directory_Access; Name : String) is
-         Index : constant Natural :=
-           (if Name = "" then 0 else Entry_Index (Directory, Name));
-         Kind  : Rose.Interfaces.Files.Directory.File_Kind;
+         Index    : Natural;
+         Answered : Boolean;
+         Kind     : Rose.Interfaces.Files.Directory.File_Kind;
       begin
+         Find_Index (Directory, Name, Index, Answered);
+         if not Answered then
+            Result := Bad_Path;
+            return;
+         end if;
 
          --  A view's file gives a reader of the bytes it views (ADR 0074,
          --  section 9). The view keeps its cap, so the client made from
@@ -3454,9 +3584,14 @@ package body Petal.Session is
       ----------
 
       procedure Open (Directory : Directory_Access; Name : String) is
-         Index : constant Natural :=
-           (if Name = "" then 0 else Entry_Index (Directory, Name));
+         Index    : Natural;
+         Answered : Boolean;
       begin
+         Find_Index (Directory, Name, Index, Answered);
+         if not Answered then
+            Result := Bad_Path;
+            return;
+         end if;
 
          --  A redirection to a special file writes to its Stream, and
          --  never replaces it (ADR 0035, section 5).
@@ -4179,33 +4314,6 @@ package body Petal.Session is
       function Name (Level : Positive) return String
       is (Names (Level).Name (1 .. Names (Level).Last));
 
-      function Answers (Directory : Directory_Access) return Boolean;
-      --  Whether a call to Directory still works.
-
-      -------------
-      -- Answers --
-      -------------
-
-      function Answers (Directory : Directory_Access) return Boolean is
-      begin
-         declare
-            Entries : constant Natural :=
-              (case Directory.Mode is
-                  when Writable_Mode  =>
-                     Directory.Writable_Client.Entry_Count,
-                  when Fixed_Mode     =>
-                     Directory.Fixed_Client.Entry_Count,
-                  when Read_Only_Mode =>
-                     Directory.Read_Only_Client.Entry_Count);
-            pragma Unreferenced (Entries);
-         begin
-            return True;
-         end;
-      exception
-         when Invocation_Error =>
-            return False;
-      end Answers;
-
    begin
       Keep := 0;
       Valid := False;
@@ -4236,12 +4344,16 @@ package body Petal.Session is
 
       for Level in Keep + 1 .. Count loop
          declare
-            Index : Natural := 0;
-            Child : Directory_Access;
+            Index    : Natural := 0;
+            Answered : Boolean;
+            Child    : Directory_Access;
          begin
             begin
-               Index := Entry_Index (Target, View_Base (Name (Level)));
-               if View_Kind (Name (Level)) /= 0 then
+               Find_Index
+                 (Target, View_Base (Name (Level)), Index, Answered);
+               if not Answered then
+                  null;
+               elsif View_Kind (Name (Level)) /= 0 then
 
                   --  NAME;KIND: a view of the file NAME as KIND (ADR 0074,
                   --  section 9), whatever kind its directory records.

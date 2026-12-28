@@ -40,6 +40,8 @@ florist list
 echo == florist-remove
 sudo packages florist remove package_needs_test
 sudo packages florist list
+echo == florist-sources
+florist sources
 echo == florist-majors
 sudo packages florist install -y --archive //library/rose-core-tests/rose-core-package-test-2.0.0.zip
 package-probe

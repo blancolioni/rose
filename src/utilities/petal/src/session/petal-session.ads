@@ -314,6 +314,10 @@ package Petal.Session is
    --  True if the current directory is an archive, or in one, and so is
    --  read-only (ADR 0074, section 3).
 
+   function Current_Directory_Is_Fixed return Boolean;
+   --  True if the current directory is fixed: its files can be written,
+   --  but no entry added or removed.
+
    procedure Change_Directory (Path : String);
    --  Make the directory at Path the current directory. If there is no
    --  directory at Path, report why, and leave the current directory as
