@@ -101,6 +101,22 @@ package Rose.TLS.Framing is
    --  with unexpected_message, and a message longer than the reader can
    --  hold with internal_error.
 
+   procedure Add
+     (Item     : in out Message_Reader;
+      Fragment : System.Storage_Elements.Storage_Array;
+      Taken    : out System.Storage_Elements.Storage_Count;
+      Result   : out Outcome);
+   --  As Add, but only as much of Fragment as there is room for: Taken
+   --  bytes from its start. The caller takes the whole messages held and
+   --  adds the rest, so that a record with the end of one message and
+   --  the whole of the next is read, however long the first was, as long
+   --  as each fits (#2344). Room is 0 only when a whole message is held.
+
+   function Room
+     (Item : Message_Reader)
+      return System.Storage_Elements.Storage_Count;
+   --  The bytes that Add can take now.
+
    function Has_Message (Item : Message_Reader) return Boolean;
    --  True if a whole message is held.
 

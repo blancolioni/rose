@@ -47,7 +47,8 @@ package Rose.TLS.Client is
    type Phase is
      (Not_Started, Handshaking, Established, Closed, Failed);
    --  Closed: the server sent close_notify, and sends nothing more.
-   --  Failed: either side sent an error alert.
+   --  Failed: either side sent an error alert, or this side closed the
+   --  connection during the handshake.
 
    Max_Output_Length : constant := 4_608;
    --  The most bytes that Start, Receive or Close give to send at once:
@@ -163,8 +164,12 @@ package Rose.TLS.Client is
      with Pre => Current_Phase (Item) /= Not_Started
                  and then Output'Length >= Max_Output_Length;
    --  Output (Output'First .. Last) is close_notify, if this side can
-   --  still send, and nothing otherwise. The server may send more after
-   --  it, until its own close_notify.
+   --  still send, and nothing otherwise. After it this side sends nothing
+   --  more (RFC 8446, section 6.1), and its sending keys are wiped. The
+   --  server may send more after it, until its own close_notify; but
+   --  during the handshake, which the client can't finish without
+   --  sending, it ends the connection: the phase is Failed, with
+   --  close_notify the error this side sent (#2344).
 
    function Error (Item : Connection) return Alert_Description
      with Pre => Current_Phase (Item) = Failed;
@@ -172,7 +177,8 @@ package Rose.TLS.Client is
 
    function Error_Was_Sent (Item : Connection) return Boolean
      with Pre => Current_Phase (Item) = Failed;
-   --  True if this side sent Error, False if the server did.
+   --  True if this side sent Error, False if the server did, or if this
+   --  side could send nothing more, after its close_notify (#2344).
 
    function Certificate_Result
      (Item : Connection)
@@ -237,6 +243,9 @@ private
          Receiving       : Records.Protection;
          Reader          : Framing.Record_Reader;
          Messages        : Framing.Message_Reader (Capacity);
+         Pending         : System.Storage_Elements.Storage_Count := 0;
+         --  The bytes of the handshake record being read that aren't in
+         --  Messages yet (#2344).
          Message         : System.Storage_Elements.Storage_Array
                              (1 .. Capacity) := (others => 0);
          Fragment        : System.Storage_Elements.Storage_Array

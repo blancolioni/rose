@@ -55,6 +55,10 @@ procedure Session_Tests (Directory : String) is
       Certificate_Context,
       Empty_Certificate_List,
       Request_Context,
+      Request_No_Algorithms,
+      Request_Bad_Extensions,
+      Entry_Extension,
+      Entry_Bad_Extensions,
       Signature_Changed,
       Scheme_Changed,
       Finished_Changed,
@@ -112,6 +116,11 @@ procedure Session_Tests (Directory : String) is
    --  at a time: each record that the client gives to send, and the data
    --  it gives, must be the one recorded, and it must end as it did.
 
+   procedure Close_Then_Bad (Session : String);
+   --  Establish Session, close, and then give the client a record that
+   --  doesn't open: it fails with bad_record_mac, which it can't send
+   --  after its close_notify, and says so (#2344).
+
    procedure Control (Session : String);
    --  Rewrite Session's flight with no change: the client must take it,
    --  and answer with the Finished it recorded, so that what Refuse finds
@@ -139,6 +148,58 @@ procedure Session_Tests (Directory : String) is
    begin
       return Result;
    end Bytes;
+
+   --------------------
+   -- Close_Then_Bad --
+   --------------------
+
+   procedure Close_Then_Bad (Session : String) is
+      Lines      : constant Line_Vectors.Vector := Load (Session);
+      Trusted    : aliased constant Storage_Array :=
+                     Read_File (Directory & "/" & Test_CA);
+      Item       : Client.Connection (Trusted'Access, Capacity);
+      From       : constant Storage_Array := Rewrite (Lines, None);
+      Bad        : constant Storage_Array :=
+                     Storage_Array'(23, 3, 3, 0, 17)
+                     & Storage_Array'(1 .. 17 => 0);
+      Output     : Storage_Array (1 .. Client.Max_Output_Length);
+      Plain      : Storage_Array (1 .. Max_Plaintext_Length);
+      Last       : Storage_Offset;
+      Plain_Last : Storage_Offset;
+      Used       : Storage_Count;
+      Next       : Storage_Offset := From'First;
+   begin
+      Client.Start
+        (Item, Header (Lines, "host"), Randomness_Of (Lines),
+         Rose.DER.Seconds'Value (Header (Lines, "now")), True,
+         Output, Last);
+      while Next <= From'Last
+        and then Client.Current_Phase (Item) = Client.Handshaking
+      loop
+         Client.Receive
+           (Item, From (Next .. From'Last), Used, Output, Last,
+            Plain, Plain_Last);
+         Next := Next + Used;
+      end loop;
+      Check ("close then bad " & Session & ": established",
+             Client.Current_Phase (Item) = Client.Established);
+      if Client.Current_Phase (Item) /= Client.Established then
+         return;
+      end if;
+
+      Client.Close (Item, Output, Last);
+      Check ("close then bad " & Session & ": closed",
+             Last > 0
+             and then not Client.Can_Send (Item)
+             and then Client.Can_Receive (Item));
+      Client.Receive (Item, Bad, Used, Output, Last, Plain, Plain_Last);
+      Check ("close then bad " & Session & ": failed",
+             Client.Current_Phase (Item) = Client.Failed
+             and then Client.Error (Item) = Bad_Record_MAC
+             and then not Client.Error_Was_Sent (Item));
+      Check ("close then bad " & Session & ": nothing sent", Last = 0);
+      Sessions := Sessions + 1;
+   end Close_Then_Bad;
 
    -------------
    -- Control --
@@ -667,9 +728,82 @@ procedure Session_Tests (Directory : String) is
                            Add (Message);
                         when Empty_Certificate_List =>
                            Add ((11, 0, 0, 4, 0, 0, 0, 0));
+                        when Entry_Extension | Entry_Bad_Extensions =>
+
+                           --  An extension first in the first entry's
+                           --  list: padding (21), which Rose doesn't
+                           --  offer, or one whose length runs past the
+                           --  list (#2344). The message's, the list's and
+                           --  the entry's lengths grow by four.
+
+                           declare
+                              F       : constant Storage_Offset :=
+                                          Message'First;
+                              Cert    : constant Storage_Count :=
+                                          Storage_Count (Message (F + 8))
+                                          * 65_536
+                                          + Storage_Count (Message (F + 9))
+                                          * 256
+                                          + Storage_Count (Message (F + 10));
+                              At_List : constant Storage_Offset :=
+                                          F + 11 + Cert;
+                              Added   : constant Storage_Array (1 .. 4) :=
+                                          (0, 21, 0,
+                                           (if What = Entry_Extension
+                                            then 0 else 5));
+                              Changed : Storage_Array :=
+                                          Message (F .. At_List + 1) & Added
+                                          & Message (At_List + 2
+                                                       .. Message'Last);
+
+                              procedure Grow
+                                (First : Storage_Offset;
+                                 Width : Storage_Count);
+                              --  Add four to the Width-byte length at
+                              --  First.
+
+                              procedure Grow
+                                (First : Storage_Offset;
+                                 Width : Storage_Count)
+                              is
+                                 Value : Storage_Count := 0;
+                              begin
+                                 for I in 0 .. Width - 1 loop
+                                    Value := Value * 256
+                                      + Storage_Count (Changed (First + I));
+                                 end loop;
+                                 Value := Value + 4;
+                                 for I in reverse 0 .. Width - 1 loop
+                                    Changed (First + I) :=
+                                      Storage_Element (Value mod 256);
+                                    Value := Value / 256;
+                                 end loop;
+                              end Grow;
+
+                           begin
+                              Grow (F + 1, 3);
+                              Grow (F + 5, 3);
+                              Grow (At_List, 2);
+                              Add (Changed);
+                           end;
                         when others =>
                            Add (Message);
                      end case;
+                  elsif Kind = Certificate_Request
+                    and then What = Request_No_Algorithms
+                  then
+
+                     --  No extensions at all, so no signature_algorithms.
+
+                     Add ((13, 0, 0, 3, 0, 0, 0));
+                  elsif Kind = Certificate_Request
+                    and then What = Request_Bad_Extensions
+                  then
+
+                     --  signature_algorithms, whose length runs past the
+                     --  list.
+
+                     Add ((13, 0, 0, 7, 0, 0, 4, 0, 13, 0, 9));
                   elsif Kind = Certificate_Request
                     and then What = Request_Context
                   then
@@ -864,6 +998,14 @@ begin
            What => Empty_Certificate_List);
    Refuse ("request context", "request", Illegal_Parameter,
            What => Request_Context);
+   Refuse ("request without signature_algorithms", "request",
+           Missing_Extension, What => Request_No_Algorithms);
+   Refuse ("request extensions malformed", "request", Decode_Error,
+           What => Request_Bad_Extensions);
+   Refuse ("certificate entry extension", "p256-aes128",
+           Unsupported_Extension, What => Entry_Extension);
+   Refuse ("certificate entry extensions malformed", "p256-aes128",
+           Decode_Error, What => Entry_Bad_Extensions);
    Refuse ("ecdsa signature changed", "p256-aes128", Decrypt_Error,
            What => Signature_Changed);
    Refuse ("rsa signature changed", "rsa-pss256", Decrypt_Error,
@@ -884,6 +1026,8 @@ begin
            What => Key_Update_Value);
    Refuse ("key update not alone", "p256-aes128", Unexpected_Message,
            What => Key_Update_Not_Alone);
+
+   Close_Then_Bad ("p256-aes128");
 
    Report ("sessions", Before, Sessions,
            "sessions in " & Directory);

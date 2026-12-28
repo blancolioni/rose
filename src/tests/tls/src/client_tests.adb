@@ -38,6 +38,18 @@ procedure Client_Tests (Directory : String) is
                        & "a7911de26adc5642cb634540e7ea5005";
    --  The client's X25519 private key in section 3.
 
+   procedure Big_Plain_Record;
+   --  A plain handshake record of more than 2^14 bytes fails the
+   --  connection with record_overflow (#2344).
+
+   procedure Close_In_Handshake;
+   --  Closing after the ServerHello ends the handshake: close_notify
+   --  under the handshake keys, and nothing more (#2344).
+
+   procedure Long_Host;
+   --  A host of 253 characters and a dot is started as the same name
+   --  without the dot (#2344).
+
    function Bytes (Hex : String) return Storage_Array
      renames From_Hex;
 
@@ -85,6 +97,103 @@ procedure Client_Tests (Directory : String) is
    procedure Zero_Share;
    --  A server key share whose shared secret is zero fails the connection
    --  with illegal_parameter, plain.
+
+   ----------------------
+   -- Big_Plain_Record --
+   ----------------------
+
+   procedure Big_Plain_Record is
+      Anchors    : aliased constant Storage_Array := Read_File (RFC_Anchor);
+      Item       : Connection (Anchors'Access, Capacity);
+      Hello      : constant Storage_Array :=
+                     Vector (RFC_Path, "message", "client", "ClientHello", 4);
+      Big        : constant Storage_Array :=
+                     Storage_Array'(22, 3, 3, 16#40#, 1)
+                     & Storage_Array'(1 .. 2 ** 14 + 1 => 0);
+      Output     : Storage_Array (1 .. Max_Output_Length);
+      Plain      : Storage_Array (1 .. Max_Plaintext_Length);
+      Last       : Storage_Offset;
+      Plain_Last : Storage_Offset;
+      Used       : Storage_Count;
+   begin
+      Start_From_Hello
+        (Item, "server",
+         (Client_Random => Hello (7 .. 38),
+          Private_Key   => Bytes (RFC_Private_Key)),
+         Year_2020, True, Hello, Output, Last);
+      Receive (Item, Big, Used, Output, Last, Plain, Plain_Last);
+      Check ("big plain record: taken", Used = Big'Length);
+      Check ("big plain record: failed",
+             Current_Phase (Item) = Failed
+             and then Error (Item) = Record_Overflow
+             and then Error_Was_Sent (Item));
+      Check ("big plain record: plain alert", Output (1 .. Last),
+             (21, 3, 3, 0, 2, 2, 22));
+   end Big_Plain_Record;
+
+   ------------------------
+   -- Close_In_Handshake --
+   ------------------------
+
+   procedure Close_In_Handshake is
+      Anchors    : aliased constant Storage_Array := Read_File (RFC_Anchor);
+      Item       : Connection (Anchors'Access, Capacity);
+      Hello      : constant Storage_Array :=
+                     Vector (RFC_Path, "message", "client", "ClientHello", 4);
+      Hello_Rec  : constant Storage_Array :=
+                     Vector (RFC_Path, "record", "server", "handshake", 5);
+      Output     : Storage_Array (1 .. Max_Output_Length);
+      Plain      : Storage_Array (1 .. Max_Plaintext_Length);
+      Last       : Storage_Offset;
+      Plain_Last : Storage_Offset;
+      Used       : Storage_Count;
+   begin
+      Start_From_Hello
+        (Item, "server",
+         (Client_Random => Hello (7 .. 38),
+          Private_Key   => Bytes (RFC_Private_Key)),
+         Year_2020, True, Hello, Output, Last);
+      Receive (Item, Hello_Rec, Used, Output, Last, Plain, Plain_Last);
+      Close (Item, Output, Last);
+      Check ("close in handshake: close_notify sealed",
+             Last = Records.Sealed_Length (Alerts.Alert_Length, 0)
+             and then Output (1) = Storage_Element (Application_Data_Content));
+      Check ("close in handshake: ended",
+             Current_Phase (Item) = Failed
+             and then Error (Item) = Close_Notify
+             and then Error_Was_Sent (Item)
+             and then not Can_Send (Item)
+             and then not Can_Receive (Item));
+   end Close_In_Handshake;
+
+   ---------------
+   -- Long_Host --
+   ---------------
+
+   procedure Long_Host is
+      Name    : constant String :=
+                  (1 .. 63 => 'a') & "." & (1 .. 63 => 'b') & "."
+                  & (1 .. 63 => 'c') & "." & (1 .. 61 => 'd');
+      Anchors : aliased constant Storage_Array := Read_File (RFC_Anchor);
+      Dotted  : Connection (Anchors'Access, Capacity);
+      Undotted : Connection (Anchors'Access, Capacity);
+      Random  : constant Randomness :=
+                  (Client_Random => (others => 7),
+                   Private_Key   => Bytes (RFC_Private_Key));
+      Output  : Storage_Array (1 .. Max_Output_Length);
+      Last    : Storage_Offset;
+      Expect  : Storage_Array (1 .. Max_Output_Length);
+      Expect_Last : Storage_Offset;
+   begin
+      Check ("long host: 253 characters", Name'Length = 253);
+      Rose.TLS.Client.Start
+        (Undotted, Name, Random, Year_2020, True, Expect, Expect_Last);
+      Rose.TLS.Client.Start
+        (Dotted, Name & ".", Random, Year_2020, True, Output, Last);
+      Check ("long host: started", Current_Phase (Dotted) = Handshaking);
+      Check ("long host: same ClientHello", Output (1 .. Last),
+             Expect (1 .. Expect_Last));
+   end Long_Host;
 
    ----------------------
    -- More_After_Hello --
@@ -416,6 +525,9 @@ begin
    More_After_Hello;
    Plain_After_Keys;
    Zero_Share;
+   Big_Plain_Record;
+   Close_In_Handshake;
+   Long_Host;
 
    Report ("client", Before, Checks_Made - Start, "checks");
 end Client_Tests;

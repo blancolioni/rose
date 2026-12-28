@@ -68,6 +68,26 @@ package body Rose.TLS.Client is
       return Boolean
    is (for some I in 1 .. Item.Offered_Count => Item.Offered (I) = Kind);
 
+   function Record_Ends_Here (Item : Connection) return Boolean
+   is (Framing.Is_Empty (Item.Messages) and then Item.Pending = 0);
+   --  True if nothing follows the message just taken in its record:
+   --  neither a message held, nor bytes of the record not yet added to
+   --  Messages (#2344).
+
+   function Extensions_Fit (List : Storage_Array) return Boolean;
+   --  True if List is a whole number of extensions, each with a header
+   --  whose length fits in what is left.
+
+   procedure Check_Entry_Extensions
+     (Item       : Connection;
+      Extensions : Storage_Array;
+      Result     : out Outcome);
+   --  Check the extensions of an entry of the server's Certificate. An
+   --  entry may only answer status_request or signed_certificate_timestamp
+   --  (section 4.4.2), which Rose doesn't offer, so any is refused: one
+   --  that the client offered for another message with illegal_parameter,
+   --  and any other with unsupported_extension (section 4.2, #2344).
+
    procedure Fail
      (Item   : in out Connection;
       Alert  : Alert_Description;
@@ -189,11 +209,19 @@ package body Rose.TLS.Client is
       Now     : Rose.DER.Seconds;
       Trusted : Boolean)
    is
+      Name : constant String :=
+               (if Host'Length > 0 and then Host (Host'Last) = '.'
+                then Host (Host'First .. Host'Last - 1)
+                else Host);
+      --  The host without its trailing dot, which the ClientHello leaves
+      --  out too: so a name of 253 characters and a dot, which
+      --  Is_Valid_Host takes, fits Item.Host (#2344).
    begin
       Item.State := Handshaking;
       Item.Stage := Wait_Server_Hello;
-      Item.Host (1 .. Host'Length) := Host;
-      Item.Host_Length := Host'Length;
+      Item.Host (1 .. Name'Length) := Name;
+      Item.Host_Length := Name'Length;
+      Item.Pending := 0;
       Item.Random := Random;
       Item.Now := Now;
       Item.Trusted := Trusted;
@@ -241,6 +269,27 @@ package body Rose.TLS.Client is
       return Item.Chain_Result;
    end Certificate_Result;
 
+   ----------------------------
+   -- Check_Entry_Extensions --
+   ----------------------------
+
+   procedure Check_Entry_Extensions
+     (Item       : Connection;
+      Extensions : Storage_Array;
+      Result     : out Outcome)
+   is
+   begin
+      if not Extensions_Fit (Extensions) then
+         Result := Failure (Decode_Error);
+      elsif Extensions'Length = 0 then
+         Result := Success;
+      elsif Is_Offered (Item, Value_16 (Extensions, Extensions'First)) then
+         Result := Failure (Illegal_Parameter);
+      else
+         Result := Failure (Unsupported_Extension);
+      end if;
+   end Check_Entry_Extensions;
+
    -----------
    -- Close --
    -----------
@@ -259,6 +308,22 @@ package body Rose.TLS.Client is
          Put_Record (Item, Alert_Content, Alerts.Encode (Close_Notify),
                      Output, Last);
          Alerts.Sent (Item.Closure, Close_Notify);
+
+         --  Nothing is sent after close_notify (section 6.1), so the
+         --  sending keys go. During the handshake that ends it, as the
+         --  client's Finished can't follow (#2344).
+
+         Records.Clear (Item.Sending);
+         if Item.State = Handshaking then
+            Item.State := Failed;
+            Item.Failure_Alert := Close_Notify;
+            Item.Failure_Sent := True;
+            Records.Clear (Item.Receiving);
+            Key_Schedule.Clear (Item.Schedule);
+            Wipe (Item.Client_Secret);
+            Wipe (Item.Server_Secret);
+            Wipe (Item.Random.Private_Key);
+         end if;
       end if;
    end Close;
 
@@ -289,6 +354,25 @@ package body Rose.TLS.Client is
       return Item.Failure_Sent;
    end Error_Was_Sent;
 
+   --------------------
+   -- Extensions_Fit --
+   --------------------
+
+   function Extensions_Fit (List : Storage_Array) return Boolean is
+      Next : Storage_Offset := List'First;
+   begin
+      while Next <= List'Last loop
+         if List'Last - Next + 1 < 4
+           or else Storage_Count (Value_16 (List, Next + 2))
+                     > List'Last - Next + 1 - 4
+         then
+            return False;
+         end if;
+         Next := Next + 4 + Storage_Offset (Value_16 (List, Next + 2));
+      end loop;
+      return True;
+   end Extensions_Fit;
+
    ----------
    -- Fail --
    ----------
@@ -299,16 +383,19 @@ package body Rose.TLS.Client is
       Output : in out Storage_Array;
       Last   : in out Storage_Offset)
    is
+      Sending : constant Boolean := Alerts.Can_Send (Item.Closure);
+      --  False after this side's close_notify: the alert isn't written,
+      --  and Error_Was_Sent says so (#2344).
    begin
       Last := Output'First - 1;
-      if Alerts.Can_Send (Item.Closure) then
+      if Sending then
          Put_Record (Item, Alert_Content, Alerts.Encode (Alert),
                      Output, Last);
       end if;
       Alerts.Sent (Item.Closure, Alert);
       Item.State := Failed;
       Item.Failure_Alert := Alert;
-      Item.Failure_Sent := True;
+      Item.Failure_Sent := Sending;
       Records.Clear (Item.Sending);
       Records.Clear (Item.Receiving);
       Key_Schedule.Clear (Item.Schedule);
@@ -342,7 +429,12 @@ package body Rose.TLS.Client is
         and then Item.State = Established
       then
          if Description = Close_Notify then
+
+            --  The server sends nothing more, so its keys go; this side
+            --  may still send (#2344).
+
             Item.State := Closed;
+            Records.Clear (Item.Receiving);
          end if;
       else
 
@@ -414,6 +506,11 @@ package body Rose.TLS.Client is
                   return;
                end if;
                Next := Next + 2 + Extensions;
+               Check_Entry_Extensions
+                 (Item, Message (Next - Extensions .. Next - 1), Result);
+               if Result.Failed then
+                  return;
+               end if;
             end;
 
             if Count < Chain'Last then
@@ -526,9 +623,47 @@ package body Rose.TLS.Client is
          --  Its context is empty in the handshake (section 4.3.2).
 
          Result := Failure (Illegal_Parameter);
-      elsif Storage_Count (Value_16 (Message, First + 1)) /= Length - 3 then
+      elsif Storage_Count (Value_16 (Message, First + 1)) /= Length - 3
+        or else not Extensions_Fit (Message (First + 3 .. Message'Last))
+      then
          Result := Failure (Decode_Error);
       else
+
+         --  Its extensions, each once, with signature_algorithms among
+         --  them (section 4.3.2, #2344). The client sends no certificate,
+         --  so their contents don't matter.
+
+         declare
+            Next       : Storage_Offset := First + 3;
+            Seen       : Offered_Array := (others => 0);
+            Seen_Count : Natural := 0;
+            Algorithms : Boolean := False;
+         begin
+            while Next <= Message'Last loop
+               declare
+                  Kind : constant Code := Value_16 (Message, Next);
+               begin
+                  if (for some I in 1 .. Seen_Count => Seen (I) = Kind) then
+                     Result := Failure (Illegal_Parameter);
+                     return;
+                  end if;
+                  if Seen_Count < Seen'Last then
+                     Seen_Count := Seen_Count + 1;
+                     Seen (Seen_Count) := Kind;
+                  end if;
+                  Algorithms := Algorithms
+                    or else Kind = Signature_Algorithms_Extension;
+                  Next := Next + 4
+                    + Storage_Offset (Value_16 (Message, Next + 2));
+               end;
+            end loop;
+
+            if not Algorithms then
+               Result := Failure (Missing_Extension);
+               return;
+            end if;
+         end;
+
          Item.Requested := True;
          Transcripts.Add (Item.Transcript, Message);
          Result := Success;
@@ -846,7 +981,7 @@ package body Rose.TLS.Client is
             Framing.Read_Key_Update (Message, Request, Result);
             if Result.Failed then
                return;
-            elsif not Framing.Is_Empty (Item.Messages) then
+            elsif not Record_Ends_Here (Item) then
                Result := Failure (Unexpected_Message);
                return;
             end if;
@@ -885,7 +1020,7 @@ package body Rose.TLS.Client is
         (Message, Item.Retried, Item.Suite, Answer, Result);
       if Result.Failed then
          return;
-      elsif not Framing.Is_Empty (Item.Messages) then
+      elsif not Record_Ends_Here (Item) then
 
          --  Nothing may follow in the same record: the keys change, or a
          --  new ClientHello comes first.
@@ -1017,7 +1152,7 @@ package body Rose.TLS.Client is
                   when Wait_Finished =>
                      if Kind /= Finished then
                         Result := Failure (Unexpected_Message);
-                     elsif not Framing.Is_Empty (Item.Messages) then
+                     elsif not Record_Ends_Here (Item) then
                         Result := Failure (Unexpected_Message);
                      else
                         On_Finished (Item, Message, Output, Last, Result);
@@ -1106,6 +1241,17 @@ package body Rose.TLS.Client is
       begin
          Framing.Take (Item.Reader, Item.Fragment (1 .. Length));
 
+         if Kind /= Application_Data_Content
+           and then Length > Max_Plaintext_Length
+         then
+
+            --  Only a protected record may be longer than 2^14 bytes, by
+            --  what protection adds (section 5.1, #2344).
+
+            Fail (Item, Record_Overflow, Output, Last);
+            return;
+         end if;
+
          if Kind = Application_Data_Content then
             if not Records.Is_Started (Item.Receiving)
               or else Records.Is_Exhausted (Item.Receiving)
@@ -1152,10 +1298,31 @@ package body Rose.TLS.Client is
          end if;
 
          if Kind = Handshake_Content then
-            Framing.Add (Item.Messages, Item.Fragment (1 .. Size), Result);
-            if not Result.Failed then
-               Process_Messages (Item, Output, Last, Result);
-            end if;
+
+            --  As much of the record as fits, then the whole messages
+            --  that it completes, until it has all gone in: a record can
+            --  end one long message and hold the next (#2344).
+
+            declare
+               Next  : Storage_Offset := 1;
+               Taken : Storage_Count;
+            begin
+               loop
+                  Framing.Add
+                    (Item.Messages, Item.Fragment (Next .. Size), Taken,
+                     Result);
+                  Next := Next + Taken;
+                  Item.Pending := Size - Next + 1;
+                  exit when Result.Failed;
+                  Process_Messages (Item, Output, Last, Result);
+                  exit when Result.Failed or else Next > Size;
+                  if Framing.Room (Item.Messages) = 0 then
+                     Result := Failure (Internal_Error);
+                     exit;
+                  end if;
+               end loop;
+               Item.Pending := 0;
+            end;
             if Result.Failed then
                Fail (Item, Result.Alert, Output, Last);
             end if;

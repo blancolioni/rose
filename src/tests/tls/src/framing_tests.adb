@@ -195,6 +195,52 @@ procedure Framing_Tests is
       Framing.Reset (Reader);
       Framing.Add (Reader, (11, 0, 0, 12), Result);
       Check ("message: as long as the reader", Result, Success);
+
+      --  A record with the end of one message and the whole of the next,
+      --  which don't fit together: the reader takes what fits, and the
+      --  rest after the first message is taken (#2344).
+
+      declare
+         Taken   : Storage_Count;
+         First   : Storage_Array (1 .. 12);
+         Second  : Storage_Array (1 .. 6);
+         Tail    : constant Storage_Array :=
+                     (1 .. 6 => 16#AA#) & (20, 0, 0, 2, 16#BB#, 16#CC#);
+      begin
+         Framing.Reset (Reader);
+         Framing.Add (Reader, (11, 0, 0, 8, 1, 2), Taken, Result);
+         Check ("message: part, in parts", Result, Success);
+         Check ("message: part taken whole", Taken = 6);
+
+         Framing.Add (Reader, Tail, Taken, Result);
+         Check ("message: what fits", Result, Success);
+         Check ("message: as much as fits", Taken = 10);
+         Check ("message: first whole",
+                Framing.Has_Message (Reader)
+                and then Framing.Message_Length (Reader) = 12);
+         Framing.Take (Reader, First);
+         Check ("message: first taken", First,
+                (11, 0, 0, 8, 1, 2) & (1 .. 6 => 16#AA#));
+
+         Framing.Add (Reader, Tail (11 .. Tail'Last), Taken, Result);
+         Check ("message: the rest", Result, Success);
+         Check ("message: the rest taken", Taken = 2);
+         Check ("message: second whole",
+                Framing.Has_Message (Reader)
+                and then Framing.Message_Length (Reader) = 6);
+         Framing.Take (Reader, Second);
+         Check ("message: second taken", Second,
+                (20, 0, 0, 2, 16#BB#, 16#CC#));
+         Check ("message: none left", Framing.Is_Empty (Reader));
+
+         Framing.Reset (Reader);
+         Framing.Add (Reader, (1 .. 0 => 0), Taken, Result);
+         Check ("message: empty fragment, in parts", Result,
+                Failure (Unexpected_Message));
+         Framing.Add (Reader, (11, 0, 0, 13), Taken, Result);
+         Check ("message: too long, in parts", Result,
+                Failure (Internal_Error));
+      end;
    end Message_Checks;
 
    -------------------

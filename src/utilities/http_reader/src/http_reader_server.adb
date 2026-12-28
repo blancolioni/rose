@@ -553,6 +553,16 @@ package body Http_Reader_Server is
          Trusted => Rose.Clock.Realtime_Is_Trusted);
       Random.Private_Key := (others => 0);
       Free (Text);
+   exception
+      when others =>
+
+         --  A start that fails, before the handshake or in it, mustn't
+         --  leave the key share's private key behind (#2344).
+
+         Random.Private_Key := (others => 0);
+         Secret := (others => 0);
+         Free (Text);
+         raise;
    end Start_TLS;
 
    -----------
