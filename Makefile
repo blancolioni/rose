@@ -655,7 +655,7 @@ test-random:
 # the times to the first seed. The processor is QEMU's default for ARCH,
 # qemu32 or qemu64, with only those two added (ADR 0016, section 9).
 # test-boot runs the same checks on the default, which has neither. It
-# takes about five minutes, and CI runs it for i686.
+# takes about five minutes, and the nightly build runs it for i686.
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
