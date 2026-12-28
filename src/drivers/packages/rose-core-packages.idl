@@ -23,7 +23,7 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
           major in the folder of its package, such as
           language/leander/1, making the folder and any group folders
           above it that the library hasn't yet (ADR 0077, section 9).
-          A directory gives a folder's Linking_Directory only to whoever
+          A directory gives a folder's Full_Directory only to whoever
           made it, so init gives packages the folders that it made,
           such as rose/core, through Library_Admin, once, and deletes
           its cap. A command that asks for caps, a

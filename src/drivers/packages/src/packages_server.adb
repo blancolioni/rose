@@ -216,10 +216,11 @@ package body Packages_Server is
    --  the library itself: each one's path, such as "language/leander",
    --  its Linking_Directory, and whether the server made it. A package's
    --  major is linked into the folder of its package, which the server
-   --  makes, with any group folders above it, when it first needs it: the
-   --  directory gives a folder's Linking_Directory only to whoever made
-   --  it. Init gives the folders that it made through Library_Admin. A
-   --  folder that the server made goes again once it is empty.
+   --  makes, with any group folders above it, when it first needs it: a
+   --  directory gives a folder's Full_Directory only to whoever made it,
+   --  and the server keeps it narrowed to its Linking_Directory. Init
+   --  gives the folders that it made through Library_Admin. A folder that
+   --  the server made goes again once it is empty.
 
    --  The system's layer (ADR 0077, section 2).
 
@@ -738,7 +739,18 @@ package body Packages_Server is
                     .Writable_Directory_Object'Class :=
                       Parent.Create_Directory (Leaf);
                begin
-                  Made := Created.Writable_Directory_Cap;
+                  declare
+                     Full : constant Rose.Capabilities.Capability :=
+                       Created.Writable_Directory_Cap;
+                  begin
+
+                     --  The folder's Full_Directory, of which the server
+                     --  needs only the Linking_Directory (#2397).
+
+                     Made := Rose.System_Calls.Ancestor_Cap
+                       (Full, Linking.Linking_Directory_Interface);
+                     Rose.System_Calls.Delete_Cap (Full);
+                  end;
                end;
             end if;
          exception

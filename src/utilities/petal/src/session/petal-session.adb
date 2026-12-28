@@ -3029,7 +3029,7 @@ package body Petal.Session is
          return Rose.Capabilities.Capability;
       --  The Writable_Directory of the directory at Path below Parent,
       --  making each directory on the way that isn't there. A directory
-      --  that is made comes as its Linking_Directory (#2397), which petal
+      --  that is made comes as its Full_Directory (#2397), which petal
       --  deletes and asks for its Writable_Directory, so that a command's
       --  role is the same whichever launch made it.
 

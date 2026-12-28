@@ -39,7 +39,8 @@ is
      with Help => "the directory";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface, which its parent keeps";
-   Linking : out Files.Protecting_Directory
-     with Help => "the directory, with the rights to link directories into"
-                  & " it and to make its files read-only";
+   Linking : out Files.Full_Directory
+     with Help => "the directory, with every right: to link directories"
+                  & " into it, make its files read-only and change their"
+                  & " kinds";
 end Rose.Core.Directory;

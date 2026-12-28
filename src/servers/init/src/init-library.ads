@@ -33,11 +33,12 @@ package Init.Library is
       Linking         : out Rose.Capabilities.Capability);
    --  Launch a directory as a command, against init's own bank, with the
    --  table of kinds Kinds, or none if it is null (ADR 0047), and the
-   --  clock that Set_Clock gave, if it was called. Served
-   --  is its Writable_Directory, and Linking its Protecting_Directory,
-   --  the directory command's Served and Linking results (ADR 0036,
-   --  sections 7 and 8). Its Control is deleted, so the directory isn't
-   --  replaced by an update. Both are null if the launch fails.
+   --  clock that Set_Clock gave, if it was called. Served is its
+   --  Writable_Directory, and Linking its Full_Directory, which init uses
+   --  as its Protecting_Directory, the directory command's Served and
+   --  Linking results (ADR 0036, sections 7 to 9; #2397). Its Control is
+   --  deleted, so the directory isn't replaced by an update. Both are
+   --  null if the launch fails.
 
    Max_Path_Length : constant := 64;
    --  The longest path of a library file, as restore's parser has it.

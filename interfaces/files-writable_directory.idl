@@ -12,8 +12,10 @@ is
      (Name : String) return interface Files.Writable_Directory;
    --  The directory Name, made now, or the one that is there already. A
    --  directory server gives one that it makes as its
-   --  Files.Linking_Directory, which serves every operation of this
-   --  interface too: whoever makes a directory may link into it (#2397).
+   --  Files.Full_Directory, which serves every operation of this
+   --  interface too: whoever makes a directory holds every right to it,
+   --  to link into it, protect its files and change their kinds
+   --  (#2397).
 
    procedure Rename
      (From : String;

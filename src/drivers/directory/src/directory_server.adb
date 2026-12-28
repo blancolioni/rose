@@ -483,12 +483,12 @@ package body Directory_Server is
    --  the clock of the Clock_Service role, or null, which each entry is
    --  given too (ADR 0053, section 4).
 
-   Last_Linking : Rose.Capabilities.Capability :=
+   Last_Made : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
-   --  The Linking_Directory of the directory entry that was launched
-   --  last, which Create_Directory gives to whoever made it (#2397). The
-   --  reply takes a copy, and the next launch of a directory deletes
-   --  this one, so that the directory keeps one at most.
+   --  The Full_Directory of the directory entry that was launched last,
+   --  which Create_Directory gives to whoever made it (#2397). The reply
+   --  takes a copy, and the next launch of a directory deletes this one,
+   --  so that the directory keeps one at most.
 
    Created_Time  : Rose.Interfaces.Core.Units.Time := 0;
    Modified_Time : Rose.Interfaces.Core.Units.Time := 0;
@@ -903,15 +903,16 @@ package body Directory_Server is
       Served : constant Rose.Capabilities.Capability :=
         Add_Entry (Name, Rose.Interfaces.Files.Directory.Directory);
    begin
-      --  A directory made now is given as its Linking_Directory, which
-      --  serves every Writable_Directory operation as well, so that its
-      --  maker can link into it (#2397). One that was there already is
+      --  Whoever makes a directory holds every right to it: one made now
+      --  is given as its Full_Directory, which serves every operation of
+      --  its Writable_Directory, its Rekinding_Directory and its
+      --  Protecting_Directory (#2397). One that was there already is
       --  given as its Writable_Directory, as before.
 
       if Entry_Count > Before
-        and then Last_Linking /= Rose.Capabilities.Null_Capability
+        and then Last_Made /= Rose.Capabilities.Null_Capability
       then
-         return Directory_Clients.From_Cap (Last_Linking);
+         return Directory_Clients.From_Cap (Last_Made);
       end if;
       return Directory_Clients.From_Cap (Served);
    end Create_Directory;
@@ -1047,7 +1048,7 @@ package body Directory_Server is
 
       Served := The_Directory.Writable_Directory_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
-      Linking := The_Directory.Protecting_Directory_Cap;
+      Linking := The_Directory.Full_Directory_Cap;
    end Create_Server;
 
    ----------------------
@@ -1697,19 +1698,17 @@ package body Directory_Server is
                   Control          => Item.Control,
                   Linking          => Linking);
 
-               --  Whoever makes a directory may link into it, so
-               --  Create_Directory gives the child's Linking_Directory,
-               --  narrowed from its Protecting_Directory, which this
-               --  directory doesn't keep (#2397). Linking into this one is
-               --  another matter, through Add_Directory here (#1045).
+               --  Whoever makes a directory holds every right to it, so
+               --  Create_Directory gives the child's Full_Directory, the
+               --  directory command's Linking result, which this
+               --  directory keeps only until the next launch (#2397).
+               --  Linking into this one is another matter, through
+               --  Add_Directory here (#1045).
 
-               if Last_Linking /= Rose.Capabilities.Null_Capability then
-                  Rose.System_Calls.Delete_Cap (Last_Linking);
+               if Last_Made /= Rose.Capabilities.Null_Capability then
+                  Rose.System_Calls.Delete_Cap (Last_Made);
                end if;
-               Last_Linking :=
-                 Rose.System_Calls.Ancestor_Cap
-                   (Linking, Kinded.Linking_Directory_Interface);
-               Rose.System_Calls.Delete_Cap (Linking);
+               Last_Made := Linking;
             end;
             Item.Child.Open (Item.Served);
          end if;

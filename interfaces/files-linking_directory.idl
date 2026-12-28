@@ -1,9 +1,11 @@
 --  A directory, with the right to link into it a directory that it didn't
 --  make (ADR 0036, section 7). The directory server serves it for every
---  directory, but only whoever launches a directory gets it: the
---  directory command's Linking result. Everyone else has the directory as
---  a Writable_Directory or narrower, so their trees have no links, and no
---  cycles, which a walker of a Tree couldn't see.
+--  directory, and gives it, within the Full_Directory, to whoever
+--  launches a directory, as the directory command's Linking result, and
+--  to whoever makes one with Create_Directory (ADR 0036, section 9;
+--  #2397). A linked directory is an entry like any other; a holder that
+--  links an ancestor in makes a cycle in its own tree, which a walker of
+--  a Tree can't see.
 
 interface Files.Linking_Directory : Files.Writable_Directory is
 
