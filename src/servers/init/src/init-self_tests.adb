@@ -2352,7 +2352,7 @@ package body Init.Self_Tests is
       Layers.Remove (Layer, Test_Package, "1");
       Check ("refuses to remove a package", Layers.Has_Error);
 
-      --  Installs, from the library's rose-core-tests (#2193).
+      --  Installs, from the library's rose/core/tests (#2193).
 
       if Tests = Rose.Capabilities.Null_Capability then
          Check ("has the test packages", False);

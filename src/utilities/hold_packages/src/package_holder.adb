@@ -13,6 +13,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 package body Package_Holder is
 
    use type Rose.Capabilities.Capability;
+   use type Rose.Interfaces.Files.Directory.File_Kind;
 
    Context : Rose.Server.Server_Context;
 
@@ -21,9 +22,9 @@ package body Package_Holder is
    Listed       : constant String := Package_Name & " 1 1.0.0";
    Command      : constant String := "package-echo";
    Qualified    : constant String := "rose.core.package_test.package-echo";
-   Link_Name    : constant String := "rose-core-package-test-1";
+   Link_Path    : constant String := "rose/core/package-test/1";
    Archive_Name : constant String := "rose-core-package-test-1-1.0.0.zip";
-   Tests_Name   : constant String := "rose-core-tests";
+   Tests_Path   : constant String := "rose/core/tests";
    Made_Name    : constant String := "rose-core-package-test-1.0.0.zip";
    --  The test package, as scripts/make-test-packages makes it, the
    --  names that the packages server gives it, and where the library
@@ -61,13 +62,29 @@ package body Package_Holder is
    function Has_Library return Boolean;
    --  Whether the layer gives the package's library.
 
+   function Has_Path (Path : String) return Boolean;
+   --  Whether the library has the directory Path, such as
+   --  rose/core/package-test/1, reached a name at a time (ADR 0077,
+   --  section 9; #2397).
+
+   procedure With_Path
+     (Parent  : in out Rose.Interfaces.Files.Directory
+                  .Directory_Object'Class;
+      Path    : String;
+      Process : not null access procedure
+        (Directory : in out Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class);
+      Found   : out Boolean);
+   --  Call Process with the directory at Path below Parent, if it has
+   --  one, and say whether it did.
+
    function Is_Listed return Boolean;
    --  Whether the layer lists the test package, as Listed. It lists the
    --  packages that the install list installed too (#2079).
 
    function Reinstalled return Boolean;
    --  Install the test package again, from the library's
-   --  rose-core-tests, so that test-boot finds it installed, and petal
+   --  rose/core/tests, so that test-boot finds it installed, and petal
    --  binding its command's roles to the package's directories (#2078).
 
    procedure Report (Failure : String);
@@ -126,6 +143,23 @@ package body Package_Holder is
          return False;
    end Has_Library;
 
+   --------------
+   -- Has_Path --
+   --------------
+
+   function Has_Path (Path : String) return Boolean is
+      Found : Boolean;
+
+      procedure Nothing
+        (Directory : in out Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class)
+      is null;
+
+   begin
+      With_Path (Library, Path, Nothing'Access, Found);
+      return Found;
+   end Has_Path;
+
    ---------------
    -- Is_Listed --
    ---------------
@@ -152,30 +186,37 @@ package body Package_Holder is
    -----------------
 
    function Reinstalled return Boolean is
-      Tests_Index : constant Natural := Library.Find_Entry (Tests_Name);
-   begin
-      if Tests_Index = 0 then
-         return False;
-      end if;
+      Installed : Boolean := False;
+      Found     : Boolean;
 
-      declare
-         Tests : Rose.Interfaces.Files.Directory.Directory_Object'Class :=
-           Library.Get_Directory (Tests_Index);
+      procedure Install
+        (Tests : in out Rose.Interfaces.Files.Directory
+                   .Directory_Object'Class);
+
+      -------------
+      -- Install --
+      -------------
+
+      procedure Install
+        (Tests : in out Rose.Interfaces.Files.Directory
+                   .Directory_Object'Class)
+      is
          Index : constant Natural := Tests.Find_Entry (Made_Name);
       begin
-         if Index = 0 then
-            return False;
+         if Index /= 0 then
+            declare
+               Archive : Rose.Interfaces.Files.File.File_Object'Class :=
+                 Tests.Get_Ordinary_File (Index);
+            begin
+               Packages.Install (Archive);
+               Installed := True;
+            end;
          end if;
+      end Install;
 
-         declare
-            Archive : Rose.Interfaces.Files.File.File_Object'Class :=
-              Tests.Get_Ordinary_File (Index);
-         begin
-            Packages.Install (Archive);
-         end;
-      end;
-
-      return Is_Listed;
+   begin
+      With_Path (Library, Tests_Path, Install'Access, Found);
+      return Found and then Installed and then Is_Listed;
    end Reinstalled;
 
    ------------
@@ -211,7 +252,7 @@ package body Package_Holder is
          Report ("its command was not found");
       elsif not Has_Library then
          Report ("its library was not found");
-      elsif Library.Find_Entry (Link_Name) = 0 then
+      elsif not Has_Path (Link_Path) then
          Report ("its library was not linked");
       elsif Archives.Find_Entry (Archive_Name) = 0 then
          Report ("its archive was not there");
@@ -223,7 +264,7 @@ package body Package_Holder is
             Report ("removed, but its command was found");
          elsif Has_Library then
             Report ("removed, but its library was found");
-         elsif Library.Find_Entry (Link_Name) /= 0 then
+         elsif Has_Path (Link_Path) then
             Report ("removed, but its library was still linked");
          elsif Archives.Find_Entry (Archive_Name) /= 0 then
             Report ("removed, but its archive was left");
@@ -246,5 +287,55 @@ package body Package_Holder is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ---------------
+   -- With_Path --
+   ---------------
+
+   procedure With_Path
+     (Parent  : in out Rose.Interfaces.Files.Directory
+                  .Directory_Object'Class;
+      Path    : String;
+      Process : not null access procedure
+        (Directory : in out Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class);
+      Found   : out Boolean)
+   is
+      Slash : Natural := 0;
+   begin
+      for I in Path'Range loop
+         if Path (I) = '/' then
+            Slash := I;
+            exit;
+         end if;
+      end loop;
+
+      declare
+         Name  : constant String :=
+           (if Slash = 0 then Path else Path (Path'First .. Slash - 1));
+         Index : constant Natural := Parent.Find_Entry (Name);
+      begin
+         Found := False;
+         if Index = 0
+           or else Parent.Entry_File_Kind (Index)
+             /= Rose.Interfaces.Files.Directory.Directory
+         then
+            return;
+         end if;
+
+         declare
+            Child : Rose.Interfaces.Files.Directory.Directory_Object'Class :=
+              Parent.Get_Directory (Index);
+         begin
+            if Slash = 0 then
+               Process (Child);
+               Found := True;
+            else
+               With_Path
+                 (Child, Path (Slash + 1 .. Path'Last), Process, Found);
+            end if;
+         end;
+      end;
+   end With_Path;
 
 end Package_Holder;

@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-14
 - **Related:** #938 (this decision), #929 (the system directory, which this blocks), [ADR 0003](0003-directories-files-and-users.md) (directories, files and users), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory and special files, whose section 3 this amends), [ADR 0031](0031-updating-an-installation.md) (the interfaces freeze with 0.4.0)
-- **Amended by:** #1121, where an ordinary file can be read-only (section 8)
+- **Amended by:** #1121, where an ordinary file can be read-only (section 8); #2397, where a directory's maker holds every right to it (section 9)
 
 ## Context
 
@@ -136,6 +136,16 @@ end Protecting_Directory;
 - **Petal binds by what the entry gives** (ADR 0012, section 6). It asks for the writable file, and for a read-only entry it gets the `File`, so kilo opens `//system/version` as a viewer.
 
 **Open question:** should a user be able to make their own files read-only, protecting them from the views they hand to commands? That would need `Make_Read_Only` lower down, on something a `Writable_Directory` holder has, and is left for a real use.
+
+### 9. Whoever makes a directory holds every right to it (#2397)
+
+Amends sections 7 and 8. A directory's maker used to get it as a `Writable_Directory`, and only init and the directory's parent, which launch it, held its `Linking` result. The packages server needs to make a package's folders in the library and link majors into them (ADR 0077, section 9), and nothing about a directory that someone has made needs protecting from them.
+
+- **`Create_Directory` gives a directory that it makes as its `Files.Full_Directory`,** which has every right: to write, to link directories in, to make files read-only, and to change files' kinds (ADR 0047, ADR 0074). One that is there already comes as its `Writable_Directory`, as before. The directory command's `Linking` result is the `Full_Directory` too.
+- **No access is gained.** Linking needs a cap to the directory being linked in, which its holder has already, and `Make_Read_Only` reaches only the files of the directory that its holder made. A holder narrows the cap to the rights it uses, as the packages server keeps `Linking_Directory`, and hands others narrower views, as petal gives a command its state directory's `Writable_Directory`.
+- **A linked directory is an entry like any other.** It isn't a pointer to somewhere else, and a walker can't, and shouldn't, tell it from a directory that the parent launched: `//library` links packages' trees in, and they are walked as the rest of the library is.
+- **Cycles are possible within a tree that its holder controls.** Making one needs the `Full_Directory` of a directory and a writable cap on one of its ancestors: its holder folds its own tree back on itself, and changes nobody else's. Section 7's guarantee that trees have no cycles no longer holds for them. Code that has to finish whatever it is given, such as a walker of a `Tree` that copies or backs up, should bound its depth; #2407 proposes one walker for all of them, which also uses identifiers that directories give, so that it enters each directory once.
+- **Section 8's open question** is answered for the directories a user makes: they can make their files read-only.
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """make-contract-zip OUTPUT: write the zip archive of run_self_tests'
 contract test (ADR 0074, implementation step 5; #1932),
-//library/rose-core-tests/contract.zip.
+//library/rose/core/tests/contract.zip.
 
 The test checks the same tree in a directory, in a file of the zip kind
 and in a view of an ordinary file, so the tree's contents are made by

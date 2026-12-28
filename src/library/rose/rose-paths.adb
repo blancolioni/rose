@@ -162,8 +162,8 @@ package body Rose.Paths is
 
    function Package_Directory (Package_Name : String) return String
      renames Rose.Libraries.Package_Directory;
-   --  The name of a package's directory in the library: Package_Name in
-   --  lower case, with "-" for "." (ADR 0040, section 2).
+   --  The path of a package's directory in the library: Package_Name in
+   --  lower case, with "/" for "." (ADR 0077, section 9).
 
    procedure Find_Library
      (Full      : String;
@@ -171,8 +171,10 @@ package body Rose.Paths is
       Item      : out Handle_Access;
       Last      : out Natural);
    --  For the full name Full, whose //name ends at Root_Last, the library
-   --  role's directory that its next segment names, or null. Last is
-   --  where that segment ends, or 0 if Full has none.
+   --  role's directory that its next segments name, the most of them that
+   --  name one, as language/raven, or null. Last is where those segments
+   --  end, or the next segment if none names one, or 0 if Full has
+   --  none.
 
    --------------
    -- Add_Name --
@@ -733,6 +735,7 @@ package body Rose.Paths is
       Last      : out Natural)
    is
       First    : constant Positive := Root_Last + 2;
+      Stop     : Positive := First;
       Position : Library_Maps.Cursor;
    begin
       Item := null;
@@ -742,17 +745,28 @@ package body Rose.Paths is
          return;
       end if;
 
-      --  Full has no empty segment, so the next one has a character.
+      --  Full has no empty segment, so each one has a character. A
+      --  package's path has a segment for each part of its name (ADR
+      --  0077, section 9), so each longer run of segments is tried.
 
-      Last := First;
-      while Last < Full'Last and then Full (Last + 1) /= '/' loop
-         Last := Last + 1;
+      loop
+         while Stop < Full'Last and then Full (Stop + 1) /= '/' loop
+            Stop := Stop + 1;
+         end loop;
+
+         if Last = 0 then
+            Last := Stop;
+         end if;
+
+         Position := Libraries.Find (Full (First .. Stop));
+         if Library_Maps.Has_Element (Position) then
+            Item := Library_Maps.Element (Position);
+            Last := Stop;
+         end if;
+
+         exit when Stop >= Full'Last;
+         Stop := Stop + 2;
       end loop;
-
-      Position := Libraries.Find (Full (First .. Last));
-      if Library_Maps.Has_Element (Position) then
-         Item := Library_Maps.Element (Position);
-      end if;
    end Find_Library;
 
    ---------------------

@@ -5,7 +5,7 @@
 # only to change them. It needs OpenSSL 3.4 or later, for fixed dates.
 #
 #   ca.pem       the test CA, which the boot test trusts: the install
-#                copies it to //library/rose-core-tests/tls-fixture-ca.pem
+#                copies it to //library/rose/core/tests/tls-fixture-ca.pem
 #   good.pem     good.test, under the test CA, until 2049
 #   expired.pem  expired.test, under the test CA, which expired in 2021
 #   unknown.pem  unknown.test, under another CA, which isn't kept

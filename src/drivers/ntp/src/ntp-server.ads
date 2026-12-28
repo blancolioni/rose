@@ -59,9 +59,9 @@ package NTP.Server is
    --  Replaceable cap, Control. Cap_Set_Service is the cap set server's
    --  Constructor, for the handover; Hosts_Cap and Status_Cap are net's
    --  Remote_Hosts and Status, Resolver_Cap dns's Resolver, Clock_Sync_Cap
-   --  the clock's Clock_Sync, Library_Cap the library's rose-core
+   --  the clock's Clock_Sync, Library_Cap the library's rose/core
    --  directory, read-only, whose ntp-servers file is the default list,
-   --  and Settings_Cap its rose-core/settings, writable, whose
+   --  and Settings_Cap its rose/core/settings, writable, whose
    --  ntp-servers file, if there is one, replaces it. Admin is the
    --  Time.Time_Servers_Admin that writes that file.
 

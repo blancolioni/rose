@@ -340,7 +340,7 @@ A library role, such as \code{Language.Raven\_Library} & The directory \code{//l
 \code{Session\_Observer\_Service} & A new observer of petal's own bank, from \code{observe}, which sees petal and its commands. Petal releases it when the command ends (see Section~\ref{observing}). \\
 \code{User\_Observer\_Service} & A new observer of the user's bank, which sees every session of the user's. Petal gets it from \code{observe}, for the token that the session's \code{User} gives, and releases it when the command ends (see Section~\ref{observing}). \\
 \code{System\_Statistics\_Service} & The whole system's totals, from \code{observe} (see Section~\ref{observing}). \\
-\code{Zone\_Service} & The zone that the user's setting names, the one-line file \code{//home/package-state/rose-core/settings/time-zone}, such as \code{Europe/Amsterdam}. Without the setting, or if it names no zone, the system's zone, and petal says once that the setting names no zone (\adr{0079}, sections 3 and 5; \issue{2158}). Petal reads the setting at each launch of a command with the role, so a change applies to the next one, and a command that is running keeps its zone. Null on a system without \code{zones}, which leaves the command's local time UTC. \\
+\code{Zone\_Service} & The zone that the user's setting names, the one-line file \code{//home/package-state/rose/core/settings/time-zone}, such as \code{Europe/Amsterdam}. Without the setting, or if it names no zone, the system's zone, and petal says once that the setting names no zone (\adr{0079}, sections 3 and 5; \issue{2158}). Petal reads the setting at each launch of a command with the role, so a change applies to the next one, and a command that is running keeps its zone. Null on a system without \code{zones}, which leaves the command's local time UTC. \\
 \code{Zones\_Service} & \code{zones}'s \code{Time.Zones}, from which a command gets any zone, or null on a system without \code{zones}. \\
 \code{Installed\_Service} & The packages server's \code{Packages.Installed}, read-only, which lists the installed packages and gives their libraries (\adr{0077}; \issue{2078}). Null on a system without \code{packages}. \\
 \code{Random\_Service} & The \code{random} driver's \code{Entropy.Random}, which reads random bytes good enough for secrets once it has been seeded, and refuses until then (\adr{0016}; \issue{1874}). Null on a system without \code{random}, and petal still runs the command. \\
@@ -485,10 +485,10 @@ Europe/Amsterdam CET +01:00
 \end{lstlisting}
 
 \begin{itemize}
-\item \code{zone NAME} sets the user's zone, in \code{//state/settings/time-zone}, the package state of \code{rose-core}, which petal reads at the next launch (see Section~\ref{roles}). A command that is running keeps its zone.
+\item \code{zone NAME} sets the user's zone, in \code{//state/settings/time-zone}, the package state of \code{Rose.Core}, which petal reads at the next launch (see Section~\ref{roles}). A command that is running keeps its zone.
 \item NAME is a zone's name, matched exactly, as \code{Europe/Amsterdam}. A name that isn't a zone is refused: \code{zone: there is no zone called Europe/Atlantis: zone --list writes their names}.
 \item \code{zone --list} writes the name of every zone, one to a line, in the order of their names' bytes, and \code{zone --list AREA} those in an area, as \code{zone --list Europe}.
-\item \code{zone --system} writes the system's zone, which a session without a setting of its user's has, and \code{zone --system NAME} sets it. That writes the library's \code{rose-core/settings/time-zone}, through the \code{Time.Zones\_Admin} interface of \code{zones} (see Section~\ref{_zones}), which the rights broker grants as \code{Zones\_Admin\_Service} in the category \code{time}. The role is optional, so \code{zone} runs without \code{sudo}, and only setting the system's zone needs it:
+\item \code{zone --system} writes the system's zone, which a session without a setting of its user's has, and \code{zone --system NAME} sets it. That writes the library's \code{rose/core/settings/time-zone}, through the \code{Time.Zones\_Admin} interface of \code{zones} (see Section~\ref{_zones}), which the rights broker grants as \code{Zones\_Admin\_Service} in the category \code{time}. The role is optional, so \code{zone} runs without \code{sudo}, and only setting the system's zone needs it:
 \end{itemize}
 
 \begin{lstlisting}
@@ -497,7 +497,7 @@ petal: zone: setting the system's zone needs sudo time
 petal> sudo time zone --system Europe/Amsterdam
 \end{lstlisting}
 
-There is no way yet to remove the user's setting but to remove the file, \code{package-state/rose-core/settings/time-zone} in the home directory.
+There is no way yet to remove the user's setting but to remove the file, \code{package-state/rose/core/settings/time-zone} in the home directory.
 
 \subsection{\code{florist}: Packages}
 \label{_florist}
@@ -570,7 +570,7 @@ Units are scaled to three significant figures, and a string longer than 40 chara
 Times are written in the user's zone, the one that petal gives a command with the \code{Time.Zone\_Service} role (\adr{0079}, section 7; \issue{2159}), and a table whose zone isn't UTC ends with a line that names it, once:
 
 \begin{lstlisting}
-petal> list //library/time-zones | columns name,modified
+petal> list //library/time/zones | columns name,modified
 name                              modified
 Africa                            2025-12-31
 ...

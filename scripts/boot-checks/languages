@@ -1,6 +1,6 @@
 echo == raven
-list //library/language-raven/scheme
-cat //library/language-raven/scheme/base.scm
+list //library/language/raven/scheme
+cat //library/language/raven/scheme/base.scm
 echo == hac
 hac -d //library/samples/hac greet.adb Rose
 hac -v 1 -c -d //library/samples/hac greet.adb
@@ -11,4 +11,4 @@ hac -v 1 -c round_trip.adb
 hac no_such_program.adb
 hac -d //library/samples/hac pause.adb
 echo == leander
-leander -d //library/rose-core-tests/boot-checks --main Smoke.hs
+leander -d //library/rose/core/tests/boot-checks --main Smoke.hs

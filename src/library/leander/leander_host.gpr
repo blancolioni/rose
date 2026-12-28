@@ -2,7 +2,7 @@
 --  Leander and Skit sources as leander.gpr builds for Rose, with Skit's
 --  Tagged_32 representation as there. It compiles Leander's standard
 --  library to images, which the install puts beside the sources in
---  library/language-leander/modules. leander_binding writes the Ada
+--  library/language/leander/modules. leander_binding writes the Ada
 --  binding of a module, as leander --ada-binding does: trellis's, of
 --  Trellis.Host (ADR 0065). The top-level Makefile's host-leander
 --  target builds them, and trellis's host tests use this project's

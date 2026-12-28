@@ -92,8 +92,9 @@ package Rose.Paths is
      (Package_Name : String;
       Cap          : Rose.Capabilities.Capability);
    --  Keep Cap, the directory of a library role (ADR 0062), as
-   --  //library/<package>: Package_Name in lower case, with "-" for ".",
-   --  as Language.Raven gives //library/language-raven. It is read-only.
+   --  //library/<package>: Package_Name in lower case, with "/" for ".",
+   --  as Language.Raven gives //library/language/raven (ADR 0077, section
+   --  9). It is read-only.
    --  Given again for the same package, the new cap replaces the old. A
    --  null Cap is ignored. The cap stays the caller's: it is never
    --  deleted here. Rose.Command_Line.Launch.Use_Library calls this for

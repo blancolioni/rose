@@ -44,7 +44,7 @@ replaceable_test text_file_test directories_test code_point_test"
 
 # What a text-only install leaves out: display_only in the install list.
 DISPLAY_PROGRAMS="trellis window-terminal dial label button notes
-display/README rose-core-demos/notes.html"
+display/README rose/core/demos/notes.html"
 
 [ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
 qemu-img create -f raw "$DISK" "${ROSE_TEST_DISK_SIZE:-6G}" > /dev/null

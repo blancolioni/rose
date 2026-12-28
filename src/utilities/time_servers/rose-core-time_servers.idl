@@ -6,9 +6,9 @@ command Rose.Core.Time_Servers
           each: the network's (DHCP option 42), and then the
           administrator's list or the default list (ADR 0072, section
           5). With SERVERS, it makes them the administrator's list,
-          //library/rose-core/settings/ntp-servers, which ntp asks after
+          //library/rose/core/settings/ntp-servers, which ntp asks after
           the network's in place of the default list,
-          //library/rose-core/ntp-servers. A server is a name or an
+          //library/rose/core/ntp-servers. A server is a name or an
           address, which a colon and a port follow if it isn't NTP's,
           123, as 10.0.2.2:41231. With --default, it removes the
           administrator's list, and ntp asks the default list again.

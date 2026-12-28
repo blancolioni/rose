@@ -1,7 +1,8 @@
 --  A directory, with the rights to link directories into it and to make
 --  its files read-only (ADR 0036, sections 7 and 8; #1121). The directory
---  server serves it for every directory, but only whoever launches a
---  directory gets it: the directory command's Linking result.
+--  server serves it for every directory, and gives it, within the
+--  Full_Directory, to whoever launches or makes a directory (ADR 0036,
+--  section 9; #2397).
 
 interface Files.Protecting_Directory : Files.Linking_Directory is
 

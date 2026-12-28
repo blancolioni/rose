@@ -1,5 +1,5 @@
 /* The look of notes (#1677), over Rose.UI's default stylesheet,
-   //library/ui-html/default.css, which gives every control its own.
+   //library/ui/html/default.css, which gives every control its own.
 
    test-screen counts the pixels of the header's colour, and of a chosen
    note's, which nothing else on the screen draws: change them there

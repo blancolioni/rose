@@ -600,7 +600,7 @@ package body Scheme_Server is
       VM.Evaluate (Standard_Libraries);
       if VM.Forms_Abandoned > 0 then
          Fail ("Raven's Scheme libraries didn't load from "
-               & "//library/language-raven");
+               & "//library/language/raven");
       end if;
 
       VM.Set_Step_Limit (Step_Limit);

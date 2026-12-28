@@ -19,12 +19,19 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
           level and the target, and that what it needs is installed. It
           then installs each command in exec, adds the package to the
           table, which is when lookups first find it, and links the
-          archive's library tree into the library as
-          <package>-<major>, read-only. A command that asks for caps, a
+          archive's library tree into the library, read-only, as its
+          major in the folder of its package, such as
+          language/leander/1, making the folder and any group folders
+          above it that the library hasn't yet (ADR 0077, section 9).
+          A directory gives a folder's Full_Directory only to whoever
+          made it, so init gives packages the folders that it made,
+          such as rose/core, through Library_Admin, once, and deletes
+          its cap. A command that asks for caps, a
           major that is installed already, and a package of the same name
           from another key are refused for now. Remove takes a package
           out again, unless another package needs it: its commands are
-          retired, its library directory is unlinked, and its archive is
+          retired, its library directory is unlinked, the folders that
+          packages made and that are now empty go, and its archive is
           deleted (section 6). An install that a restore interrupts
           before the package reached the table is undone.
 
@@ -35,7 +42,7 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
 
           The library's Linking_Directory lets packages delete any entry
           of the library, not only the directories that it linked in; it
-          deletes only those.
+          deletes only those, and the folders that it made.
 
           A new version of the program can take over from a running one
           (ADR 0032). Its state is the system's table of packages, with
@@ -54,6 +61,8 @@ is
      with Help => "the library, into which packages' libraries are linked";
    System : out Packages.Maintenance
      with Help => "the packages installed for everyone";
+   Library_Admin : out Packages.Library_Admin
+     with Help => "for init, to give the library's folders that it made";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface";
 end Rose.Core.Packages;

@@ -3,8 +3,8 @@ with NTP.Polling;
 package NTP.Server_Lists with Pure is
 
    --  The lists of time servers (ADR 0072, section 5): the default list,
-   --  //library/rose-core/ntp-servers (#1884), and the administrator's,
-   --  //library/rose-core/settings/ntp-servers (#1885), which replaces
+   --  //library/rose/core/ntp-servers (#1884), and the administrator's,
+   --  //library/rose/core/settings/ntp-servers (#1885), which replaces
    --  it. ntp asks their servers after the network's, always. Tested on
    --  the host.
    --

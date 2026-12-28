@@ -9,7 +9,7 @@ all: state_test
 # the interfaces it uses come from the userland library
 # (projects/user_library.gpr, #1067). It checks //state and //cache (ADR
 # 0060) for the boot test. Its library files, in library/, are installed
-# in library/rose-core-tests by the top Makefile.
+# in library/rose/core/tests by the top Makefile.
 
 state_test:
 	mkdir -p build/$(ARCH)/obj

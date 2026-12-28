@@ -7,8 +7,8 @@ command Rose.Core.NTP :
           NTP keeps the real time set from the network's time servers
           (ADR 0072). It asks the servers that net's Status gives (DHCP
           option 42) and then the administrator's list,
-          //library/rose-core/settings/ntp-servers, or if there is none
-          the default list, //library/rose-core/ntp-servers, a few at a
+          //library/rose/core/settings/ntp-servers, or if there is none
+          the default list, //library/rose/core/ntp-servers, a few at a
           time, over a datagram endpoint for each, which it opens on its
           own Remote_Hosts, or on the host that dns's Resolver gives for
           a name. When two or more agree, it corrects the clock through
@@ -29,7 +29,7 @@ command Rose.Core.NTP :
           Init launches it once, at the install (#1884), with net's
           Remote_Hosts and Status, dns's Resolver, the clock's Clock_Sync,
           which init gives no one else (ADR 0072, section 3), the
-          library's rose-core directory, and its rose-core/settings,
+          library's rose/core directory, and its rose/core/settings,
           writable, which zones writes too. The caps of ntp.driver are
           install caps, in fixed slots (src/drivers/ntp/src/
           ntp-server.ads), which an update keeps for the new version
@@ -58,9 +58,9 @@ command Rose.Core.NTP :
        Replaceable => NTP_Server
 is
    Library : in Files.Directory
-     with Help => "the library's rose-core directory, read-only";
+     with Help => "the library's rose/core directory, read-only";
    Settings : in Files.Writable_Directory
-     with Help => "the library's rose-core/settings, for the servers' list";
+     with Help => "the library's rose/core/settings, for the servers' list";
    Admin : out Time.Time_Servers_Admin
      with Help => "its Time_Servers_Admin, which sets the servers it asks";
    Control : out Processes.Replaceable

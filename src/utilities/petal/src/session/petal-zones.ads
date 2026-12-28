@@ -3,8 +3,8 @@ with Rose.Capabilities;
 package Petal.Zones is
 
    --  The session's time zone (ADR 0079, sections 3 and 5; #2158). The
-   --  user's zone is their rose-core setting settings/time-zone, in
-   --  home/package-state/rose-core (ADR 0042, section 7): a zone name,
+   --  user's zone is their Rose.Core setting settings/time-zone, in
+   --  home/package-state/rose/core (ADR 0042, section 7): a zone name,
    --  such as Europe/Amsterdam. Petal gives the zone to each command
    --  with the Time.Zone_Service role, and the zones process's
    --  Time.Zones to each command with the Time.Zones_Service role.

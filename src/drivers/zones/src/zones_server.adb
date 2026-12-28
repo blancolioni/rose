@@ -42,12 +42,16 @@ package body Zones_Server is
    package Zones_Root_Server renames Rose.Interfaces.Time.Zones.Server;
    package Admin_Server renames Rose.Interfaces.Time.Zones_Admin.Server;
 
-   Archive_Name : constant String := "time-zones";
+   Group_Name   : constant String := "time";
+   Archive_Name : constant String := "zones";
+   Archive_Path : constant String := Group_Name & "/" & Archive_Name;
    --  The tz database in the library (ADR 0079, section 2), a zip
-   --  archive of the zip kind (#2162). Its entry gives the archive's
-   --  Files.File, whose bytes zones reads with the zip library.
+   --  archive of the zip kind (#2162), time/zones, as the package
+   --  Time.Zones is named in the library (ADR 0077, section 9; #2397).
+   --  Its entry gives the archive's Files.File, whose bytes zones reads
+   --  with the zip library.
 
-   Setting_Path : constant String := "rose-core/settings/time-zone";
+   Setting_Path : constant String := "rose/core/settings/time-zone";
    --  The system's zone, in the library (ADR 0079, section 3).
 
    Default_Zone : constant String := "UTC";
@@ -80,7 +84,7 @@ package body Zones_Server is
    Settings_Directory : Rose.Interfaces.Files.Writable_Directory.Client
      .Writable_Directory_Client;
    Has_Settings       : Boolean := False;
-   --  The library's rose-core/settings, writable, which Rose.Paths names
+   --  The library's rose/core/settings, writable, which Rose.Paths names
    --  //zone-settings, so that Set_System_Zone writes the setting with
    --  Ada.Text_IO, which commits it when it closes the file.
 
@@ -420,8 +424,8 @@ package body Zones_Server is
    ------------------
 
    procedure Open_Archive is
-      Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
-      Index     : Natural;
+      Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Index   : Natural;
    begin
       if Archive.Is_Loaded then
          return;
@@ -429,48 +433,58 @@ package body Zones_Server is
          raise Constraint_Error with "zones: no library";
       end if;
 
-      Rose.Interfaces.Files.Directory.Client.Open (Directory, Library_Cap);
-      Index := Directory.Find_Entry (Archive_Name);
+      Rose.Interfaces.Files.Directory.Client.Open (Library, Library_Cap);
+      Index := Library.Find_Entry (Group_Name);
       if Index = 0 then
-         raise Constraint_Error with "zones: no " & Archive_Name;
+         raise Constraint_Error with "zones: no " & Archive_Path;
       end if;
 
       declare
-         File   : Rose.Interfaces.Files.File.File_Object'Class :=
-           Directory.Get_Ordinary_File (Index);
-         Size   : constant Ada.Streams.Stream_Element_Offset :=
-           Ada.Streams.Stream_Element_Offset (File.Size);
-         Bytes  : constant Bytes_Access :=
-           new Ada.Streams.Stream_Element_Array (1 .. Size);
-         Reader : Rose.Interfaces.Streams.Releasable_Reader
-           .Releasable_Reader_Object'Class := File.Open_Reader;
-         Next   : Ada.Streams.Stream_Element_Offset := 1;
-         Last   : Ada.Streams.Stream_Element_Offset;
+         Directory : Rose.Interfaces.Files.Directory.Directory_Object'Class
+           := Library.Get_Directory (Index);
       begin
-         Rose.Interfaces.Files.File.Client.Close
-           (Rose.Interfaces.Files.File.Client.File_Client (File));
-         while Next <= Size loop
-            declare
-               Chunk_Last : constant Ada.Streams.Stream_Element_Offset :=
-                 Ada.Streams.Stream_Element_Offset'Min
-                   (Size, Next + Read_Size - 1);
-            begin
-               Reader.Read (Bytes (Next .. Chunk_Last), Last);
-               exit when Last < Next;
-               Next := Last + 1;
-            end;
-         end loop;
-         Rose.Interfaces.Streams.Releasable_Reader.Client.Close
-           (Rose.Interfaces.Streams.Releasable_Reader.Client
-              .Releasable_Reader_Client (Reader));
-         if Next <= Size then
-            raise Constraint_Error with "zones: " & Archive_Name
-              & " ends early";
+         Index := Directory.Find_Entry (Archive_Name);
+         if Index = 0 then
+            raise Constraint_Error with "zones: no " & Archive_Path;
          end if;
 
-         Archive_Bytes := Bytes;
-         Archive_Stream := new DCF.Streams.Array_Zipstream (Archive_Bytes);
-         Archive.Load (Archive_Stream);
+         declare
+            File   : Rose.Interfaces.Files.File.File_Object'Class :=
+              Directory.Get_Ordinary_File (Index);
+            Size   : constant Ada.Streams.Stream_Element_Offset :=
+              Ada.Streams.Stream_Element_Offset (File.Size);
+            Bytes  : constant Bytes_Access :=
+              new Ada.Streams.Stream_Element_Array (1 .. Size);
+            Reader : Rose.Interfaces.Streams.Releasable_Reader
+              .Releasable_Reader_Object'Class := File.Open_Reader;
+            Next   : Ada.Streams.Stream_Element_Offset := 1;
+            Last   : Ada.Streams.Stream_Element_Offset;
+         begin
+            Rose.Interfaces.Files.File.Client.Close
+              (Rose.Interfaces.Files.File.Client.File_Client (File));
+            while Next <= Size loop
+               declare
+                  Chunk_Last : constant Ada.Streams.Stream_Element_Offset :=
+                    Ada.Streams.Stream_Element_Offset'Min
+                      (Size, Next + Read_Size - 1);
+               begin
+                  Reader.Read (Bytes (Next .. Chunk_Last), Last);
+                  exit when Last < Next;
+                  Next := Last + 1;
+               end;
+            end loop;
+            Rose.Interfaces.Streams.Releasable_Reader.Client.Close
+              (Rose.Interfaces.Streams.Releasable_Reader.Client
+                 .Releasable_Reader_Client (Reader));
+            if Next <= Size then
+               raise Constraint_Error with "zones: " & Archive_Path
+                 & " ends early";
+            end if;
+
+            Archive_Bytes := Bytes;
+            Archive_Stream := new DCF.Streams.Array_Zipstream (Archive_Bytes);
+            Archive.Load (Archive_Stream);
+         end;
       end;
    end Open_Archive;
 

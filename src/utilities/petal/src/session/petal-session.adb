@@ -482,7 +482,21 @@ package body Petal.Session is
    Null_Directory_Name : constant String := "null-directory";
    --  The null directory (ADR 0040, section 5), in the system directory.
 
-   function Package_Directory (Package_Name : String) return String;
+   function Open_Path
+     (Root : Directory_Access;
+      Path : String)
+      return Directory_Access;
+   --  A new client of the directory at Path below Root, such as
+   --  language/raven, reached one name at a time, at the rights of each,
+   --  or null if Root has no such directory (ADR 0077, section 9). The
+   --  caller closes it.
+
+   function Path_Grant
+     (Root : Directory_Access;
+      Path : String)
+      return Rose.Capabilities.Capability;
+   --  The read-only directory at Path below Root, as Open_Path finds it,
+   --  or the null cap.
    --  The name of a package's directory in package-state and in the
    --  library: Package_Name in lower case, with "-" for "." (ADR 0040,
    --  section 2).
@@ -2435,6 +2449,66 @@ package body Petal.Session is
       Opened := True;
    end Open_Kinded;
 
+   ---------------
+   -- Open_Path --
+   ---------------
+
+   function Open_Path
+     (Root : Directory_Access;
+      Path : String)
+      return Directory_Access
+   is
+      Current : Directory_Access := null;
+      First   : Positive := Path'First;
+   begin
+      if Root = null or else Path'Length = 0 then
+         return null;
+      end if;
+
+      loop
+         declare
+            Slash  : Natural := 0;
+         begin
+            for I in First .. Path'Last loop
+               if Path (I) = '/' then
+                  Slash := I;
+                  exit;
+               end if;
+            end loop;
+
+            declare
+               Name   : constant String :=
+                 Path (First .. (if Slash = 0 then Path'Last else Slash - 1));
+               Parent : constant Directory_Access :=
+                 (if Current = null then Root else Current);
+               Index  : constant Natural :=
+                 (if Name'Length = 0 then 0 else Entry_Index (Parent, Name));
+               Next   : Directory_Access := null;
+            begin
+               if Index /= 0
+                 and then Entry_Kind (Parent, Index)
+                   = Rose.Interfaces.Files.Directory.Directory
+               then
+                  Next := Child_Directory (Parent, Index);
+               end if;
+               if Current /= null then
+                  Close_Directory (Current);
+               end if;
+               Current := Next;
+            end;
+
+            if Current = null or else Slash = 0 then
+               return Current;
+            end if;
+            First := Slash + 1;
+         end;
+      end loop;
+   exception
+      when Invocation_Error =>
+         Close_Directory (Current);
+         return null;
+   end Open_Path;
+
    -----------------
    -- Open_Reader --
    -----------------
@@ -2789,27 +2863,6 @@ package body Petal.Session is
          return null;
    end Open_View;
 
-   -----------------------
-   -- Package_Directory --
-   -----------------------
-
-   function Package_Directory (Package_Name : String) return String is
-      Result : String (1 .. Package_Name'Length);
-   begin
-      for I in Package_Name'Range loop
-         declare
-            Ch : constant Character := Package_Name (I);
-         begin
-            Result (I - Package_Name'First + 1) :=
-              (if Ch = '.' then '-'
-               elsif Ch in 'A' .. 'Z'
-               then Character'Val (Character'Pos (Ch) + 32)
-               else Ch);
-         end;
-      end loop;
-      return Result;
-   end Package_Directory;
-
    -------------------------------
    -- Package_Installed_Library --
    -------------------------------
@@ -2906,8 +2959,9 @@ package body Petal.Session is
 
       Cap := Package_Installed_Library (Package_Name, Major);
       if Cap = Rose.Capabilities.Null_Capability then
-         Cap := Read_Only_Child
-           (Find_Directory (Library_Name), Package_Directory (Package_Name));
+         Cap := Path_Grant
+           (Find_Directory (Library_Name),
+            Rose.Packages.Names.Package_Path (Package_Name));
       end if;
       if Cap = Rose.Capabilities.Null_Capability then
          Cap := Read_Only_Child
@@ -2964,9 +3018,73 @@ package body Petal.Session is
       Home      : constant Directory_Access := Find_Directory (Home_Name);
       Directory : constant String :=
                     (if Major = ""
-                     then Package_Directory (Package_Name)
-                     else Rose.Packages.Names.Directory_Name
+                     then Rose.Packages.Names.Package_Path (Package_Name)
+                     else Rose.Packages.Names.Major_Path
                        (Package_Name, Major));
+
+      function Make_Path
+        (Parent : in out Rose.Interfaces.Files.Writable_Directory
+           .Writable_Directory_Object'Class;
+         Path   : String)
+         return Rose.Capabilities.Capability;
+      --  The Writable_Directory of the directory at Path below Parent,
+      --  making each directory on the way that isn't there. A directory
+      --  that is made comes as its Full_Directory (#2397), which petal
+      --  deletes and asks for its Writable_Directory, so that a command's
+      --  role is the same whichever launch made it.
+
+      ---------------
+      -- Make_Path --
+      ---------------
+
+      function Make_Path
+        (Parent : in out Rose.Interfaces.Files.Writable_Directory
+           .Writable_Directory_Object'Class;
+         Path   : String)
+         return Rose.Capabilities.Capability
+      is
+         Slash : Natural := 0;
+      begin
+         for I in Path'Range loop
+            if Path (I) = '/' then
+               Slash := I;
+               exit;
+            end if;
+         end loop;
+
+         declare
+            Name : constant String :=
+              (if Slash = 0 then Path else Path (Path'First .. Slash - 1));
+            Rest : constant String :=
+              (if Slash = 0 then "" else Path (Slash + 1 .. Path'Last));
+         begin
+            declare
+               Made : Rose.Interfaces.Files.Writable_Directory
+                 .Writable_Directory_Object'Class :=
+                   Parent.Create_Directory (Name);
+            begin
+               Rose.System_Calls.Delete_Cap (Made.Writable_Directory_Cap);
+            end;
+
+            declare
+               Child : Rose.Interfaces.Files.Writable_Directory
+                 .Writable_Directory_Object'Class :=
+                   Parent.Get_Writable_Directory (Parent.Find_Entry (Name));
+            begin
+               if Rest'Length = 0 then
+                  return Child.Writable_Directory_Cap;
+               end if;
+               declare
+                  Result : constant Rose.Capabilities.Capability :=
+                    Make_Path (Child, Rest);
+               begin
+                  Rose.System_Calls.Delete_Cap (Child.Writable_Directory_Cap);
+                  return Result;
+               end;
+            end;
+         end;
+      end Make_Path;
+
    begin
       if Home = null or else Home.Mode /= Writable_Mode
         or else Package_Name'Length = 0
@@ -2976,28 +3094,20 @@ package body Petal.Session is
       end if;
 
       --  Create_Directory gives the directory that is there already, so
-      --  the first launch makes both, and later ones find them. Making a
-      --  directory needs no commit.
+      --  the first launch makes package-state and the directories of the
+      --  package's path, and later ones find them. Making a directory
+      --  needs no commit.
 
       declare
-         Parent : Rose.Interfaces.Files.Writable_Directory
-           .Writable_Directory_Object'Class :=
-             Home.Writable_Client.Create_Directory (Package_State_Name);
+         Cap : constant Rose.Capabilities.Capability :=
+           Make_Path
+             (Home.Writable_Client, Package_State_Name & "/" & Directory);
       begin
-         declare
-            Child : Rose.Interfaces.Files.Writable_Directory
-              .Writable_Directory_Object'Class :=
-                Parent.Create_Directory (Directory);
-            Cap   : constant Rose.Capabilities.Capability :=
-              Child.Writable_Directory_Cap;
-         begin
-            Rose.System_Calls.Delete_Cap (Parent.Writable_Directory_Cap);
-            if Cap /= Rose.Capabilities.Null_Capability then
-               Found_Count := Found_Count + 1;
-               Found_Files (Found_Count) := Cap;
-            end if;
-            return Cap;
-         end;
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Found_Count := Found_Count + 1;
+            Found_Files (Found_Count) := Cap;
+         end if;
+         return Cap;
       end;
    exception
       when Invocation_Error =>
@@ -3178,6 +3288,59 @@ package body Petal.Session is
 
    function Path_Error return String is (Error_Text (1 .. Error_Last));
 
+   ----------------
+   -- Path_Grant --
+   ----------------
+
+   function Path_Grant
+     (Root : Directory_Access;
+      Path : String)
+      return Rose.Capabilities.Capability
+   is
+      Slash  : Natural := 0;
+   begin
+      for I in reverse Path'Range loop
+         if Path (I) = '/' then
+            Slash := I;
+            exit;
+         end if;
+      end loop;
+
+      declare
+         Leaf   : constant String :=
+           (if Slash = 0 then Path else Path (Slash + 1 .. Path'Last));
+         Parent : Directory_Access :=
+           (if Slash = 0 then Root
+            else Open_Path (Root, Path (Path'First .. Slash - 1)));
+         Index  : Natural := 0;
+         Result : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+      begin
+         if Parent /= null and then Leaf'Length > 0 then
+            begin
+               Index := Entry_Index (Parent, Leaf);
+               if Index /= 0
+                 and then Entry_Kind (Parent, Index)
+                   = Rose.Interfaces.Files.Directory.Directory
+               then
+
+                  --  The library is read-only all the way down (ADR 0050,
+                  --  section 3), and so is a state directory's view here.
+
+                  Result := Entry_Grant (Parent, Index, Read_Only_View);
+               end if;
+            exception
+               when Invocation_Error =>
+                  Result := Rose.Capabilities.Null_Capability;
+            end;
+         end if;
+         if Slash /= 0 then
+            Close_Directory (Parent);
+         end if;
+         return Result;
+      end;
+   end Path_Grant;
+
    ----------------------------
    -- Previous_Package_State --
    ----------------------------
@@ -3188,8 +3351,6 @@ package body Petal.Session is
       return Rose.Capabilities.Capability
    is
       Home   : constant Directory_Access := Find_Directory (Home_Name);
-      Prefix : constant String :=
-                 Rose.Packages.Names.Lower_Dashed (Package_Name) & "-";
       Best   : String (1 .. 64);
       Last   : Natural := 0;
       --  The major of the newest older state directory so far, which is
@@ -3198,8 +3359,8 @@ package body Petal.Session is
                  Rose.Capabilities.Null_Capability;
 
       procedure Consider (Name : String; Is_Directory : Boolean);
-      --  Keep the major of Name in Best, if Name is the state directory
-      --  of a major of the package before Major, and after Best's.
+      --  Keep Name in Best, if Name is the state directory of a major of
+      --  the package before Major, and after Best's.
 
       function Grant_Of
         (Parent : Directory_Access;
@@ -3214,26 +3375,16 @@ package body Petal.Session is
       procedure Consider (Name : String; Is_Directory : Boolean) is
       begin
          if Is_Directory
-           and then Name'Length > Prefix'Length
-           and then Name (Name'First .. Name'First + Prefix'Length - 1)
-             = Prefix
+           and then Name'Length <= Best'Length
+           and then Rose.Packages.Versions.Is_Major (Name)
+           and then Rose.Packages.Versions.Major_Less (Name, Major)
+           and then
+             (Last = 0
+              or else Rose.Packages.Versions.Major_Less
+                (Best (1 .. Last), Name))
          then
-            declare
-               Other : constant String :=
-                 Name (Name'First + Prefix'Length .. Name'Last);
-            begin
-               if Other'Length <= Best'Length
-                 and then Rose.Packages.Versions.Is_Major (Other)
-                 and then Rose.Packages.Versions.Major_Less (Other, Major)
-                 and then
-                   (Last = 0
-                    or else Rose.Packages.Versions.Major_Less
-                      (Best (1 .. Last), Other))
-               then
-                  Last := Other'Length;
-                  Best (1 .. Last) := Other;
-               end if;
-            end;
+            Last := Name'Length;
+            Best (1 .. Last) := Name;
          end if;
       end Consider;
 
@@ -3270,32 +3421,26 @@ package body Petal.Session is
       end if;
 
       --  A base command has no major, and so no older one. A package's
-      --  command looks in home/package-state for its package's older
-      --  majors, which petal never makes for it: only a major's own run
-      --  makes its directory, so one that is there is one that the user
-      --  has.
+      --  command looks in home/package-state/<package> for its package's
+      --  older majors, which petal never makes for it: only a major's own
+      --  run makes its directory, so one that is there is one that the
+      --  user has. The package's own directories, below its path, aren't
+      --  majors, and are passed over.
 
       if Home /= null
         and then Rose.Packages.Versions.Is_Major (Major)
       then
          declare
-            Index  : Natural;
-            States : Directory_Access;
+            States : Directory_Access :=
+              Open_Path
+                (Home,
+                 Package_State_Name & "/"
+                 & Rose.Packages.Names.Package_Path (Package_Name));
          begin
-            Index := Entry_Index (Home, Package_State_Name);
-            if Index /= 0
-              and then Entry_Kind (Home, Index)
-                = Rose.Interfaces.Files.Directory.Directory
-            then
-               States := Child_Directory (Home, Index);
-            end if;
             if States /= null then
                List_Entries (States, Consider'Access);
                if Last > 0 then
-                  Cap := Grant_Of
-                    (States,
-                     Rose.Packages.Names.Directory_Name
-                       (Package_Name, Best (1 .. Last)));
+                  Cap := Grant_Of (States, Best (1 .. Last));
                end if;
                Close_Directory (States);
             end if;

@@ -63,7 +63,7 @@ petal_says "leander --main Hello.hs" "^55" \
 # source of the same name with other contents has an image of its own,
 # and the first is still there for the source as it was.
 echo "Keeping images in the cache"
-cache=package-state/language-leander/cache/Hello
+cache=package-state/language/leander/cache/Hello
 petal_says "list $cache" "[0-9a-f]\{16\}\.skix" \
     "leander kept no image of Hello in its cache"
 petal_says "echo module Hello where > Hello.hs" "" "echo failed"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """make-sample-zip OUTPUT: write the zip archive that the boot checks
-retype (ADR 0074, section 8), //library/rose-core-tests/sample.zip.
+retype (ADR 0074, section 8), //library/rose/core/tests/sample.zip.
 
 It holds docs/readme.txt and hello.txt, deflated, with fixed times, so
 that the same archive is made on every build."""

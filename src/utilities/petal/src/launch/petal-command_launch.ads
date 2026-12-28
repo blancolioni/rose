@@ -17,7 +17,7 @@ package Petal.Command_Launch is
    --  Make petal's https scheme, after Set_Registry and the session's
    --  Set_System: from its Remote_Hosts and Resolver, as the http scheme
    --  is, and the default trust anchors, the Mozilla root bundle in
-   --  //library/rose-core/roots.pem (ADR 0071, section 3; #1866).
+   --  //library/rose/core/roots.pem (ADR 0071, section 3; #1866).
    --  Without a network, http, or the bundle, or if http refuses, petal
    --  has no https scheme, and refuses https words as it refuses any
    --  scheme it doesn't know.

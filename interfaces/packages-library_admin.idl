@@ -1,0 +1,21 @@
+--  The library's directories that init made at install, for the packages
+--  server (ADR 0077, section 9; #2397). A package's library is linked in
+--  below directories named for its package, language/leander/1, and the
+--  packages server can link into a directory only if it has the
+--  directory's Linking_Directory: one that it makes itself comes with it,
+--  as a directory's maker gets every right to it, and one that init made,
+--  such as rose/core, is given here. Init holds this alone, gives each
+--  directory that it made once the library is installed, and then deletes
+--  its cap. It goes once the base system's
+--  library trees are packages, and init makes none (#1504).
+
+interface Packages.Library_Admin is
+
+   procedure Add_Directory
+     (Path      : String;
+      Directory : interface Files.Linking_Directory);
+   --  The library's directory at Path, such as "rose/core", which init
+   --  made: the packages server may link packages' directories into it,
+   --  and never removes it. It fails if Path is empty.
+
+end Packages.Library_Admin;

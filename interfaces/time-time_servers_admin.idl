@@ -7,7 +7,7 @@ interface Time.Time_Servers_Admin is
    procedure Set_Servers (List : String);
    --  Make List the servers that ntp asks after the network's, in place
    --  of the default list, by writing
-   --  //library/rose-core/settings/ntp-servers. List is a list as that
+   --  //library/rose/core/settings/ntp-servers. List is a list as that
    --  file holds one: a server a line, each a name or address, which a
    --  colon and a port may follow, as 10.0.2.2:41231. An empty List
    --  removes the setting, and the default list is asked again. ntp

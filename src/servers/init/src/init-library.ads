@@ -33,11 +33,12 @@ package Init.Library is
       Linking         : out Rose.Capabilities.Capability);
    --  Launch a directory as a command, against init's own bank, with the
    --  table of kinds Kinds, or none if it is null (ADR 0047), and the
-   --  clock that Set_Clock gave, if it was called. Served
-   --  is its Writable_Directory, and Linking its Protecting_Directory,
-   --  the directory command's Served and Linking results (ADR 0036,
-   --  sections 7 and 8). Its Control is deleted, so the directory isn't
-   --  replaced by an update. Both are null if the launch fails.
+   --  clock that Set_Clock gave, if it was called. Served is its
+   --  Writable_Directory, and Linking its Full_Directory, which init uses
+   --  as its Protecting_Directory, the directory command's Served and
+   --  Linking results (ADR 0036, sections 7 to 9; #2397). Its Control is
+   --  deleted, so the directory isn't replaced by an update. Both are
+   --  null if the launch fails.
 
    Max_Path_Length : constant := 64;
    --  The longest path of a library file, as restore's parser has it.
@@ -105,7 +106,7 @@ package Init.Library is
      (Path : String)
       return Rose.Capabilities.Capability;
    --  A new cap on the Directory interface of the library's directory
-   --  Path, a package's, as language-raven, for a library role (ADR
+   --  Path, a package's, as language/raven, for a library role (ADR
    --  0062), or the null cap if the library has no such directory. The
    --  library is read-only all the way down to whoever gets the cap (ADR
    --  0050, section 3), as the Directory interface has no way to change
@@ -120,11 +121,25 @@ package Init.Library is
    --  The Writable_Directory of the library's directory Path, which is
    --  launched, empty, with the directories above it, if it isn't there,
    --  or the null cap if it can't be. The cap stays init's: a caller
-   --  sends it and doesn't delete it. Init gives zones rose-core/settings
+   --  sends it and doesn't delete it. Init gives zones rose/core/settings
    --  this way, for the system's zone (ADR 0079, section 8; #2161), and
    --  ntp, for the administrator's list of time servers (ADR 0072,
    --  section 5; #1885); nothing else that it launches gets a writable
    --  library directory.
+
+   procedure Give_Folders
+     (Admin   : Rose.Capabilities.Capability;
+      Console : Rose.Capabilities.Capability);
+   --  Give the packages server, through Admin, its Packages.Library_Admin,
+   --  the Linking_Directory of each directory below the library that init
+   --  has launched, with its path, so that it can link packages' libraries
+   --  into them, such as rose/core/package-test (ADR 0077, section 9;
+   --  #2397). A directory gives its Linking_Directory only to whoever
+   --  launched it, and the packages server makes the folders that it
+   --  needs below these. Init gives them once, when it starts the packages
+   --  server, after the install has copied the library: the packages come
+   --  last in the install's list. Admin stays the caller's. A refusal is
+   --  written to Console.
 
    procedure Give_System_Directory
      (Surface_Console : Rose.Capabilities.Capability;

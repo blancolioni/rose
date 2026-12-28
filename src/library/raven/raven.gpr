@@ -9,7 +9,7 @@ with "../../../rts/user/rose_rts.gpr";
 --  The sources are the git submodule raven/. Raven.Paths has two bodies
 --  upstream (blancolioni/raven#208), and Rose has its own, in src/, in
 --  place of both (#1524): it finds Raven's Scheme libraries in
---  //library/language-raven, the directory that the library role
+--  //library/language/raven, the directory that the library role
 --  Language.Raven_Library binds (ADR 0062). The top-level Makefile
 --  installs them there from raven/share/raven/libraries.
 --

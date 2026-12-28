@@ -14,6 +14,7 @@ echo == library
 list //system
 list //system/packages
 list //library
+list //library/rose/core/package-test
 list //library/stories
 echo changed > //library/stories/zork1.z3
 echo added > //library/added
@@ -22,19 +23,19 @@ echo == packages
 package-echo hello
 rose.core.package_test.package-echo hello
 package-probe
-list //home/package-state
-list //home/package-state/rose-core-package-test-1
+list //home/package-state/rose/core/package-test
+list //home/package-state/rose/core/package-test/1
 echo == florist-list
 sudo packages florist list
 echo == florist-install
-sudo packages florist install -y --archive //library/rose-core-tests/rose-core-package-needs-test-1.0.0.zip
+sudo packages florist install -y --archive //library/rose/core/tests/rose-core-package-needs-test-1.0.0.zip
 needs-echo hello from needs
 echo == florist-remove-needed
 sudo packages florist remove package_test
 echo == florist-missing
-sudo packages florist install -y --archive //library/rose-core-tests/rose-core-package-missing-test-1.0.0.zip
+sudo packages florist install -y --archive //library/rose/core/tests/rose-core-package-missing-test-1.0.0.zip
 echo == florist-declined
-echo n | sudo packages florist install --archive //library/rose-core-tests/rose-core-package-needs-test-1.0.0.zip
+echo n | sudo packages florist install --archive //library/rose/core/tests/rose-core-package-needs-test-1.0.0.zip
 echo == florist-no-sudo
 florist list
 echo == florist-remove
@@ -43,7 +44,7 @@ sudo packages florist list
 echo == florist-sources
 florist sources
 echo == florist-majors
-sudo packages florist install -y --archive //library/rose-core-tests/rose-core-package-test-2.0.0.zip
+sudo packages florist install -y --archive //library/rose/core/tests/rose-core-package-test-2.0.0.zip
 package-probe
 package-probe@1
 rose.core.package_test.package-probe@1

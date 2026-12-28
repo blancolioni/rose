@@ -30,7 +30,7 @@ package body Tests.Library_Roles is
       use Ada.Streams;
       use type Rose.Capabilities.Capability;
       Path     : constant String :=
-                   "//library/language-leander/modules/Prelude.hs";
+                   "//library/language/leander/modules/Prelude.hs";
       Expected : constant String := "module Prelude";
       File     : Ada.Streams.Stream_IO.File_Type;
       Buffer   : Stream_Element_Array (1 .. 1024);

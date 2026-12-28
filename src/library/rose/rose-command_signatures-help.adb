@@ -9,10 +9,6 @@ package body Rose.Command_Signatures.Help is
    procedure Put_Help (Item : Signature) is
       Name : constant String := Value (Item, Item.Name);
 
-      function Directory_Name (Package_Name : String) return String;
-      --  The name of the package's directory in the library: lower case,
-      --  with "-" for "." (ADR 0040, section 2).
-
       function Reaches_Files (Role : Role_Cap_Record) return Boolean
       is (Role.Kind in Package_State_Cap | Package_Library_Cap
                      | Previous_Package_State_Cap
@@ -55,7 +51,8 @@ package body Rose.Command_Signatures.Help is
 
       function Bound_To (Role : Role_Cap_Record) return String is
          Own_Package : constant String :=
-                         Directory_Name (Value (Item, Item.Package_Name));
+                         Rose.Packages.Names.Package_Path
+                           (Value (Item, Item.Package_Name));
       begin
          case Role.Kind is
             when Package_State_Cap =>
@@ -68,7 +65,7 @@ package body Rose.Command_Signatures.Help is
                --  the null directory (ADR 0077, section 9; #2084).
 
                return "//home/package-state/" & Own_Package
-                 & "-<older major>, read-only";
+                 & "/<older major>, read-only";
             when Library_Role_Cap =>
 
                --  A role with a major names that major's directory (ADR
@@ -78,12 +75,13 @@ package body Rose.Command_Signatures.Help is
 
                if Role.Major.Last >= Role.Major.First then
                   return "//library/"
-                    & Rose.Packages.Names.Directory_Name
+                    & Rose.Packages.Names.Major_Path
                         (Value (Item, Role.Library),
                          Value (Item, Role.Major));
                end if;
                return "//library/"
-                 & Directory_Name (Value (Item, Role.Library));
+                 & Rose.Packages.Names.Package_Path
+                     (Value (Item, Role.Library));
             when Current_Directory_Cap =>
                return "the current directory, read-only";
             when Current_Fixed_Directory_Cap =>
@@ -96,23 +94,6 @@ package body Rose.Command_Signatures.Help is
                return "";
          end case;
       end Bound_To;
-
-      --------------------
-      -- Directory_Name --
-      --------------------
-
-      function Directory_Name (Package_Name : String) return String is
-         Result : String := Package_Name;
-      begin
-         for Ch of Result loop
-            if Ch = '.' then
-               Ch := '-';
-            elsif Ch in 'A' .. 'Z' then
-               Ch := Character'Val (Character'Pos (Ch) + 32);
-            end if;
-         end loop;
-         return Result;
-      end Directory_Name;
 
       ---------------
       -- Role_Name --

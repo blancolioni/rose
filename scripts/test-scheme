@@ -62,7 +62,7 @@ log_in
 
 echo "Running Raven's Scheme test suite in scheme"
 mark=$(console_mark)
-type_text "cat //library/rose-core-tests/raven/test-suite.scm | scheme -q -s 0
+type_text "cat //library/rose/core/tests/raven/test-suite.scm | scheme -q -s 0
 "
 wait_for_console "^Tests: [0-9]*, Passed: [0-9]*, Failed: [0-9]*" 3600 \
     "$mark" || {

@@ -4,10 +4,10 @@
 --  exists if it opens, and a path's directory is what comes before its
 --  last '/'.
 --
---  Raven's Scheme libraries are installed in library/language-raven, and
+--  Raven's Scheme libraries are installed in library/language/raven, and
 --  a command that links Raven declares the library role
 --  Language.Raven_Library, which the run-time system names
---  //library/language-raven (ADR 0062). Without the role, reading
+--  //library/language/raven (ADR 0062). Without the role, reading
 --  (scheme base) there fails with Name_Error, which Raven reports as a
 --  failed import.
 
@@ -53,6 +53,6 @@ package body Raven.Paths is
    -------------------------
 
    function Installed_Libraries return String
-   is ("//library/language-raven");
+   is ("//library/language/raven");
 
 end Raven.Paths;

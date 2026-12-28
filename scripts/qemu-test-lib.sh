@@ -138,7 +138,7 @@ start_qemu () {
     fi
     if [ ! -f "$WORK/media-stick" ]; then
         sh "$HERE/make-media-stick" \
-            "$HERE/../build/library-generated/rose-core-tests/contract.zip" \
+            "$HERE/../build/library-generated/rose/core/tests/contract.zip" \
             "$WORK/media-stick"
     fi
     if [ -n "${PS2_TRACE:-}" ]; then

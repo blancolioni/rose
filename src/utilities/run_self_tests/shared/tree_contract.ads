@@ -11,7 +11,7 @@ package Tree_Contract is
    --  implementation step 5; #1932): a tree served as a directory must be
    --  a directory in full, whoever serves it, so the same checks run,
    --  unchanged, against the same tree wherever it is served. The tree is
-   --  the one in //library/rose-core-tests/contract.zip
+   --  the one in //library/rose/core/tests/contract.zip
    --  (scripts/make-contract-zip). run_self_tests' contract test checks
    --  it in a directory, a file of the zip kind and a view
    --  (Tests.Contract), and tree_contract on a USB stick in //media (ADR

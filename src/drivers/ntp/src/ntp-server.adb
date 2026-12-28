@@ -63,11 +63,11 @@ package body NTP.Server is
                         (Default_Server_1'Access, Default_Server_2'Access,
                          Default_Server_3'Access, Default_Server_4'Access);
    --  The defaults if the library has no list that ntp can read. The
-   --  install copies the same names to //library/rose-core/ntp-servers
+   --  install copies the same names to //library/rose/core/ntp-servers
    --  (#1884).
 
    List_Name : constant String := "ntp-servers";
-   --  The default list's file in the library's rose-core directory, and
+   --  The default list's file in the library's rose/core directory, and
    --  the administrator's in its settings (#1885), which replaces it.
 
    Settings_Name : constant String := "ntp-settings";
@@ -136,11 +136,11 @@ package body NTP.Server is
 
    Library : Rose.Capabilities.Capability :=
                Rose.Capabilities.Null_Capability;
-   --  The library's rose-core directory, read-only, or null.
+   --  The library's rose/core directory, read-only, or null.
 
    Settings     : Settings_Client.Writable_Directory_Client;
    Has_Settings : Boolean := False;
-   --  The library's rose-core/settings, writable, which Rose.Paths names
+   --  The library's rose/core/settings, writable, which Rose.Paths names
    --  //ntp-settings, if init gave it.
 
    Defaults        : NTP.Polling.Name_Array (1 .. NTP.Polling.Max_Servers);

@@ -31,6 +31,12 @@ package body Init.Library is
    --  the kernel target doesn't build, so init binds it by this id
    --  (#2080, #2206).
 
+   Add_Directory_Endpoint : constant Rose.Objects.Endpoint_Id :=
+     16#2F09_E211_FA8A_C178#;
+   --  The endpoint id of Packages.Library_Admin's Add_Directory, as
+   --  interfaces/endpoint-ids.txt lists it, which init binds by its id,
+   --  since the kernel target has no Library_Admin package (#2397).
+
    function Call_By_Id
      (Interface_Cap : Rose.Capabilities.Capability;
       Id            : Rose.Objects.Endpoint_Id;
@@ -78,11 +84,13 @@ package body Init.Library is
 
    Max_Directories : constant := 64;
    --  The library and the directories below it. Each is a process. A
-   --  test install has 32: the library itself; eight for the display's
-   --  settings and trellis's scripts; five for Leander's modules; eight
-   --  for rose-core-tests; three for Raven's Scheme libraries; two for
-   --  rose-core, with the system's zone setting (#2161); two for the
-   --  samples; and one each for rose-core-demos, stories and ui-html.
+   --  test install has 36: the library itself; the group directories
+   --  rose, language, ui and time (ADR 0077, section 9); eight for the
+   --  display's settings and trellis's scripts; five for Leander's
+   --  modules; eight for rose/core/tests; three for Raven's Scheme
+   --  libraries; two for rose/core, with the system's zone setting
+   --  (#2161); two for the samples; and one each for rose/core/demos,
+   --  stories and ui/html.
    --  Once these trees are installed as packages, whose libraries the
    --  packages server links in from their archives, init launches only
    --  the library, and the table goes (#1504).
@@ -612,6 +620,63 @@ package body Init.Library is
         (Console,
          "init: no display settings in the library" & Character'Val (10));
    end Give_Display_Settings;
+
+   ------------------
+   -- Give_Folders --
+   ------------------
+
+   procedure Give_Folders
+     (Admin   : Rose.Capabilities.Capability;
+      Console : Rose.Capabilities.Capability)
+   is
+      Operation : constant Rose.Capabilities.Capability :=
+        (if Admin = Rose.Capabilities.Null_Capability
+         then Rose.Capabilities.Null_Capability
+         else Rose.System_Calls.Bound_Cap (Admin, Add_Directory_Endpoint));
+   begin
+      if Operation = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console,
+            "init: packages has no Library_Admin" & Character'Val (10));
+         return;
+      end if;
+
+      for Item of Directories loop
+         if Item.Last > 0
+           and then Item.Protecting /= Rose.Capabilities.Null_Capability
+         then
+            declare
+
+               --  A Protecting_Directory interface cap gives its ancestor
+               --  Linking_Directory, as for Library_Linking.
+
+               Linking : constant Rose.Capabilities.Capability :=
+                 Rose.System_Calls.Ancestor_Cap
+                   (Item.Protecting,
+                    Rose.Interfaces.Files.Protecting_Directory
+                      .Linking_Directory_Interface);
+               Params  : aliased Rose.Invocation.Invocation_Record;
+            begin
+               if Linking /= Rose.Capabilities.Null_Capability then
+                  Rose.System_Calls.Initialize_Send (Params, Operation);
+                  Rose.System_Calls.Send_Text
+                    (Params, Item.Path (1 .. Item.Last));
+                  Rose.System_Calls.Send_Cap (Params, Linking);
+                  Rose.System_Calls.Invoke_Capability (Params);
+                  if Params.Control.Flags (Rose.Invocation.Error) then
+                     Init.Calls.Send_String
+                       (Console,
+                        "init: packages refused the library's "
+                        & Item.Path (1 .. Item.Last) & Character'Val (10));
+                  end if;
+                  Rose.System_Calls.Delete_Cap (Linking);
+               end if;
+            end;
+         end if;
+      end loop;
+
+      Rose.System_Calls.Delete_Cap (Operation);
+   end Give_Folders;
 
    ---------------------------
    -- Give_System_Directory --

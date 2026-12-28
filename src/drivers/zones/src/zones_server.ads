@@ -31,7 +31,7 @@ package Zones_Server is
       Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Keep Library, the library's Files.Directory, read-only, and
-   --  Settings, the Writable_Directory of its rose-core/settings, and
+   --  Settings, the Writable_Directory of its rose/core/settings, and
    --  attach Time.Zones, Time.Zones_Admin and any zones taken over, with
    --  the identifiers that the state had. Return the Time.Zones cap, the
    --  Time.Zones_Admin cap, Admin, and the Replaceable cap, Control.

@@ -14,7 +14,7 @@ procedure Rose.Core.Tests.State_Test
 is
 
    --  The run-time system reaches the roles itself, as //state and
-   --  //cache (ADR 0060), and as //library/rose-core-tests (ADR 0062).
+   --  //cache (ADR 0060), and as //library/rose/core/tests (ADR 0062).
    --  The command declares them so that petal gives them, and uses
    --  nothing else.
 
@@ -65,7 +65,7 @@ is
    procedure Expect_Error (Item : Change);
    --  Fail unless the change Item raises Use_Error.
 
-   Library_Root : constant String := "//library/rose-core-tests";
+   Library_Root : constant String := "//library/rose/core/tests";
    --  The package's directory, as a library role gives it (ADR 0062).
 
    type Library_Change is
@@ -76,7 +76,7 @@ is
    --  Fail unless the change Item, under //library, raises Use_Error.
 
    procedure Library_Part;
-   --  Read the package's library files through //library/rose-core-tests,
+   --  Read the package's library files through //library/rose/core/tests,
    --  which the library role Core.Tests_Library gives, list //library,
    --  and check that nothing there can be changed.
 
@@ -403,8 +403,8 @@ is
       --  go back to.
 
       Dirs.Set_Directory ("//library");
-      Check_Line ("rose-core-tests/Notes.txt", "library notes");
-      Dirs.Set_Directory ("rose-core-tests/modules");
+      Check_Line ("rose/core/tests/Notes.txt", "library notes");
+      Dirs.Set_Directory ("rose/core/tests/modules");
       Check_Line ("Greeting.txt", "library greeting");
       Check_Line ("../Notes.txt", "library notes");
    end Library_Part;

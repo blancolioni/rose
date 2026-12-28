@@ -12,7 +12,7 @@ procedure Rose.Core.Demos.Notes
 is
 
    --  The run-time system reaches the two directories itself, as
-   --  //library/ui-html, where Rose.UI finds its default stylesheet
+   --  //library/ui/html, where Rose.UI finds its default stylesheet
    --  (ADR 0062), and //state, where notes finds its page (ADR 0060).
    --  The command declares them so that petal gives them.
 

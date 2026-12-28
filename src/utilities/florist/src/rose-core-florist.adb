@@ -62,7 +62,7 @@ is
 
    System_Sources : constant String := "florist/settings/sources";
    --  The system's sources, in the package's library: the build
-   --  installs them in //library/rose-core (ADR 0077, section 7;
+   --  installs them in //library/rose/core (ADR 0077, section 7;
    --  #2389).
 
    User_Sources : constant String := "settings/florist/sources";

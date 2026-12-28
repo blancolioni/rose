@@ -2,7 +2,7 @@
 """make-sources: the system's package sources, which florist reads (ADR
 0077, section 7; #2389). They are installed configuration of florist
 (ADR 0042, section 5), in the library directory of its package,
-Rose.Core: library/rose-core/florist/settings/sources.
+Rose.Core: library/rose/core/florist/settings/sources.
 
     make-sources settings --output DIR --files FILE
                  [--release KEY...] [--nightly KEY]
@@ -40,7 +40,7 @@ spec = importlib.util.spec_from_file_location(
 package_format = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package_format)
 
-PACKAGE_DIR = "rose-core"
+PACKAGE_DIR = "rose/core"
 SETTINGS = PACKAGE_DIR + "/florist/settings/sources"
 
 ROSE_URL = "http://rose-os.org/packages/"

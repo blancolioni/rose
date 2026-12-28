@@ -50,7 +50,7 @@ package Init.Users is
       Admin           : out Rose.Capabilities.Capability);
    --  Launch the zones command, with the library, read-only, and
    --  Settings, the Writable_Directory of the library's
-   --  rose-core/settings, and return its Time.Zones (ADR 0079, section 4;
+   --  rose/core/settings, and return its Time.Zones (ADR 0079, section 4;
    --  #2156) and its Time.Zones_Admin, which sets the system's zone
    --  (section 8; #2161), or null caps if it can't be launched. Init
    --  gives Zones to the self tests, and later to the programs that have
@@ -89,9 +89,9 @@ package Init.Users is
    --  Entropy.Random; Hosts and Status, net's Remote_Hosts and Status;
    --  Resolver, dns's; and Clock_Sync, the clock's, which no one else is
    --  given (ADR 0072, section 3). Its argument Library is the library's
-   --  rose-core directory, read-only, whose ntp-servers file is the
+   --  rose/core directory, read-only, whose ntp-servers file is the
    --  default list, and Settings, which stays the caller's, the library's
-   --  rose-core/settings, writable, where it keeps the administrator's
+   --  rose/core/settings, writable, where it keeps the administrator's
    --  list (#1885). Admin is its Time.Time_Servers_Admin, which sets that
    --  list, or the null cap if a cap is missing, or ntp can't be
    --  launched. Its Replaceable result is deleted, as an update finds it
@@ -116,7 +116,8 @@ package Init.Users is
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       Archives        : out Rose.Capabilities.Capability;
-      Packages        : out Rose.Capabilities.Capability);
+      Packages        : out Rose.Capabilities.Capability;
+      Library_Admin   : out Rose.Capabilities.Capability);
    --  Launch a directory for the packages server's archives, with Kinds,
    --  the table of kinds, since each archive is a file of the zip kind,
    --  and the packages command, against a bank of its own below the
@@ -128,7 +129,10 @@ package Init.Users is
    --  Archives,
    --  which Create_System_Directory links in as packages, and the
    --  system's Packages.Maintenance, Packages, which init gives the
-   --  rights broker. Both are null if anything fails. Cap_Sets is the cap
+   --  rights broker, and its Packages.Library_Admin, Library_Admin, with
+   --  which init gives it the library's folders that it made, and then
+   --  deletes (#2397). All three are null if anything fails. Cap_Sets is
+   --  the cap
    --  set server's Constructor, its Cap_Set_Service role, with which an
    --  update can replace it. It keeps the layer's Commands.Lookup and
    --  Packages.Installed views for Find_Commands and Start_Supervisor
