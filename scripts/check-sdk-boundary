@@ -14,9 +14,9 @@ must:
 
 A unit of the application is one in the hand-written sources of any of
 its projects, or one that idle generates from an IDL file below the
-directory: games-delve-delve.idl gives Games.Delve.Delve and units that
-start with it, such as Games.Delve.Delve_Client, and their parents,
-Games.Delve and Games. The generated sources themselves (build/) aren't
+directory: game-delve-delve.idl gives Game.Delve.Delve and units that
+start with it, such as Game.Delve.Delve_Client, and their parents,
+Game.Delve and Game. The generated sources themselves (build/) aren't
 read, so the check needs no build: they with internal units, and that is
 the SDK's business, not the program's.
 

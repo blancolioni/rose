@@ -14,7 +14,7 @@ command Rose.Core.Florist
           system's packages.
 
           florist remove NAME removes a package, where NAME is its name,
-          Editors.Kilo, or the last part of it, kilo, and NAME@MAJOR
+          Editor.Kilo, or the last part of it, kilo, and NAME@MAJOR
           chooses a major when two are installed. A package that another
           one needs isn't removed, and florist names what needs it.
           florist list writes each package with its major and version, and
@@ -28,7 +28,7 @@ is
    Action : String
      with Help => "install, remove or list";
    Name : String := ""
-     with Help => "the package to remove, as kilo, Editors.Kilo or kilo@0.1";
+     with Help => "the package to remove, as kilo, Editor.Kilo or kilo@0.1";
    Archive : in Files.File := null
      with Short_Name => 'a',
           Help       => "the archive of the package to install";

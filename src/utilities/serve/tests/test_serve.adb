@@ -283,8 +283,8 @@ procedure Test_Serve is
                raise Serve_Packages.Read_Error;
             when Listed | No_Needs =>
                case Position is
-                  when 1 => return "Editors.Kilo 0.1 0.1.0";
-                  when 2 => return "Games.Aragain 0.3 0.3.0";
+                  when 1 => return "Editor.Kilo 0.1 0.1.0";
+                  when 2 => return "Game.Aragain 0.3 0.3.0";
                   when 3 => return "Broken";
                   when 4 => return "Rose.Core.Package_Needs_Test 1 1.0.0";
                   when 5 => return "Rose.Core.Package_Test 1 1.0.0";
@@ -324,7 +324,7 @@ procedure Test_Serve is
                 Has (Text, "<h1>Rose: installed packages</h1>"));
          Check ("packages version", Has (Text, Rose.Version.Full_Name));
          Check ("packages row",
-                Has (Text, "<tr><td>Games.Aragain</td><td>0.3</td>"
+                Has (Text, "<tr><td>Game.Aragain</td><td>0.3</td>"
                      & "<td>0.3.0</td><td>nothing</td><td>nothing</td>"
                      & "</tr>"));
          Check ("packages needs",
@@ -360,7 +360,7 @@ procedure Test_Serve is
 
       Mode := No_Needs;
       Check ("packages needs unreadable",
-             Has (Page, "<tr><td>Games.Aragain</td><td>0.3</td>"
+             Has (Page, "<tr><td>Game.Aragain</td><td>0.3</td>"
                   & "<td>0.3.0</td><td>-</td><td>-</td></tr>"));
    end Test_Packages_Page;
 

@@ -592,10 +592,10 @@ language-leander/modules/Trellis/Host.skix   library  copy
 # The packages (ADR 0077, section 8; #2079), last, after the base commands
 # and the library: init gives each archive, NAME.zip in
 # /rose/install/packages, to the packages server for the system's layer.
-# Games.Aragain has the aragain command, and Games.Delve the commands
-# delve and delve_map (#2239), and Editors.Kilo the command kilo (#2247),
+# Game.Aragain has the aragain command, and Game.Delve the commands
+# delve and delve_map (#2239), and Editor.Kilo the command kilo (#2247),
 # which have no lines of their own.
 
-games-aragain      package  install
-games-delve        package  install
-editors-kilo       package  install
+game-aragain      package  install
+game-delve        package  install
+editor-kilo       package  install
