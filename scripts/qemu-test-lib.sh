@@ -563,19 +563,32 @@ check_install_test () {
 }
 
 install_rose () {
-    # install_rose ISO: install Rose on a new disk, answering its questions,
-    # and wait for the install to finish
+    # install_rose ISO [plain]: install Rose on a new disk, answering its
+    # questions, and wait for the install to finish. With plain, it uses
+    # the entry without the tests (#1009), as test-plain-install does: init
+    # runs none of its tests and no holder is installed, so a test that
+    # needs neither installs in half the time, and checks only that the
+    # boot loader was written.
     [ -f "$1" ] || { echo "no install image: $1"; exit 2; }
     qemu-img create -f raw "$DISK" "${ROSE_TEST_DISK_SIZE:-6G}" > /dev/null
 
-    echo "Installing"
     start_qemu -boot d -drive file="$1",if=ide,index=1,media=cdrom
 
     # The test install is the last entry, and the text-only test install
-    # the one above it (#1941).
-    if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+    # the one above it (#1941). The plain installs are the two above
+    # those, the text-only one first.
+    if [ "${2:-}" = plain ]; then
+        echo "Installing, without the tests"
+        if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+            choose_entry_from_bottom 2
+        else
+            choose_entry_from_bottom 3
+        fi
+    elif [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+        echo "Installing"
         choose_entry_from_bottom 1
     else
+        echo "Installing"
         choose_last_entry
     fi
 
@@ -586,7 +599,22 @@ install_rose () {
     wait_for_install "$install_seconds" || fail "the install did not finish"
     sleep 15
     stop_qemu
-    check_install
+    if [ "${2:-}" = plain ]; then
+        check_boot_loader
+        cp "$CONSOLE" "$WORK/install-console"
+    else
+        check_install
+    fi
+}
+
+check_boot_loader () {
+    # check_boot_loader: restore says FAIL when it couldn't write the boot
+    # loader in full, and the disk won't boot. The install carries on, so
+    # this is the place to catch it, not the boot from the disk.
+    if grep -a "^restore: FAIL" "$CONSOLE"; then
+        echo "FAIL: the install did not write the boot loader"
+        exit 1
+    fi
 }
 
 check_install () {
@@ -594,13 +622,7 @@ check_install () {
     # the serial log. test-bochs, which installs under Bochs, checks the
     # same (#1159).
 
-    # Restore says FAIL when it couldn't write the boot loader in full,
-    # and the disk won't boot. The install carries on, so this is the
-    # place to catch it, not the boot from the disk.
-    if grep -a "^restore: FAIL" "$CONSOLE"; then
-        echo "FAIL: the install did not write the boot loader"
-        exit 1
-    fi
+    check_boot_loader
 
     # The next boot overwrites the console, so keep the install's (#982).
     cp "$CONSOLE" "$WORK/install-console"

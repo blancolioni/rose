@@ -15,7 +15,10 @@
 #
 # The test:
 #
-#   1. installs Rose on a new disk, boots from it, and logs in;
+#   1. installs Rose on a new disk, with the install media's entry
+#      without the tests, since init's tests and the holders have
+#      nothing to do with ntp and test-boot runs them; boots from it,
+#      and logs in;
 #   2. sets the clock an hour behind the host's with set_date, and
 #      checks that the clock doesn't move while the servers answer with
 #      stratum 16, and then with a Kiss-o'-Death (DENY);
@@ -194,7 +197,7 @@ boot_restore () {
     wait_after_login
 }
 
-install_rose "$ISO"
+install_rose "$ISO" plain
 
 echo "Booting from the disk, which restores the install's checkpoint"
 start_qemu
