@@ -67,7 +67,8 @@ exception
       --  "Streams.Releasable_Reader.Read: http_reader: the certificate has
       --  expired", on a line of its own, where the generated main's
       --  "https_get: " before it would push more of it past the console's
-      --  width.
+      --  width. The server's part is cut to 32 bytes on i686 and 64 on
+      --  x86_64 (#2184).
 
       if not At_Line_Start then
          Ada.Text_IO.New_Line;

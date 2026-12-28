@@ -1948,8 +1948,11 @@ if [ "$NETWORK_CARD" != none ]; then
     # CA, and fixed_resolver, which petal's "with" gives it, sends each
     # name to the fixture. Each refusal is written on a line of its own,
     # after the name of the call that failed, "Streams.Releasable_Reader.
-    # Read: ", so only the part of the reason on the console's first line
-    # is matched.
+    # Read: ". An error reply carries 32 bytes of its reason on i686 and
+    # 64 on x86_64 (#2184), so only the first 32 bytes of http_reader's
+    # are matched, "http_reader: the certificate has" of "... has
+    # expired", and so on. They still tell the three apart: "is" is
+    # matched before " for" or the end of the line, so not "isn't".
     echo "Copying over https"
     check_section https-good 60
     in_section "^Hello from the https fixture\." \
@@ -1964,12 +1967,11 @@ if [ "$NETWORK_CARD" != none ]; then
             && { show_section; fail "https gave the body of $3"; }
         return 0
     }
-    check_https_refused https-expired "the certificate has expired" \
+    check_https_refused https-expired "the certificate has" \
         "an expired certificate"
-    check_https_refused https-wrong-host "the certificate is for another" \
+    check_https_refused https-wrong-host 'the certificate is\( for\| *$\)' \
         "a certificate for another host"
-    check_https_refused https-unknown-issuer \
-        "the certificate's issuer isn't" \
+    check_https_refused https-unknown-issuer "the certificate's i" \
         "a certificate from an untrusted CA"
 
     # serve (#1441) is the first command that listens. It runs as a job
