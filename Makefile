@@ -1056,7 +1056,7 @@ $(GENERATED_LIBRARY_DIR)/rose/core/tests/tls-fixture-ca.pem: \
 $(TZDATA_TARBALL):
 	mkdir -p $(dir $@)
 	curl -sSfL -o $@.part \
-	    https://data.iana.org/time/zones/releases/tzdata$(TZDATA_VERSION).tar.gz
+	    https://data.iana.org/time-zones/releases/tzdata$(TZDATA_VERSION).tar.gz
 	echo "$(TZDATA_SHA512)  $@.part" | sha512sum --quiet -c -
 	mv $@.part $@
 
