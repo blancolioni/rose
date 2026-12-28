@@ -1454,15 +1454,19 @@ check_seeded "after the restore"
 
 # The restore unseeds random, which refuses to read until the feeds have
 # seeded it again; then its bytes differ from those that hold_random kept
-# from before the checkpoint (ADR 0016, section 3; #1877). On QEMU's
-# default processor seeding takes about 4 seconds, so hold_random's read
-# at the restore is always refused. Test-random-boot runs this with RDSEED
-# too, which can seed random first.
+# from before the checkpoint (ADR 0016, section 3; #1877). random's
+# "seeded after" line above shows the restore unseeded it. Whether
+# hold_random's first read comes before the feeds seed random depends on
+# how fast the guest runs, so either answer passes (#2380); the driver's
+# host tests (make test-random) check the restore without a race.
 wait_for_console "hold_random: restored" 60 \
     || fail "hold_random did not report the restore"
 grep "hold_random:" "$CONSOLE" | tail -1
-grep -q "hold_random: restored: refused until seeded, and the bytes differ from before the checkpoint" \
-    "$CONSOLE" || fail "random did not refuse until seeded after the restore, or repeated its bytes"
+grep -q "hold_random: restored: .*FAIL" "$CONSOLE" \
+    && fail "hold_random found random wrong after the restore"
+grep -q -e "hold_random: restored: refused until seeded, and the bytes differ from before the checkpoint" \
+     -e "hold_random: restored: seeded already, and the bytes differ from before the checkpoint" \
+     "$CONSOLE" || fail "hold_random did not say what random did after the restore"
 check_section random-role 90
 in_section "^sink: added" \
     || { show_section; fail "petal gave no sink to the Entropy.Sink_Service role"; }

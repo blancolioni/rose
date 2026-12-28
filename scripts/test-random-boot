@@ -13,11 +13,12 @@
 #
 # It reports the time to the first seed at the install and after the
 # restore. test-boot runs the same checks on QEMU's default processor,
-# which has no RDRAND or RDSEED, where random always refuses hold_random's
-# read at the restore. "make test-random-boot" runs this one with
-# ROSE_TEST_CPU set to QEMU's default processor for ARCH with +rdrand and
-# +rdseed (qemu32 for i686, qemu64 for x86_64), where RDSEED can seed
-# random before hold_random reads, so either answer passes.
+# which has no RDRAND or RDSEED. "make test-random-boot" runs this one
+# with ROSE_TEST_CPU set to QEMU's default processor for ARCH with
+# +rdrand and +rdseed (qemu32 for i686, qemu64 for x86_64). On either
+# processor the feeds can seed random before hold_random reads after the
+# restore, depending on how fast the guest runs, so either answer passes
+# (#2380).
 #
 # A process can't tell when a checkpoint is taken, so this can't compare
 # bytes read just after the checkpoint with those read after the restore.
@@ -68,10 +69,6 @@ grep -q "hold_random: restored: .*FAIL" "$CONSOLE" \
 grep -q -e "hold_random: restored: refused until seeded, and the bytes differ from before the checkpoint" \
      -e "hold_random: restored: seeded already, and the bytes differ from before the checkpoint" \
      "$CONSOLE" || fail "hold_random did not say what random did"
-if [ -z "${ROSE_TEST_CPU:-}" ]; then
-    grep -q "hold_random: restored: refused until seeded" "$CONSOLE" \
-        || fail "random served before it was seeded again on the default processor"
-fi
 stop_qemu
 
 rm -rf "$WORK"
