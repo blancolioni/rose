@@ -2153,12 +2153,33 @@ package body Mem.Server is
       pragma Unreferenced (Id);
       use type Rose.Objects.Object_Id;
       use type Rose.Objects.Capability_Identifier;
+      use type Rose.Words.Word_32;
       Activity : Rose.Words.Word;
       Oid      : Rose.Objects.Object_Id;
       Pid      : Process_Id;
    begin
       if Current_Replacement.Active then
          Rose.System_Calls.Delete_Cap (Old);
+         return 0;
+      end if;
+
+      --  The dirty limit follows the log only once the last checkpoint
+      --  has committed, so until then the room is judged against the
+      --  limit from before it, which its commit can take to 0 during the
+      --  handover. Another process's write would then wait for ever, as
+      --  exec's did while it launched the new version (#2233). The
+      --  caller tries again, as for room; that checkpoint needs no
+      --  asking for.
+
+      if Awaiting_Commit
+        and then Mem.Page_Log.Space.Last_Sequence >= Commit_Sequence
+      then
+         Note_Commit;
+      end if;
+
+      if Awaiting_Commit then
+         Rose.System_Calls.Delete_Cap (Old);
+         Rose.Server.Fail (Rose.Invocation.Request_Would_Block);
          return 0;
       end if;
 
