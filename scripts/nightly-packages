@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""nightly-packages: make the next index of rose-nightly (ADR 0077,
+section 7; #2087), for make publish-packages to publish.
+
+    nightly-packages --key NIGHTLY.key --published ROOT --output DIRECTORY
+                     [--time TIME] ARCHIVE...
+
+Each ARCHIVE is a package that a nightly build made, make NIGHTLY=yes,
+with a nightly version, -dev.YYYYMMDD, signed by the build's test key.
+All of them are for one series and target, whose published index is
+ROOT/SERIES/TARGET. DIRECTORY is made again, with the next index, its
+signature by the nightly key NIGHTLY.key, and the archives that it adds,
+signed again by that key.
+
+A package is published only when its files differ from the newest version
+of its major that rose-nightly already has: when the two manifests are the
+same but for the version, the archive is left out. The index is written
+even when nothing is added, so that its time of publishing shows that the
+nightly build still runs, which a longest age of seven days checks.
+Nightly versions more than thirty days old are dropped. With no published
+index, the first one is made, with sequence number 1.
+
+TIME is the time of publishing, as YYYY-MM-DDTHH:MM:SSZ, and now by
+default. Run it from the top of the tree."""
+
+import argparse
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+pf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pf)
+
+SOURCE = "rose-nightly"
+
+
+def fail(text):
+    sys.exit("nightly-packages: " + text)
+
+
+def manifest_of(path):
+    """The manifest of the archive PATH, which must be whole, whoever
+    signed it."""
+    problems, manifest = pf.check_package(path, [])
+    problems = [p for p in problems
+                if not p.startswith("the signature is by key")]
+    if problems:
+        fail(path + ": " + "; ".join(problems))
+    return manifest
+
+
+def same_files(built, published):
+    """Whether the manifests BUILT and PUBLISHED say the same but for the
+    version."""
+    version = built.version
+    built.version = published.version
+    try:
+        return built.text() == published.text()
+    finally:
+        built.version = version
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="nightly-packages",
+        description="Make the next index of rose-nightly.")
+    parser.add_argument("--key", required=True,
+                        help="the nightly key's private file")
+    parser.add_argument("--published", required=True, metavar="ROOT",
+                        help="where rose-nightly is published")
+    parser.add_argument("--output", required=True, metavar="DIRECTORY")
+    parser.add_argument("--time", metavar="TIME",
+                        help="the time of publishing (by default, now)")
+    parser.add_argument("archives", nargs="+")
+    args = parser.parse_args()
+
+    try:
+        key = pf.read_key(args.key)
+    except (OSError, ValueError) as error:
+        fail(str(error))
+    if key.private is None or key.use != "nightly":
+        fail(args.key + " isn't a nightly key's private file")
+
+    built = []
+    for path in args.archives:
+        manifest = manifest_of(path)
+        if pf.version_kind(manifest.version) != "nightly":
+            fail("%s: %s %s isn't a nightly version (make NIGHTLY=yes)"
+                 % (path, manifest.package, manifest.version))
+        built.append((path, manifest))
+    places = {(m.series, m.target) for _, m in built}
+    if len(places) != 1:
+        fail("the archives are for more than one series and target")
+    series, target = places.pop()
+    published = os.path.join(args.published, series, target)
+
+    index = None
+    index_path = os.path.join(published, "index")
+    if os.path.exists(index_path):
+        with open(index_path, "rb") as f:
+            index, problems = pf.parse_index(f.read())
+        if problems:
+            fail(index_path + ": " + "; ".join(problems))
+        if index.source != SOURCE:
+            fail("%s is %s's index, not %s's"
+                 % (index_path, index.source, SOURCE))
+
+    shutil.rmtree(args.output, ignore_errors=True)
+    signed_dir = os.path.join(args.output + ".signed")
+    shutil.rmtree(signed_dir, ignore_errors=True)
+    os.makedirs(args.output)
+    os.makedirs(signed_dir)
+
+    adding = []
+    for path, manifest in built:
+        name = "%s %s" % (manifest.package, manifest.version)
+        newest = None
+        if index is not None:
+            major = pf.major_of(manifest.version)
+            versions = [v for p, v in index.releases
+                        if p == manifest.package
+                        and pf.major_of(v) == major]
+            if versions:
+                newest = max(versions, key=pf.parse_version)
+        if newest is not None:
+            release = index.releases[(manifest.package, newest)]
+            other = manifest_of(os.path.join(published, release.path))
+            if same_files(manifest, other):
+                print("nightly-packages: %s: the same files as %s, so not "
+                      "published" % (name, newest))
+                continue
+            if newest == manifest.version:
+                fail("%s is published already, with other files" % name)
+            if pf.parse_version(newest) > pf.parse_version(manifest.version):
+                fail("%s is older than %s, which is published"
+                     % (name, newest))
+        signed = os.path.join(signed_dir, os.path.basename(path))
+        try:
+            pf.resign_package(path, signed, key)
+        except (OSError, ValueError) as error:
+            fail("%s: %s" % (path, error))
+        adding.append(signed)
+        print("nightly-packages: %s is published" % name)
+
+    command = [sys.executable, os.path.join(HERE, "make-index"),
+               "--key", args.key]
+    if args.time is not None:
+        command += ["--published", args.time]
+    # The archives come before --new, whose three values argparse would
+    # otherwise end the positional arguments with.
+    command += [args.output] + adding
+    if index is None:
+        command += ["--new", SOURCE, series, target]
+    else:
+        for leaf in ("index", "index.signature"):
+            shutil.copyfile(os.path.join(published, leaf),
+                            os.path.join(args.output, leaf))
+        command += ["--drop-old-nightlies"]
+    result = subprocess.run(command)
+    shutil.rmtree(signed_dir)
+    if result.returncode != 0:
+        fail("make-index failed")
+
+
+main()

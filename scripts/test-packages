@@ -5,8 +5,9 @@ make-package and check-package, make-package's check of a release
 against the previous one in its major (#2072), and sign-packages and
 release-packages, which sign a release (section 7; #2242), and
 make-index and check-index, which make and check a source's index
-(#2388). Run it
-from the top of the tree; make test-host runs it.
+(#2388), and nightly-packages and publish-packages, which make
+rose-nightly's next index and publish a source (#2087). Run it from the
+top of the tree; make test-host runs it.
 
 The ECDSA is checked against RFC 6979's P-256 vector, and against
 openssl's command where the machine has one (CI's container doesn't)."""
@@ -1722,6 +1723,145 @@ def test_index_tools():
     check(without("1.0.0") != [], "and a release never")
 
 
+def test_publishing():
+    """nightly-packages and publish-packages (#2087): rose-nightly's
+    nights, published as make publish-packages does."""
+    keys = os.path.join(WORK, "keys")
+    test_key = os.path.join(keys, "test.key")
+    nightly_key = os.path.join(keys, "nightly.key")
+    nightly_public = os.path.join(keys, "nightly.public")
+    nightly = pf.read_key(nightly_key)
+    night_tool = os.path.join(HERE, "nightly-packages")
+    publish = os.path.join(HERE, "publish-packages")
+    root = os.path.join(WORK, "nightly-root")
+    staged = os.path.join(WORK, "nightly-staged")
+    built = os.path.join(WORK, "nightly-built")
+    published = os.path.join(root, "0.6", "i686")
+    os.makedirs(built)
+    notes = os.path.join(WORK, "files", "notes.txt")
+    with open(notes, "w") as f:
+        f.write("Notes.\n")
+
+    def build(version, extra=()):
+        path = os.path.join(built, pf.archive_name("Rose.Test_Tools",
+                                                   version))
+        result = make(path, test_key, version=version, extra=extra)
+        check(result.returncode == 0, "a nightly build's archive "
+              + version + ("" if result.returncode == 0
+                           else ": " + result.stderr))
+        return path
+
+    def night(archive, time):
+        return run(night_tool, "--key", nightly_key, "--published", root,
+                   "--output", staged, "--time", time, archive)
+
+    def publish_staged():
+        return run(publish, "--source", "rose-nightly", "--key",
+                   nightly_public, staged, root)
+
+    def listed():
+        with open(os.path.join(published, "index"), "rb") as f:
+            return pf.parse_index(f.read())[0]
+
+    def versions():
+        return sorted(v for _, v in listed().releases)
+
+    def ok(result, what):
+        check(result.returncode == 0,
+              what + ("" if result.returncode == 0
+                      else ": " + result.stdout + result.stderr))
+        return result.returncode == 0
+
+    first = build("1.2.0-dev.20270101")
+    if not ok(night(first, "2027-01-01T01:00:00Z"),
+              "nightly-packages makes rose-nightly's first index"):
+        return
+    result = run(publish, "--source", "rose", "--key", nightly_public,
+                 staged, root)
+    check(result.returncode != 0 and "not rose's" in result.stderr,
+          "publish-packages refuses another source's index")
+    result = run(publish, "--source", "rose-nightly", staged, root)
+    check(result.returncode != 0 and "--key" in result.stderr,
+          "and publishing with no key")
+    result = run(publish, "--source", "rose-nightly", "--key",
+                 os.path.join(keys, "release.public"), staged, root)
+    check(result.returncode != 0 and not os.path.exists(published),
+          "and an index that another key signed")
+    if not ok(publish_staged(), "publish-packages publishes it"):
+        return
+    index = listed()
+    check(index.sequence == 1 and index.source == "rose-nightly"
+          and versions() == ["1.2.0-dev.20270101"],
+          "with sequence number 1 and the night's version")
+    archive = os.path.join(published, pf.archive_name("Rose.Test_Tools",
+                                                      "1.2.0-dev.20270101"))
+    check(problems_of(archive, [nightly]) == [],
+          "signed again by the nightly key")
+
+    ok(night(build("1.2.0-dev.20270102"), "2027-01-02T01:00:00Z"),
+       "nightly-packages makes the next night's index")
+    check(os.listdir(staged) and sorted(os.listdir(staged))
+          == ["index", "index.signature"],
+          "with no archive when the files are the same")
+    ok(publish_staged(), "and publish-packages publishes it")
+    index = listed()
+    check(index.sequence == 2 and index.published == "2027-01-02T01:00:00Z"
+          and versions() == ["1.2.0-dev.20270101"],
+          "a new time of publishing, and the same versions")
+    result = publish_staged()
+    check(result.returncode != 0 and "sequence number" in result.stderr,
+          "publish-packages refuses the same index again")
+
+    third = build("1.2.0-dev.20270103", extra=("--file",
+                                                "notes.txt=" + notes))
+    ok(night(third, "2027-01-03T01:00:00Z"),
+       "nightly-packages adds a version whose files changed")
+    ok(publish_staged(), "and publish-packages publishes it")
+    check(versions() == ["1.2.0-dev.20270101", "1.2.0-dev.20270103"],
+          "beside the first")
+
+    result = night(build("1.2.0"), "2027-01-04T01:00:00Z")
+    check(result.returncode != 0 and "nightly version" in result.stderr,
+          "nightly-packages refuses a version that isn't a nightly one")
+    try:
+        pf.resign_package(os.path.join(built, pf.archive_name(
+            "Rose.Test_Tools", "1.2.0")), os.path.join(WORK, "x.zip"),
+                          nightly)
+        check(False, "the nightly key signs only nightly versions")
+    except ValueError:
+        pass
+
+    ok(night(build("1.2.0-dev.20270104", extra=("--file",
+                                                 "notes.txt=" + notes)),
+             "2027-01-04T01:00:00Z"), "the fourth night")
+    stray = os.path.join(staged, "stray.txt")
+    with open(stray, "w") as f:
+        f.write("stray\n")
+    result = publish_staged()
+    check(result.returncode != 0 and "isn't in the index" in result.stderr,
+          "publish-packages refuses a file that the index doesn't list")
+    os.remove(stray)
+    changed = os.path.join(staged, os.path.basename(archive))
+    shutil.copyfile(third, changed)
+    result = publish_staged()
+    check(result.returncode != 0 and "other bytes" in result.stderr,
+          "and an archive published already with other bytes")
+    os.remove(changed)
+    check(listed().sequence == 3, "and leaves the source as it was")
+    ok(publish_staged(), "publish-packages publishes the fourth night")
+
+    ok(night(build("1.2.0-dev.20270202", extra=("--file",
+                                                 "notes.txt=" + notes)),
+             "2027-02-02T01:00:00Z"), "a night a month later")
+    ok(publish_staged(), "and publish-packages publishes it")
+    check(versions() == ["1.2.0-dev.20270103"],
+          "with the nightly versions more than thirty days old dropped")
+    check(not os.path.exists(archive) and os.path.exists(
+        os.path.join(published, pf.archive_name("Rose.Test_Tools",
+                                                "1.2.0-dev.20270103"))),
+          "and their archives removed")
+
+
 def main():
     if not os.path.isfile("scripts/package-format.py"):
         sys.exit("test-packages: run it from the top of the tree")
@@ -1741,6 +1881,7 @@ def main():
     test_releases()
     test_release_signing()
     test_index_tools()
+    test_publishing()
     if os.path.isfile(CHECKER):
         test_checker_archives()
     if failures:

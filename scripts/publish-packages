@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""publish-packages: publish a package source's next index (ADR 0077,
+section 7; #2087).
+
+    publish-packages --source NAME --key KEY... STAGED ROOT
+
+STAGED holds the next index of the source NAME, rose or rose-nightly, its
+index.signature and the archives that it adds, as make-index or
+nightly-packages wrote them. It is published in ROOT/SERIES/TARGET, the
+index's own series and target, where its web server serves it.
+
+Nothing is published if check-index refuses the new index after the one
+published there (or, with none there, as a first index), if it isn't
+signed by one of the KEYs, if it is another source's, or if STAGED has an
+archive whose path is already published with other bytes, or a file that
+the index doesn't list. The archives are copied first, then the
+signature and then the index, each to a name beside it and renamed into
+place, so a download never gets a half-written file; between the last
+two renames, a reader can find the new signature with the old index,
+which it refuses, and reads again later. The archives of versions that
+the new index drops (rose-nightly's old nightlies) are removed last.
+
+ROOT is /var/www/rose-os.org/html/packages for rose, and
+/var/www/rose-os.org/html/nightly/packages for rose-nightly. Run it from
+the top of the tree."""
+
+import argparse
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+pf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pf)
+
+INDEX_FILES = ("index", "index.signature")
+
+
+def fail(text):
+    sys.exit("publish-packages: " + text)
+
+
+def read_index(directory):
+    path = os.path.join(directory, "index")
+    with open(path, "rb") as f:
+        index, problems = pf.parse_index(f.read())
+    if problems:
+        fail(path + ": " + "; ".join(problems))
+    return index
+
+
+def same_bytes(first, second):
+    with open(first, "rb") as f, open(second, "rb") as g:
+        return f.read() == g.read()
+
+
+def copy_into_place(source, target):
+    shutil.copyfile(source, target + ".part")
+    os.replace(target + ".part", target)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="publish-packages",
+        description="Publish a package source's next index.")
+    parser.add_argument("--source", required=True,
+                        help="the source's name, rose or rose-nightly")
+    parser.add_argument("--key", action="append", default=[],
+                        help="a key that may sign the source's index")
+    parser.add_argument("staged")
+    parser.add_argument("root")
+    args = parser.parse_args()
+    if not args.key:
+        fail("a source is published only with the keys that sign it "
+             "(--key)")
+
+    try:
+        new = read_index(args.staged)
+    except OSError as error:
+        fail(str(error))
+    if new.source != args.source:
+        fail("%s is %s's index, not %s's"
+             % (args.staged, new.source, args.source))
+    published = os.path.join(args.root, new.series, new.target)
+    old = None
+    if os.path.exists(os.path.join(published, "index")):
+        old = read_index(published)
+
+    command = [sys.executable, os.path.join(HERE, "check-index")]
+    for key in args.key:
+        command += ["--key", key]
+    command += [published if old is not None else "-", args.staged]
+    if subprocess.run(command).returncode != 0:
+        fail("check-index refused " + args.staged)
+
+    listed = {release.path for release in new.releases.values()}
+    added = []
+    for name in sorted(os.listdir(args.staged)):
+        if name in INDEX_FILES:
+            continue
+        if name not in listed:
+            fail("%s isn't in the index" % os.path.join(args.staged, name))
+        target = os.path.join(published, name)
+        if os.path.exists(target):
+            if not same_bytes(os.path.join(args.staged, name), target):
+                fail("%s is published already, with other bytes" % target)
+        else:
+            added.append(name)
+
+    os.makedirs(published, exist_ok=True)
+    for name in added:
+        copy_into_place(os.path.join(args.staged, name),
+                        os.path.join(published, name))
+    for name in reversed(INDEX_FILES):
+        copy_into_place(os.path.join(args.staged, name),
+                        os.path.join(published, name))
+    dropped = []
+    if old is not None:
+        for key, release in old.releases.items():
+            if key not in new.releases:
+                path = os.path.join(published, release.path)
+                if os.path.exists(path):
+                    os.remove(path)
+                dropped.append(release.path)
+    print("publish-packages: %s %s %s, sequence %d, in %s: %d archives "
+          "added, %d dropped"
+          % (new.source, new.series, new.target, new.sequence, published,
+             len(added), len(dropped)))
+
+
+main()

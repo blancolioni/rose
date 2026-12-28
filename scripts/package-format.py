@@ -955,9 +955,10 @@ def check_package(path, keys):
 
 def resign_package(path, output, key):
     """Write OUTPUT: the package PATH with its signature replaced by one
-    made by KEY, a release key, and nothing else changed. PATH must be
-    whole: every entry matches the manifest, whoever signed it. The
-    manifest that it returns is the package's.
+    made by KEY, a release key or, for a nightly version, a nightly key
+    (#2087), and nothing else changed. PATH must be whole: every entry
+    matches the manifest, whoever signed it. The manifest that it
+    returns is the package's.
 
     The archive is copied as it is, and only the signature's 96 bytes and
     its CRC, in its local header and in the central directory, are
@@ -967,15 +968,16 @@ def resign_package(path, output, key):
     Windows has zlib-ng."""
     if key.private is None:
         raise ValueError("signing needs a private key")
-    if key.use != "release":
-        raise ValueError("a release is signed only with a release key")
+    if key.use not in ("release", "nightly"):
+        raise ValueError("an archive is signed again only with a release "
+                         "or nightly key")
     problems, manifest = check_package(path, [])
     problems = [p for p in problems
                 if not p.startswith("the signature is by key")]
     if problems:
         raise ValueError("; ".join(problems))
-    if version_kind(manifest.version) in ("dev", "nightly"):
-        raise ValueError("a -dev version is signed only with a test key")
+    if signing_problem(manifest.version, key.use):
+        raise ValueError(signing_problem(manifest.version, key.use))
 
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
