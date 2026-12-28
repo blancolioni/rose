@@ -157,6 +157,26 @@ check_clock () {
     [ "$trusted" = yes ] || fail "$2: date says the clock is a guess"
 }
 
+wait_after_login () {
+    # wait_after_login: wait until the first checkpoint after a login has
+    # ended, or the one that is running has, before typing a command. In
+    # CI that checkpoint can take 2-3 s, and keys typed during it are lost
+    # (#2113): the first command after a login never ran, or arrived
+    # mangled (#2377). This is a stopgap until #2113 is fixed, or the test
+    # sends its commands without keys (#2378).
+    entered=$(grep -a -c "Entering checkpoint" "$WORK/serial")
+    left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
+    [ "$entered" -gt "$left" ] || entered=$(( entered + 1 ))
+    deadline=$(( $(date +%s) + 120 ))
+    while [ "$(grep -a -c "Leaving checkpoint" "$WORK/serial")" -lt "$entered" ]
+    do
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] \
+            || fail "no checkpoint after the login"
+        sleep 1
+    done
+}
+
 boot_restore () {
     # boot_restore: boot from the disk with the machine's clock two hours
     # behind the host's, earlier than the checkpoint, so that the restore
@@ -166,6 +186,7 @@ boot_restore () {
         +%Y-%m-%dT%H:%M:%S)"
     choose_last_entry
     log_in
+    wait_after_login
 }
 
 install_rose "$ISO"
@@ -174,6 +195,7 @@ echo "Booting from the disk, which restores the install's checkpoint"
 start_qemu
 choose_last_entry
 log_in
+wait_after_login
 
 echo "Setting the clock an hour behind the host's"
 target=$(( $(date -u +%s) - 3600 ))
