@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 
 with Rose.Crypto.SHA_256;
+with Rose.Packages.Versions;
 
 --  A package's signature (ADR 0077, section 1, as amended by #2071): the
 --  archive's "signature" entry, 96 bytes, which are the key id, then r
@@ -9,8 +10,10 @@ with Rose.Crypto.SHA_256;
 --  key's public point, as 64 bytes, x and then y, and says which trusted
 --  key to verify with.
 --
---  A key is a test key or a release key. A release key never signs a
---  -dev version.
+--  A key is a test key, a release key or a nightly key (ADR 0077,
+--  sections 7 and 9; #2387). A test key signs any version. A release key
+--  never signs a -dev version, nightly or not, and a nightly key signs
+--  only nightly versions, -dev.YYYYMMDD.
 
 package Rose.Packages.Signatures is
 
@@ -25,7 +28,7 @@ package Rose.Packages.Signatures is
      System.Storage_Elements.Storage_Array (1 .. Point_Length);
    --  x and then y, each 32 bytes, big-endian
 
-   type Key_Use is (Test_Key, Release_Key);
+   type Key_Use is (Test_Key, Release_Key, Nightly_Key);
 
    type Trusted_Key is
       record
@@ -50,15 +53,16 @@ package Rose.Packages.Signatures is
       Wrong_Length,                  --  not Signature_Length bytes
       Untrusted_Key,                 --  by a key that Keys doesn't have
       Not_Verified,                  --  doesn't verify with that key
-      Development_By_Release_Key);   --  a -dev version, by a release key
+      Development_By_Release_Key,    --  a -dev version, by a release key
+      Not_Nightly_By_Nightly_Key);   --  another version, by a nightly key
 
    function Check
      (Manifest_Text : String;
       Signature     : System.Storage_Elements.Storage_Array;
       Keys          : Trusted_Key_Array;
-      Development   : Boolean)
+      Kind          : Rose.Packages.Versions.Version_Kind)
       return Check_Result;
    --  Whether Signature is a signature of Manifest_Text by one of Keys,
-   --  for a manifest whose version is a -dev one if Development
+   --  for a manifest whose version is of Kind
 
 end Rose.Packages.Signatures;

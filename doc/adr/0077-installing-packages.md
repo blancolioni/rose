@@ -85,7 +85,7 @@ provides <point> <command>
 
 The `signature` entry is 96 bytes: the key id, which is the SHA-256 of the signing key's public point as 64 bytes (x then y), then r and s of the ECDSA signature, 32 bytes each, big-endian. The key id says which trusted key to verify with, and r and s need no ASN.1 to read.
 
-A key is a test key or a release key. A build that isn't a release signs with a test key, which the build makes the first time it needs one, in `build/package-keys`. A release key is kept off the build machines and out of the tree, and doesn't sign a `-dev` version. The host tools are `scripts/make-package-key`, `scripts/make-package` and `scripts/check-package`. `make-package` signs deterministically (RFC 6979), stores the manifest and the signature, and writes the same archive for the same files, manifest and key.
+A key is a test key, a release key or a nightly key (amended by #2387). A build that isn't a release signs with a test key, which the build makes the first time it needs one, in `build/package-keys`. A release key is kept off the build machines and out of the tree, and doesn't sign a `-dev` version, nightly or not. A nightly key signs only nightly versions, `-dev.YYYYMMDD` (sections 7 and 9). The host tools are `scripts/make-package-key`, `scripts/make-package` and `scripts/check-package`. `make-package` signs deterministically (RFC 6979), stores the manifest and the signature, and writes the same archive for the same files, manifest and key.
 
 ### 2. A persistent `packages` server holds the right to install
 
