@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """test-packages: test the package format's host tools (ADR 0077,
 section 1; #2071): the ECDSA that signs packages, make-package-key,
-make-package and check-package. Run it from the top of the tree; make
+make-package and check-package, and sign-packages and
+release-packages, which sign a release (section 7; #2242). Run it from the top of the tree; make
 test-host runs it.
 
 The ECDSA is checked against RFC 6979's P-256 vector, and against
@@ -693,6 +694,136 @@ def test_checker_archives():
               % (name, " and ".join(names), ", ".join(wanted)))
 
 
+# ----------------------------------------------------------------------
+# Signing a release (ADR 0077, section 7; #2242): sign-packages and
+# release-packages, with test_packages's keys and archive.
+
+def test_release_signing():
+    keys = os.path.join(WORK, "keys")
+    out = os.path.join(WORK, "out")
+    test_key = os.path.join(keys, "test.key")
+    # An archive as a build makes it, signed with its test key.
+    build = os.path.join(WORK, "release-build")
+    os.makedirs(build)
+    built = os.path.join(build, "rose-test-tools-1.2.0.zip")
+    result = make(built, test_key)
+    check(result.returncode == 0, "a build's archive, signed by its test key"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    if result.returncode != 0:
+        return
+    test_public = os.path.join(keys, "test.public")
+    release_key = os.path.join(keys, "release.key")
+    release_public = os.path.join(keys, "release.public")
+    release = pf.read_key(release_public)
+    sign = os.path.join(HERE, "sign-packages")
+    signed_dir = os.path.join(WORK, "signed")
+    signed = os.path.join(signed_dir, os.path.basename(built))
+
+    result = run(sign, "--key", release_key, "--output", signed_dir, built)
+    check(result.returncode == 0, "sign-packages signs with the release key"
+          + ("" if result.returncode == 0 else ": " + result.stdout))
+    if result.returncode != 0:
+        return
+    check(problems_of(signed, [release]) == [],
+          "the release key's signature checks")
+    check(has_problem(problems_of(signed, [pf.read_key(test_public)]),
+                      "isn't trusted"),
+          "and the test key no longer signs it")
+    with zipfile.ZipFile(built) as a, zipfile.ZipFile(signed) as b:
+        same = all(a.read(i) == b.read(i) for i in a.infolist()
+                   if i.filename != "signature")
+        names = ([i.filename for i in a.infolist()]
+                 == [i.filename for i in b.infolist()])
+        at = a.getinfo("signature").header_offset
+    check(same and names, "every entry but the signature is the same")
+    with open(built, "rb") as f:
+        before = f.read()
+    with open(signed, "rb") as f:
+        after = f.read()
+    check(before[:at] == after[:at] and len(before) == len(after),
+          "and the archive is the same, byte for byte, up to the signature")
+    shutil.copyfile(signed, os.path.join(out, "s.zip"))
+
+    result = run(sign, "--key", release_key, "--output", signed_dir, built)
+    check(result.returncode != 0 and "isn't written over" in result.stdout,
+          "sign-packages won't write over a signed archive")
+    result = run(sign, "--key", test_key, "--output",
+                 os.path.join(WORK, "signed-test"), built)
+    check(result.returncode != 0
+          and "not a release key" in result.stdout + result.stderr,
+          "sign-packages refuses a test key")
+    result = run(sign, "--key", release_public, "--output",
+                 os.path.join(WORK, "signed-public"), built)
+    check(result.returncode != 0, "sign-packages needs the private key")
+    result = run(sign, "--key", release_key, "--output",
+                 os.path.join(WORK, "signed-dev"),
+                 os.path.join(out, "rose-test-tools-1.2.0-dev.zip"))
+    check(result.returncode != 0 and "-dev" in result.stdout,
+          "sign-packages refuses a -dev version")
+    check(not os.path.exists(os.path.join(WORK, "signed-dev",
+                                          "rose-test-tools-1.2.0-dev.zip")),
+          "and writes nothing for it")
+    changed = os.path.join(WORK, "changed.zip")
+    rewrite(built, changed,
+            lambda t: t.update({"library/docs/readme.txt": b"Changed.\n"}))
+    result = run(sign, "--key", release_key, "--output",
+                 os.path.join(WORK, "signed-changed"), changed)
+    check(result.returncode != 0 and "doesn't match" in result.stdout,
+          "sign-packages refuses an archive that doesn't match its "
+          "manifest")
+
+    # release-packages, the build's side.
+    rp = os.path.join(HERE, "release-packages")
+    check(run(rp, "check", "--version", "0.6.0",
+              release_public).returncode == 0,
+          "release-packages check: a release version and a release key")
+    result = run(rp, "check", "--version", "0.6.0-dev", release_public)
+    check(result.returncode != 0 and "-dev" in result.stderr,
+          "release-packages check refuses a -dev version")
+    check(run(rp, "check", "--version", "0.6.0-rc1",
+              release_public).returncode == 0,
+          "and allows a release candidate")
+    result = run(rp, "check", "--version", "0.6.0")
+    check(result.returncode != 0 and "no release key" in result.stderr,
+          "release-packages check refuses a build with no release key")
+    result = run(rp, "check", "--version", "0.6.0", test_public)
+    check(result.returncode != 0 and "not a release key" in result.stderr,
+          "and a test key")
+    result = run(rp, "check", "--version", "0.6.0", release_key)
+    check(result.returncode != 0 and "private" in result.stderr,
+          "and a private key file")
+
+    taken = os.path.join(WORK, "taken.zip")
+    result = run(rp, "take", "--signed", signed_dir, "--key",
+                 release_public, built + "=" + taken)
+    check(result.returncode == 0 and os.path.isfile(taken),
+          "release-packages take takes the signed archive"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    other_built = os.path.join(WORK, "other-built")
+    os.makedirs(other_built)
+    other = os.path.join(other_built, os.path.basename(built))
+    rewrite(built, other,
+            lambda t: t.update(manifest=t["manifest"].replace(
+                b"state 3", b"state 4")))
+    result = run(rp, "take", "--signed", signed_dir, "--key",
+                 release_public, other + "=" + taken)
+    check(result.returncode != 0 and "isn't the package" in result.stderr,
+          "and refuses one signed for another build")
+    result = run(rp, "take", "--signed", build, "--key", release_public,
+                 built + "=" + taken)
+    check(result.returncode != 0 and "isn't trusted" in result.stderr,
+          "and one that the release key didn't sign")
+    result = run(rp, "take", "--signed", os.path.join(WORK, "nowhere"),
+                 "--key", release_public, built + "=" + taken)
+    check(result.returncode != 0 and "no " in result.stderr,
+          "and a missing one")
+
+    if os.path.isfile(CHECKER):
+        result = checker("check", signed, release_public)
+        check(result.returncode == 0 and result.stdout == "ok\n",
+              "Rose's package_check takes the release key's signature")
+
+
 def main():
     if not os.path.isfile("scripts/package-format.py"):
         sys.exit("test-packages: run it from the top of the tree")
@@ -707,6 +838,7 @@ def main():
         test_checker_manifests()
         test_checker_versions()
     test_packages()
+    test_release_signing()
     if os.path.isfile(CHECKER):
         test_checker_archives()
     if failures:
