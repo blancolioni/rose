@@ -626,17 +626,24 @@ cat hello.txt
         "$mark" || fail "usb-uhci did not see the FAT stick unplugged"
     wait_for_console "media: stick [0-9]*: gone: rose-test: its caps fail from now on: ok" \
         30 "$mark" || fail "media did not drop the unplugged FAT stick"
+    # A command for which petal looks something up in the current
+    # directory, a file in it or the directory itself, is refused with
+    # media's reason; one that needs nothing of it still runs (#2185).
     mark=$(console_mark)
     type_text "cat hello.txt
+list
 echo after the stick went
 "
     wait_for_console "^after the stick went" 60 "$mark" \
         || { console_since "$mark" | tail; fail "no prompt after the FAT stick went"; }
-    console_since "$mark" | tail -4
+    console_since "$mark" | tail -6
     console_since "$mark" | grep -q "^hello, world" \
         && fail "the current directory still worked after the FAT stick went"
-    console_since "$mark" | grep -q "the stick has gone" \
-        || fail "the gone FAT stick's failure did not give media's reason"
+    gone="the current directory has gone (the stick has gone); cd somewhere else"
+    for command in cat list; do
+        console_since "$mark" | grep -qF "$command: $gone" \
+            || fail "$command in the gone FAT stick's tree did not say that the current directory has gone"
+    done
     mark=$(console_mark)
     monitor "device_add usb-storage,bus=uhci1.0,port=2,drive=mediastick,id=mediausb"
     wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \

@@ -4296,12 +4296,17 @@ package body Petal.Command_Launch is
                              (if Petal.Session.Current_Directory_Name = ""
                               then "there is no current directory to give"
                                 & " the command"
-                              elsif
-                                Petal.Session.Current_Directory_Is_Read_Only
+                              elsif Role.Kind /= Current_Directory_Cap
+                                and then
+                                  Petal.Session.Current_Directory_Is_Read_Only
                               then "the command writes to the current"
                                 & " directory, which is read-only"
-                              else "the command writes to the current"
-                                & " directory, which is fixed");
+                              elsif Role.Kind = Current_Writable_Directory_Cap
+                                and then
+                                  Petal.Session.Current_Directory_Is_Fixed
+                              then "the command writes to the current"
+                                & " directory, which is fixed"
+                              else Petal.Session.Path_Error);
                         end if;
                      end;
                   when Named_Directories_Cap =>
@@ -5145,7 +5150,8 @@ package body Petal.Command_Launch is
       --  Forget, not Close: Close releases the surface again, which
       --  raises if the command released it first, as dial does when its
       --  window closes. In the foreground, Run_Command caught that, and
-      --  said that the launcher failed; collecting a job, it ended petal.
+      --  reported it as the command failing; collecting a job, it ended
+      --  petal.
 
       Rose.Interfaces.Screens.Surface.Client.Forget (H.Surface);
       H.Have_Surface := False;
@@ -5833,9 +5839,15 @@ package body Petal.Command_Launch is
          Rose.Interfaces.Processes.Launch.Client.Close (Client);
       exception
          when E : Invocation_Error =>
+
+            --  Each call to the command's launcher handles its own
+            --  failure ("cannot launch"), so this is a call that petal
+            --  made while it set the command up, which said nothing
+            --  more particular (#2185).
+
             Error
               (Petal.Session.With_Reason
-                 (Name & ": the command's launcher failed", E));
+                 (Name & ": cannot run the command", E));
             Rose.Interfaces.Processes.Launch.Client.Close (Client);
       end;
    end Run_Command;
