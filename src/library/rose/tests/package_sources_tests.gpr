@@ -1,0 +1,30 @@
+project Package_Sources_Tests is
+
+   --  The tests of Rose.Packages.Sources, the leaves of a package source's
+   --  entry (ADR 0077, section 7; #2389), built and run on the host with
+   --  its own GNAT and run-time system:
+   --
+   --     gprbuild -P package_sources_tests.gpr \
+   --        && ./build/test_package_sources
+   --
+   --  or "make test-package-sources" at the top. The package needs only
+   --  the root packages Rose and Rose.Packages.
+
+   for Source_Dirs use (".", "..", "../..");
+   for Source_Files use
+     ("test_package_sources.adb",
+      "rose.ads",
+      "rose-packages.ads",
+      "rose-packages-sources.ads",
+      "rose-packages-sources.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_package_sources.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Package_Sources_Tests;

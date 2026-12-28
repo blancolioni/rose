@@ -1,6 +1,7 @@
 command Rose.Core.Florist
-  : Streams.Standard_Output, optional Packages.System_Packages_Service
-  with Summary     => "Install, remove and list packages.",
+  : Streams.Standard_Output, optional Packages.System_Packages_Service,
+    Files.Package_State, Files.Package_Library
+  with Summary     => "Install, remove and list packages, and list their sources.",
        Description => """
           Florist installs, removes and lists the packages installed for
           everyone (ADR 0077, sections 4 to 6), under sudo packages, which
@@ -20,13 +21,25 @@ command Rose.Core.Florist
           florist list writes each package with its major and version, and
           marks the majors that nothing needs.
 
-          Without sudo packages, florist has no packages to work on: each
-          user's own packages come with #2083. Installing by name, from
-          where packages are published, comes with #2085.
+          florist sources lists the sources that packages come from
+          (ADR 0077, section 7), in the order that florist reads them,
+          each with its URL, the use and id of each of its keys, and its
+          longest age. The system's come first, from the settings that
+          the build installs in //library/rose-core/florist/settings/
+          sources, and then the user's own, from settings/florist/sources
+          in the package state, which can't hide or reorder the system's.
+          An entry that isn't well formed is named and skipped. The
+          system's sources are fixed by the build: changing them on a
+          running system is #2391.
+
+          Without sudo packages, florist has no packages to install,
+          remove or list: each user's own packages come with #2083.
+          Installing by name, from where packages are published, comes
+          with #2085.
           """
 is
    Action : String
-     with Help => "install, remove or list";
+     with Help => "install, remove, list or sources";
    Name : String := ""
      with Help => "the package to remove, as kilo, Editors.Kilo or kilo@0.1";
    Archive : in Files.File := null

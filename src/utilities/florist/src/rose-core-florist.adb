@@ -12,8 +12,12 @@ with Zip_Trees;
 with Rose.Capabilities;
 with Rose.Command_Line;
 with Rose.Command_Signatures;
+with Rose.Configuration;
+with Rose.Crypto.SHA_256;
 with Rose.Find_Elf_Section;
 with Rose.Packages.Manifests;
+with Rose.Packages.Signatures;
+with Rose.Packages.Sources;
 with Rose.Packages.Versions;
 
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
@@ -21,6 +25,10 @@ with Rose.Interfaces.Streams.Releasable_Reader.Client;
 procedure Rose.Core.Florist
   (System_Packages_Service : in out
      Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class;
+   Package_State           : in out
+     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
+   Package_Library         : in out
+     Rose.Interfaces.Files.Directory.Directory_Object'Class;
    Action                  : String;
    Name                    : String := "";
    Archive                 : in out
@@ -32,10 +40,13 @@ is
 
    use Ada.Strings.Unbounded;
    use type Ada.Streams.Stream_Element_Offset;
+   use type System.Storage_Elements.Storage_Offset;
    use type Rose.Capabilities.Capability;
    use type Zip_Trees.Node_Id;
 
    package Manifests renames Rose.Packages.Manifests;
+   package Package_Signatures renames Rose.Packages.Signatures;
+   package Sources renames Rose.Packages.Sources;
    package Versions renames Rose.Packages.Versions;
    package Signatures renames Rose.Command_Signatures;
    use type Signatures.Argument_Mode;
@@ -48,6 +59,15 @@ is
    --  same level, and lives until florist ends.
 
    Read_Size : constant := 8192;
+
+   System_Sources : constant String := "florist/settings/sources";
+   --  The system's sources, in the package's library: the build
+   --  installs them in //library/rose-core (ADR 0077, section 7;
+   --  #2389).
+
+   User_Sources : constant String := "settings/florist/sources";
+   --  The user's own, in the package state, where a package's
+   --  settings are overridden (ADR 0042, section 7).
 
    type Installed_Record is
       record
@@ -70,6 +90,9 @@ is
 
    procedure List;
    --  florist list.
+
+   procedure List_Sources;
+   --  florist sources: the system's sources, then the user's.
 
    function Lower (Text : String) return String
      renames Ada.Characters.Handling.To_Lower;
@@ -594,6 +617,326 @@ is
       end loop;
    end List;
 
+   ------------------
+   -- List_Sources --
+   ------------------
+
+   procedure List_Sources is
+
+      Max_Entries : constant := 32;
+      --  The most sources, and the most keys of one source, that a layer
+      --  is read for: florist reads a few, not a mirror list.
+
+      type Name_Array is array (1 .. Max_Entries) of Unbounded_String;
+
+      System_Names : Name_Array;
+      System_Count : Natural := 0;
+      --  The system's sources that were shown, which a user's can't have
+      --  the names of.
+
+      Shown_Count  : Natural := 0;
+
+      function Hex (Digest : Rose.Crypto.SHA_256.Digest) return String;
+      --  The first eight bytes of Digest, in hexadecimal: a key's id, as
+      --  check-package and make-package show it.
+
+      procedure List_Layer
+        (Tree  : Rose.Capabilities.Capability;
+         Path  : String;
+         Owner : String);
+      --  Write the sources at Path in Tree, the system's or the user's
+      --  layer, as Owner says.
+
+      ---------
+      -- Hex --
+      ---------
+
+      function Hex (Digest : Rose.Crypto.SHA_256.Digest) return String is
+         Hex_Digits : constant String := "0123456789abcdef";
+         Result     : String (1 .. 16);
+      begin
+         for I in 0 .. 7 loop
+            declare
+               Byte : constant Natural :=
+                 Natural (Digest (Digest'First
+                          + System.Storage_Elements.Storage_Offset (I)));
+            begin
+               Result (2 * I + 1) := Hex_Digits (Byte / 16 + 1);
+               Result (2 * I + 2) := Hex_Digits (Byte mod 16 + 1);
+            end;
+         end loop;
+         return Result;
+      end Hex;
+
+      ----------------
+      -- List_Layer --
+      ----------------
+
+      procedure List_Layer
+        (Tree  : Rose.Capabilities.Capability;
+         Path  : String;
+         Owner : String)
+      is
+         Settings : Rose.Configuration.Settings :=
+           Rose.Configuration.Open (Tree);
+         Entries  : Name_Array;
+         Count    : Natural := 0;
+         Listed   : array (1 .. Max_Entries) of Boolean :=
+           [others => False];
+
+         procedure Add_Entry (Name : String);
+         --  Add Name, an entry of Path, to Entries, unless it is order.
+
+         function Entry_Index (Name : String) return Natural;
+         --  The index of Name in Entries, or 0.
+
+         procedure List_Source (Name : String);
+         --  Write the source Name, or say why it is skipped.
+
+         procedure Skip (Name, Why : String);
+         --  Say that the source Name is skipped, and Why.
+
+         ---------------
+         -- Add_Entry --
+         ---------------
+
+         procedure Add_Entry (Name : String) is
+         begin
+            if Name /= "order" and then Count < Max_Entries then
+               Count := Count + 1;
+               Entries (Count) := To_Unbounded_String (Name);
+            end if;
+         end Add_Entry;
+
+         -----------------
+         -- Entry_Index --
+         -----------------
+
+         function Entry_Index (Name : String) return Natural is
+         begin
+            for I in 1 .. Count loop
+               if To_String (Entries (I)) = Name then
+                  return I;
+               end if;
+            end loop;
+            return 0;
+         end Entry_Index;
+
+         -----------------
+         -- List_Source --
+         -----------------
+
+         procedure List_Source (Name : String) is
+            Base     : constant String := Path & "/" & Name;
+            Url      : constant String :=
+              Rose.Configuration.Get_String (Settings, Base & "/url", "");
+            Keys     : Name_Array;
+            Key_Count : Natural := 0;
+            Lines    : Unbounded_String;
+            Problem  : Unbounded_String;
+
+            procedure Add_Key (Key : String);
+            --  Add the key Key to Keys, in order of its name.
+
+            procedure Add_Line (Line : String);
+            --  Add Line to what is written for the source.
+
+            -------------
+            -- Add_Key --
+            -------------
+
+            procedure Add_Key (Key : String) is
+               Position : Positive := Key_Count + 1;
+            begin
+               if Key_Count = Max_Entries then
+                  return;
+               end if;
+               while Position > 1
+                 and then To_String (Keys (Position - 1)) > Key
+               loop
+                  Keys (Position) := Keys (Position - 1);
+                  Position := Position - 1;
+               end loop;
+               Keys (Position) := To_Unbounded_String (Key);
+               Key_Count := Key_Count + 1;
+            end Add_Key;
+
+            --------------
+            -- Add_Line --
+            --------------
+
+            procedure Add_Line (Line : String) is
+            begin
+               Append (Lines, "  " & Line & Character'Val (10));
+            end Add_Line;
+
+         begin
+            if Url = "" then
+               Problem := To_Unbounded_String ("it has no url");
+            elsif not Sources.Is_Url (Url) then
+               Problem := To_Unbounded_String
+                 ("its url isn't an http one: " & Url);
+            end if;
+
+            Rose.Configuration.Iterate_Children
+              (Settings, Base & "/keys", Add_Key'Access);
+
+            for K in 1 .. Key_Count loop
+               declare
+                  Key  : constant String := To_String (Keys (K));
+                  Text : constant String :=
+                    (if Sources.Is_Source_Name (Key)
+                     then Rose.Configuration.Get_String
+                       (Settings, Base & "/keys/" & Key, "")
+                     else "");
+               begin
+                  if not Sources.Is_Source_Name (Key) then
+                     Problem := To_Unbounded_String
+                       ("its key " & Key & " has a name that isn't one "
+                        & "of letters, digits and dashes");
+                  else
+                     case Sources.Check_Key (Text) is
+                        when Sources.Valid_Key =>
+                           Add_Line
+                             ("key " & Key & ": " & Sources.Key_Use (Text)
+                              & ", id "
+                              & Hex (Package_Signatures.Key_Id
+                                (Sources.Key_Point (Text))));
+                        when Sources.No_Point | Sources.Bad_Use =>
+                           Problem := To_Unbounded_String
+                             ("its key " & Key & " doesn't start with "
+                              & "test, release or nightly");
+                        when Sources.Bad_Point =>
+                           Problem := To_Unbounded_String
+                             ("its key " & Key & " isn't a use and 128 "
+                              & "hexadecimal digits");
+                     end case;
+                  end if;
+               end;
+            end loop;
+
+            if Key_Count = 0 and then Problem = Null_Unbounded_String then
+               Problem := To_Unbounded_String ("it has no keys");
+            end if;
+
+            if Rose.Configuration.Has (Settings, Base & "/longest-age") then
+               declare
+                  Age : constant String :=
+                    Rose.Configuration.Get_String
+                      (Settings, Base & "/longest-age");
+               begin
+                  if Sources.Is_Longest_Age (Age) then
+                     Add_Line ("longest age: " & Age
+                               & (if Age = "1" then " day" else " days"));
+                  else
+                     Problem := To_Unbounded_String
+                       ("its longest-age isn't a number of days: " & Age);
+                  end if;
+               end;
+            end if;
+
+            if Problem /= Null_Unbounded_String then
+               Skip (Name, To_String (Problem));
+               return;
+            end if;
+
+            Ada.Text_IO.Put_Line (Name & "  " & Url & "  (" & Owner & ")");
+            Ada.Text_IO.Put (To_String (Lines));
+            Shown_Count := Shown_Count + 1;
+            if Owner = "system" and then System_Count < Max_Entries then
+               System_Count := System_Count + 1;
+               System_Names (System_Count) := To_Unbounded_String (Name);
+            end if;
+         exception
+            when E : others =>
+               Skip (Name, "it can't be read: "
+                     & Ada.Exceptions.Exception_Message (E));
+         end List_Source;
+
+         ----------
+         -- Skip --
+         ----------
+
+         procedure Skip (Name, Why : String) is
+         begin
+            Ada.Text_IO.Put_Line
+              ("skipped the " & Owner & " source " & Name & ": " & Why);
+         end Skip;
+
+      begin
+         if Rose.Configuration.Layer_Count (Settings) = 0 then
+            return;
+         end if;
+
+         Rose.Configuration.Iterate_Children
+           (Settings, Path, Add_Entry'Access);
+
+         declare
+            Order : constant String :=
+              Rose.Configuration.Get_String (Settings, Path & "/order", "");
+         begin
+            for W in 1 .. Sources.Word_Count (Order) loop
+               declare
+                  Name  : constant String := Sources.Word (Order, W);
+                  Index : constant Natural :=
+                    (if Sources.Is_Source_Name (Name)
+                     then Entry_Index (Name) else 0);
+               begin
+                  if not Sources.Is_Source_Name (Name) then
+                     Skip (Name, "it isn't a source's name");
+                  elsif Index = 0 then
+                     Skip (Name, "it is in sources/order, but has no entry");
+                  elsif Listed (Index) then
+                     Skip (Name, "it is in sources/order twice");
+                  else
+                     Listed (Index) := True;
+                     if Owner /= "system"
+                       and then (for some I in 1 .. System_Count
+                                 => To_String (System_Names (I)) = Name)
+                     then
+                        Skip (Name, "a system source has that name");
+                     else
+                        List_Source (Name);
+                     end if;
+                  end if;
+               end;
+            end loop;
+         end;
+
+         for I in 1 .. Count loop
+            if not Listed (I) then
+               Skip (To_String (Entries (I)), "it isn't in sources/order");
+            end if;
+         end loop;
+
+         Rose.Configuration.Close (Settings);
+      exception
+         when E : others =>
+            Rose.Configuration.Close (Settings);
+            Ada.Text_IO.Put_Line
+              ("skipped the " & Owner & " sources: they can't be read: "
+               & Ada.Exceptions.Exception_Message (E));
+      end List_Layer;
+
+   begin
+      if Package_Library.Directory_Cap
+        /= Rose.Capabilities.Null_Capability
+      then
+         List_Layer (Package_Library.Tree_Cap, System_Sources, "system");
+      end if;
+      if Package_State.Writable_Directory_Cap
+        /= Rose.Capabilities.Null_Capability
+      then
+         List_Layer (Package_State.Tree_Cap, User_Sources, "user");
+      end if;
+
+      if Shown_Count = 0 then
+         Ada.Text_IO.Put_Line
+           ("no sources: florist installs packages only from archives, "
+            & "with --archive");
+      end if;
+   end List_Sources;
+
    ---------------
    -- Needed_By --
    ---------------
@@ -753,6 +1096,11 @@ is
    end Remove;
 
 begin
+   if Action = "sources" then
+      List_Sources;
+      return;
+   end if;
+
    if System_Packages_Service.Maintenance_Cap
      = Rose.Capabilities.Null_Capability
    then
@@ -768,6 +1116,7 @@ begin
    elsif Action = "list" then
       List;
    else
-      Fail ("unknown action " & Action & ": install, remove or list");
+      Fail ("unknown action " & Action
+            & ": install, remove, list or sources");
    end if;
 end Rose.Core.Florist;
