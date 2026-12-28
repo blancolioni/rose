@@ -168,7 +168,7 @@ A restore in the middle of an install comes back to a `packages` whose table eit
 A *source* is a place that packages come from: an `http` URL, an index for each series and target below it, the archives beside each index (ADR 0057), and the key that signs them. A source has a name, such as `rose`, which `florist` shows and which `rose:leander` names.
 
 - **A source has an index for each series and target** (amended by #2087), at `<url>/<series>/<target>/index`, with the archives beside it: `http://rose-os.org/packages/0.7/x86_64/index`. A system reads only the index for its own series and target, which stays as small as that one series and target's releases, although nothing is ever taken out of it (section 9).
-- **The index is a text file, one entry to a line,** like the manifest (section 1). A header gives the index's format, the source's name, the series, the target, the index's *sequence number* and the time at which it was published. Then comes one line for each version of each package: its name, its version, the archive's path below the index, the archive's SHA-256, and whether the version is withdrawn, with a reason and the version that replaces it (section 9). The exact syntax is #2085's.
+- **The index is a text file, one entry to a line,** like the manifest (section 1). A header gives the index's format, the source's name, the series, the target, the index's *sequence number* and the time at which it was published. Then comes one line for each version of each package: its name, its version, the archive's path below the index, the archive's SHA-256, and whether the version is withdrawn, with a reason and the version that replaces it (section 9). Its exact syntax is below (#2388).
 - **The index is signed** by the source's key, in `index.signature` beside it, which is 96 bytes in the form of a package's `signature` (section 1), over the index's bytes.
 - **An old index is refused** (amended by #2087). A signature shows that the source's key signed an index, not that it is the newest one, and over `http` anyone between the source and the system can hand back an older index that is still signed. An older index would hide a withdrawn version (section 9) and every release since. So each index that a source publishes has a sequence number one higher than the last. `florist` records the highest sequence number that it has read for each source, series and target, in its state (ADR 0040), refuses an index with a lower one, and refuses one with the same number and other bytes, which only a misused key can make.
 - **An index's age is shown, and can be limited.** `florist` says when the index that it read was published, so an index that has stopped changing is seen. A source's entry can give a longest age, and `florist` then refuses an index older than that, when the clock is trusted (`Realtime_Is_Trusted`), and says that it can't check the age when the clock isn't. `rose` gives no longest age, since its index changes only at a release, and `rose-nightly` gives seven days (below).
@@ -176,6 +176,26 @@ A *source* is a place that packages come from: an `http` URL, an index for each 
 - **Signatures, not the transport, make a download safe.** Every archive is checked against its signed index and its own signature, so `http` is enough, and `florist` doesn't wait for TLS. When TLS is done, `https` sources work too, without any change here.
 - **`florist install leander`** searches each source in order and installs the newest version of the newest major for the running series and target. `florist install leander@1` names a major. `florist install rose:leander` names the source. `florist install //home/leander-1.5.0.zip` installs a file that the user already has.
 - **Downloads go in `florist`'s cache** (ADR 0060), and are handed to `packages` as a `Files.File`.
+
+**The index's syntax** (#2388). The index is ASCII, each line ended by a line feed, its fields separated by one space, and no line empty. Six lines of header come first, in this order, and then one line for each version of each package:
+
+```
+format 1
+source rose
+series 0.7
+target x86_64
+sequence 12
+published 2027-01-03T00:30:00Z
+package Language.Leander 1.5.0 language-leander-1.5.0.zip <SHA-256> withdrawn 1.5.1 breaks Prelude.skix
+package Language.Leander 1.5.1 language-leander-1.5.1.zip <SHA-256>
+package Language.Leander 1.10.0 language-leander-1.10.0.zip <SHA-256> withdrawn - no fix yet
+```
+
+- **The header** gives the format, the source's name (a source's entry's rules: lower-case words of letters and digits joined by single dashes, at most 32 characters), the series and target as a manifest gives them, the sequence number in decimal without a leading zero, and the time of publishing in UTC, to the second, in exactly that form, which sorts as the times do.
+- **A version's line** gives the package's name, the version, the archive's name and the SHA-256 of its bytes, in lower-case hexadecimal. The archive is beside the index, and its name is the one that `make-package` gives it, the package's name in lower case with a dash for each dot and underscore, then `-`, the version and `.zip`, so each version names exactly one path.
+- **A withdrawn version** adds `withdrawn`, the version that replaces it, which the index lists in the same major, or `-` while there is none, and the reason, which is the rest of the line: printable ASCII, at most 200 characters, not starting or ending with a space.
+- **The lines are sorted** by the package's name, as bytes, and then by version (section 9), each once, so one index has exactly one form, and the same versions always give the same bytes.
+- **`scripts/make-index`** writes the next index, adding archives that it has checked against their manifests and their own signatures, which must be by the index's key, and withdrawing versions, with a sequence number one higher; it signs with a release or nightly key, never a test key. **`scripts/check-index OLD NEW`** refuses a new index that does anything to the old one other than add versions and withdraw them, with a sequence number exactly one higher and a time of publishing no earlier. A withdrawn version keeps its reason, and gains a replacement only once. Only a nightly version more than thirty days older than the new index may be dropped, which a release never is (`rose-nightly`, below). `Rose.Packages.Indexes` reads an index on Rose by the same rules, and the host tests check that the two agree.
 
 #### The `rose` source (#2087)
 

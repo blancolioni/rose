@@ -18,6 +18,12 @@
 --  4. Each of the manifest's entries must be in the archive, so the
 --     archive has Manifests.Entry_Count entries, and these two.
 --
+--  A package that comes from a source is found in the source's index
+--  first (section 7; #2388): Indexes.To_Index and Indexes.Is_Valid, then
+--  Indexes.Check_Signature, of index.signature, with the source's keys.
+--  The archive's bytes must have the hash that Indexes.Archive_Hash
+--  gives before the steps above.
+--
 --  The rules are those of scripts/package-format.py, which make-package
 --  and check-package use, and scripts/test-packages checks that the two
 --  agree.

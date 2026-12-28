@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""make-index: make the next index of a package source (ADR 0077,
+section 7; #2388).
+
+    make-index --key KEY DIRECTORY --new SOURCE SERIES TARGET
+    make-index --key KEY DIRECTORY [ARCHIVE...]
+               [--withdraw PACKAGE@VERSION --reason TEXT
+                [--replacement VERSION]]...
+
+DIRECTORY holds one series and target's index, index.signature and the
+archives that it lists. --new starts an index there, with sequence
+number 1 and no versions. Otherwise make-index reads the index, checks
+its signature with KEY, and writes the next one: each ARCHIVE added,
+copied in beside it under its archive name, and each --withdraw marking
+a version withdrawn, with its reason and the version that replaces it,
+if there is one yet. A version withdrawn with no replacement can be
+given one later, with the same reason. The sequence number is one
+higher, and the index is published now, or at --published's time.
+
+KEY is a release key or a nightly key, private, and never a test key.
+Each archive is checked against its manifest and its own signature,
+which must be KEY's, and must be for the index's series and target. An
+archive's version that the index already lists is refused: a version
+names one archive. make-index never drops a version.
+
+It needs only Python and package-format.py, so it runs on the machine
+that holds the release key, which is never on a build server, in CI or
+in a repository."""
+
+import argparse
+import importlib.util
+import os
+import shutil
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+pf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pf)
+
+
+def fail(text):
+    sys.exit("make-index: " + text)
+
+
+def write(path, data):
+    """Write DATA to PATH by way of a file beside it, so that a failure
+    leaves PATH as it was."""
+    with open(path + ".part", "wb") as f:
+        f.write(data)
+    os.replace(path + ".part", path)
+
+
+def parse_withdrawals(argv):
+    """The --withdraw groups of ARGV, as (package, version, reason,
+    replacement or None), and ARGV without them."""
+    rest = []
+    groups = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--withdraw":
+            if i + 1 >= len(argv):
+                fail("--withdraw needs PACKAGE@VERSION")
+            package, at, version = argv[i + 1].partition("@")
+            if not at:
+                fail("--withdraw needs PACKAGE@VERSION, not " + argv[i + 1])
+            groups.append([package, version, None, None])
+            i += 2
+        elif arg in ("--reason", "--replacement"):
+            if not groups:
+                fail(arg + " follows a --withdraw")
+            if i + 1 >= len(argv):
+                fail(arg + " needs a value")
+            slot = 2 if arg == "--reason" else 3
+            if groups[-1][slot] is not None:
+                fail("one %s for each --withdraw" % arg)
+            groups[-1][slot] = argv[i + 1]
+            i += 2
+        else:
+            rest.append(arg)
+            i += 1
+    for group in groups:
+        if group[2] is None:
+            fail("--withdraw %s@%s needs a --reason" % tuple(group[:2]))
+    return [tuple(g) for g in groups], rest
+
+
+def main():
+    withdrawals, argv = parse_withdrawals(sys.argv[1:])
+    parser = argparse.ArgumentParser(
+        prog="make-index",
+        description="Make the next index of a package source.")
+    parser.add_argument("--key", required=True,
+                        help="the release or nightly key's private file")
+    parser.add_argument("--new", nargs=3,
+                        metavar=("SOURCE", "SERIES", "TARGET"),
+                        help="start an index with no versions")
+    parser.add_argument("--published", metavar="TIME",
+                        help="the time to publish at, as "
+                        "YYYY-MM-DDTHH:MM:SSZ (by default, now)")
+    parser.add_argument("directory")
+    parser.add_argument("archives", nargs="*")
+    args = parser.parse_args(argv)
+
+    try:
+        key = pf.read_key(args.key)
+    except (OSError, ValueError) as error:
+        fail(str(error))
+    if key.private is None:
+        fail("%s is a public key: signing needs the private one" % args.key)
+    if key.use == "test":
+        fail("%s is a test key: an index is signed by a release or nightly "
+             "key" % args.key)
+
+    if args.published is None:
+        published = pf.published_text(
+            pf.datetime.datetime.now(pf.datetime.timezone.utc))
+    else:
+        published = args.published
+        if pf.published_time(published) is None:
+            fail("bad --published time " + published)
+
+    index_path = os.path.join(args.directory, "index")
+    signature_path = os.path.join(args.directory, "index.signature")
+
+    if args.new:
+        if args.archives or withdrawals:
+            fail("--new makes an index with no versions")
+        if os.path.exists(index_path):
+            fail(index_path + " exists")
+        source, series, target = args.new
+        old = None
+        new = pf.Index(source, series, target, 1, published)
+    else:
+        try:
+            with open(index_path, "rb") as f:
+                old_bytes = f.read()
+            with open(signature_path, "rb") as f:
+                signature = f.read()
+        except OSError as error:
+            fail(str(error))
+        old, problems = pf.parse_index(old_bytes)
+        if problems:
+            fail(index_path + ": " + "; ".join(problems))
+        problem = pf.index_signature_problem(old_bytes, signature, [key])
+        if problem:
+            fail(index_path + ": " + problem)
+        new, _ = pf.parse_index(old_bytes)
+        new.sequence = old.sequence + 1
+        new.published = published
+
+    copies = []
+    for path in args.archives:
+        problems, manifest = pf.check_package(path, [key])
+        if problems:
+            fail(path + ": " + "; ".join(problems))
+        if (manifest.series, manifest.target) != (new.series, new.target):
+            fail("%s is for %s on %s, and the index for %s on %s"
+                 % (path, manifest.series, manifest.target, new.series,
+                    new.target))
+        version = (manifest.package, manifest.version)
+        if version in new.releases:
+            fail("%s: the index already lists %s %s" % ((path,) + version))
+        name = pf.archive_name(*version)
+        with open(path, "rb") as f:
+            data = f.read()
+        target = os.path.join(args.directory, name)
+        if os.path.exists(target):
+            with open(target, "rb") as f:
+                if f.read() != data:
+                    fail(target + " exists, with other bytes")
+        new.releases[version] = pf.Release(name, pf.sha256(data))
+        copies.append((path, target))
+
+    for package, version, reason, replacement in withdrawals:
+        release = new.releases.get((package, version))
+        if release is None:
+            fail("the index doesn't list %s %s" % (package, version))
+        if release.withdrawn is not None and (
+                release.withdrawn.replacement is not None
+                or replacement is None
+                or release.withdrawn.reason != reason):
+            fail("%s %s is withdrawn already; only a replacement can be "
+                 "added, with the same reason" % (package, version))
+        release.withdrawn = pf.Withdrawal(replacement, reason)
+
+    data = new.text().encode("ascii")
+    checked, problems = pf.parse_index(data)
+    if problems:
+        fail("; ".join(problems))
+    if old is not None:
+        problems = pf.index_change_problems(old, checked)
+        if problems:
+            fail("; ".join(problems))
+
+    try:
+        signature = pf.sign_index(data, key)
+    except ValueError as error:
+        fail(str(error))
+
+    os.makedirs(args.directory, exist_ok=True)
+    for path, target in copies:
+        if not os.path.exists(target):
+            shutil.copyfile(path, target + ".part")
+            os.replace(target + ".part", target)
+    write(signature_path + ".next", signature)
+    write(index_path, data)
+    os.replace(signature_path + ".next", signature_path)
+    print("make-index: %s: %s %s %s, sequence %d, %d versions, signed by %s"
+          % (index_path, new.source, new.series, new.target, new.sequence,
+             len(new.releases), key.id.hex()[:16]))
+
+
+main()
