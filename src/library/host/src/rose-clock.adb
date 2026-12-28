@@ -9,6 +9,22 @@ package body Rose.Clock is
 
    Opened : Boolean := False;
 
+   ---------------------------
+   -- Cycles_To_Nanoseconds --
+   ---------------------------
+
+   function Cycles_To_Nanoseconds
+     (Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64
+   is
+      pragma Unreferenced (Cycles);
+   begin
+
+      --  The host has no accounts (ADR 0081), and no counter to scale.
+
+      return 0;
+   end Cycles_To_Nanoseconds;
+
    -------------
    -- Is_Open --
    -------------
