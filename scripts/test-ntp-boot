@@ -158,15 +158,20 @@ check_clock () {
 }
 
 wait_after_login () {
-    # wait_after_login: wait until the first checkpoint after a login has
-    # ended, or the one that is running has, before typing a command. In
-    # CI that checkpoint can take 2-3 s, and keys typed during it are lost
-    # (#2113): the first command after a login never ran, or arrived
-    # mangled (#2377). This is a stopgap until #2113 is fixed, or the test
-    # sends its commands without keys (#2378).
+    # wait_after_login: wait until the boot's second checkpoint, and the
+    # first after the login (or the one that is running), have ended,
+    # before typing a command. In CI a boot's second checkpoint, about
+    # 70 s in, can take 2-3 s where the others take well under one, and
+    # keys typed during it are lost (#2113): a command never ran, or
+    # arrived mangled (#2377). After a restore the session is only
+    # unlocked, which can end before the first checkpoint, so waiting for
+    # the first checkpoint after the login is not enough. This is a
+    # stopgap until #2113 is fixed, or the test sends its commands
+    # without keys (#2378).
     entered=$(grep -a -c "Entering checkpoint" "$WORK/serial")
     left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
     [ "$entered" -gt "$left" ] || entered=$(( entered + 1 ))
+    [ "$entered" -ge 2 ] || entered=2
     deadline=$(( $(date +%s) + 120 ))
     while [ "$(grep -a -c "Leaving checkpoint" "$WORK/serial")" -lt "$entered" ]
     do
