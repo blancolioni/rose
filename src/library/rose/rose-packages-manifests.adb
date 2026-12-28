@@ -1,12 +1,10 @@
-with System.Storage_Elements;
-
+with Rose.Packages.Lines;
 with Rose.Packages.Versions;
 
 package body Rose.Packages.Manifests is
 
-   use System.Storage_Elements;
+   use Rose.Packages.Lines;
 
-   Line_Feed    : constant Character := Character'Val (10);
    Header_Lines : constant := 7;
 
    type Entry_Kind is (Command_Entry, File_Entry, Needs_Entry);
@@ -15,22 +13,6 @@ package body Rose.Packages.Manifests is
 
    procedure Check (Item : in out Manifest);
    --  Check Item's text, and set its problem and its counts
-
-   function Field
-     (Line  : String;
-      Index : Positive)
-      return String;
-   --  The field of Line at Index, counted from 1, or "" if it has fewer
-
-   procedure Field_Bounds
-     (Line  : String;
-      Index : Positive;
-      First : out Positive;
-      Last  : out Natural);
-   --  Line (First .. Last) is its field at Index; empty if it has fewer
-
-   function Field_Count (Line : String) return Positive;
-   --  How many fields Line has: one more than its spaces
 
    procedure Find_Entry_Line
      (Item  : Manifest;
@@ -55,32 +37,11 @@ package body Rose.Packages.Manifests is
    --  Lower-case letters, digits and "_", in parts joined by "-",
    --  starting with a letter
 
-   function Is_Hash (Text : String) return Boolean;
-   --  64 lower-case hexadecimal digits
-
-   function Is_Identifier (Text : String) return Boolean;
-   --  A letter, then letters and digits, with single "_"s between them
-
    function Is_Library_Path (Text : String) return Boolean;
    --  Path parts joined by "/"
 
-   function Is_Package_Name (Text : String) return Boolean;
-   --  Identifiers joined by "."
-
    function Is_Path_Part (Text : String) return Boolean;
    --  Letters, digits and "._+-", not starting with "." or "-"
-
-   function Is_Series (Text : String) return Boolean;
-   --  Two numbers joined by "."
-
-   procedure Next_Line
-     (Text     : String;
-      Position : in out Positive;
-      First    : out Positive;
-      Last     : out Natural)
-     with Pre => Position in Text'Range;
-   --  Text (First .. Last) is the line at Position, without its line
-   --  feed, and Position moves past the line feed. Text ends with one.
 
    procedure Nth_Line
      (Item    : Manifest;
@@ -90,11 +51,6 @@ package body Rose.Packages.Manifests is
       Last    : out Natural);
    --  Item.Text (First .. Last) is the entry line at Index among those
    --  whose first field is Keyword
-
-   function To_Digest
-     (Hex : String)
-      return Rose.Crypto.SHA_256.Digest
-     with Pre => Is_Hash (Hex);
 
    -----------
    -- Check --
@@ -195,7 +151,7 @@ package body Rose.Packages.Manifests is
                      return;
                   end if;
                when others =>
-                  if Value /= "i686" and then Value /= "x86_64" then
+                  if not Is_Target (Value) then
                      Fail (Bad_Target);
                      return;
                   end if;
@@ -413,69 +369,6 @@ package body Rose.Packages.Manifests is
       end;
    end Entry_Path;
 
-   -----------
-   -- Field --
-   -----------
-
-   function Field
-     (Line  : String;
-      Index : Positive)
-      return String
-   is
-      First : Positive;
-      Last  : Natural;
-   begin
-      Field_Bounds (Line, Index, First, Last);
-      return Line (First .. Last);
-   end Field;
-
-   ------------------
-   -- Field_Bounds --
-   ------------------
-
-   procedure Field_Bounds
-     (Line  : String;
-      Index : Positive;
-      First : out Positive;
-      Last  : out Natural)
-   is
-      Current : Positive := 1;
-   begin
-      First := Line'First;
-      for I in Line'Range loop
-         if Line (I) = ' ' then
-            if Current = Index then
-               Last := I - 1;
-               return;
-            end if;
-            Current := Current + 1;
-            First := I + 1;
-         end if;
-      end loop;
-
-      if Current = Index then
-         Last := Line'Last;
-      else
-         First := Line'First;
-         Last := Line'First - 1;
-      end if;
-   end Field_Bounds;
-
-   -----------------
-   -- Field_Count --
-   -----------------
-
-   function Field_Count (Line : String) return Positive is
-      Count : Positive := 1;
-   begin
-      for Ch of Line loop
-         if Ch = ' ' then
-            Count := Count + 1;
-         end if;
-      end loop;
-      return Count;
-   end Field_Count;
-
    ----------------
    -- Find_Entry --
    ----------------
@@ -633,53 +526,6 @@ package body Rose.Packages.Manifests is
       return True;
    end Is_Command_Name;
 
-   -------------
-   -- Is_Hash --
-   -------------
-
-   function Is_Hash (Text : String) return Boolean is
-   begin
-      if Text'Length /= 2 * Rose.Crypto.SHA_256.Digest_Length then
-         return False;
-      end if;
-
-      for Ch of Text loop
-         if Ch not in '0' .. '9' | 'a' .. 'f' then
-            return False;
-         end if;
-      end loop;
-
-      return True;
-   end Is_Hash;
-
-   -------------------
-   -- Is_Identifier --
-   -------------------
-
-   function Is_Identifier (Text : String) return Boolean is
-   begin
-      if Text'Length = 0
-        or else Text (Text'First) not in 'A' .. 'Z' | 'a' .. 'z'
-      then
-         return False;
-      end if;
-
-      for I in Text'First + 1 .. Text'Last loop
-         case Text (I) is
-            when 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' =>
-               null;
-            when '_' =>
-               if I = Text'Last or else Text (I + 1) = '_' then
-                  return False;
-               end if;
-            when others =>
-               return False;
-         end case;
-      end loop;
-
-      return True;
-   end Is_Identifier;
-
    ---------------------
    -- Is_Library_Path --
    ---------------------
@@ -698,25 +544,6 @@ package body Rose.Packages.Manifests is
 
       return Is_Path_Part (Text (Start .. Text'Last));
    end Is_Library_Path;
-
-   ---------------------
-   -- Is_Package_Name --
-   ---------------------
-
-   function Is_Package_Name (Text : String) return Boolean is
-      Start : Positive := Text'First;
-   begin
-      for I in Text'Range loop
-         if Text (I) = '.' then
-            if not Is_Identifier (Text (Start .. I - 1)) then
-               return False;
-            end if;
-            Start := I + 1;
-         end if;
-      end loop;
-
-      return Is_Identifier (Text (Start .. Text'Last));
-   end Is_Package_Name;
 
    ------------------
    -- Is_Path_Part --
@@ -741,22 +568,6 @@ package body Rose.Packages.Manifests is
 
       return True;
    end Is_Path_Part;
-
-   ---------------
-   -- Is_Series --
-   ---------------
-
-   function Is_Series (Text : String) return Boolean is
-   begin
-      for I in Text'Range loop
-         if Text (I) = '.' then
-            return Versions.Is_Number (Text (Text'First .. I - 1))
-              and then Versions.Is_Number (Text (I + 1 .. Text'Last));
-         end if;
-      end loop;
-
-      return False;
-   end Is_Series;
 
    -----------
    -- Level --
@@ -813,28 +624,6 @@ package body Rose.Packages.Manifests is
       return Field (Item.Text (First .. Last), 4);
    end Needs_Version;
 
-   ---------------
-   -- Next_Line --
-   ---------------
-
-   procedure Next_Line
-     (Text     : String;
-      Position : in out Positive;
-      First    : out Positive;
-      Last     : out Natural)
-   is
-   begin
-      First := Position;
-      Last := Text'Last;
-      for I in Position .. Text'Last loop
-         if Text (I) = Line_Feed then
-            Last := I - 1;
-            exit;
-         end if;
-      end loop;
-      Position := Last + 2;
-   end Next_Line;
-
    --------------
    -- Nth_Line --
    --------------
@@ -890,33 +679,6 @@ package body Rose.Packages.Manifests is
 
    function Target (Item : Manifest) return String
    is (Header_Value (Item, 7));
-
-   ---------------
-   -- To_Digest --
-   ---------------
-
-   function To_Digest
-     (Hex : String)
-      return Rose.Crypto.SHA_256.Digest
-   is
-      function Value (Ch : Character) return Storage_Element
-      is (if Ch in '0' .. '9'
-          then Character'Pos (Ch) - Character'Pos ('0')
-          else Character'Pos (Ch) - Character'Pos ('a') + 10);
-
-      Result : Rose.Crypto.SHA_256.Digest;
-   begin
-      for I in Result'Range loop
-         declare
-            At_Hex : constant Positive :=
-              Hex'First + 2 * Natural (I - Result'First);
-         begin
-            Result (I) := 16 * Value (Hex (At_Hex))
-              + Value (Hex (At_Hex + 1));
-         end;
-      end loop;
-      return Result;
-   end To_Digest;
 
    -----------------
    -- To_Manifest --

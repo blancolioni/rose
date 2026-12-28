@@ -22,10 +22,18 @@ project Packages_Test is
       "rose-crypto-sha_256.ads",
       "rose-crypto-sha_256.adb",
       "rose-packages.ads",
+      "rose-packages-indexes.ads",
+      "rose-packages-indexes.adb",
+      "rose-packages-lines.ads",
+      "rose-packages-lines.adb",
       "rose-packages-manifests.ads",
       "rose-packages-manifests.adb",
+      "rose-packages-names.ads",
+      "rose-packages-names.adb",
       "rose-packages-signatures.ads",
       "rose-packages-signatures.adb",
+      "rose-packages-sources.ads",
+      "rose-packages-sources.adb",
       "rose-packages-versions.ads",
       "rose-packages-versions.adb");
    for Object_Dir use "../../../build/host/packages/obj";

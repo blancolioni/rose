@@ -3,7 +3,9 @@
 section 1; #2071): the ECDSA that signs packages, make-package-key,
 make-package and check-package, make-package's check of a release
 against the previous one in its major (#2072), and sign-packages and
-release-packages, which sign a release (section 7; #2242). Run it
+release-packages, which sign a release (section 7; #2242), and
+make-index and check-index, which make and check a source's index
+(#2388). Run it
 from the top of the tree; make test-host runs it.
 
 The ECDSA is checked against RFC 6979's P-256 vector, and against
@@ -1231,6 +1233,495 @@ def test_release_signing():
               "Rose's package_check takes the release key's signature")
 
 
+# ----------------------------------------------------------------------
+# The index (ADR 0077, section 7; #2388)
+
+INDEXES = []       # the indexes tried, as bytes
+
+GOOD_INDEX = "".join(line + "\n" for line in [
+    "format 1",
+    "source rose",
+    "series 0.6",
+    "target i686",
+    "sequence 12",
+    "published 2027-01-03T00:30:00Z",
+    "package Language.Leander 1.5.0 language-leander-1.5.0.zip "
+    + "a" * 64 + " withdrawn 1.5.1 breaks  Prelude.skix",
+    "package Language.Leander 1.5.1 language-leander-1.5.1.zip "
+    + "b" * 64,
+    "package Language.Leander 1.10.0 language-leander-1.10.0.zip "
+    + "c" * 64 + " withdrawn - no fix yet",
+    "package Rose.Test_Tools 0.1.0-dev.20270102 "
+    "rose-test-tools-0.1.0-dev.20270102.zip " + "d" * 64])
+
+
+def bad_index(text, what):
+    INDEXES.append(text.encode("latin-1"))
+    index, problems = pf.parse_index(text.encode("latin-1"))
+    check(index is None and problems, "index refused: " + what)
+
+
+def test_indexes():
+    INDEXES.append(GOOD_INDEX.encode())
+    index, problems = pf.parse_index(GOOD_INDEX.encode())
+    check(index is not None and not problems, "a good index parses"
+          + ("" if not problems else ": " + "; ".join(problems)))
+    if index is None:
+        return
+    check(index.text() == GOOD_INDEX, "and gives the same text back")
+    withdrawn = index.releases[("Language.Leander", "1.5.0")].withdrawn
+    check(withdrawn is not None and withdrawn.replacement == "1.5.1"
+          and withdrawn.reason == "breaks  Prelude.skix",
+          "a withdrawn version has its replacement and its reason, which "
+          "keeps its spaces")
+    check(index.releases[("Language.Leander", "1.10.0")].withdrawn
+          .replacement is None, "a withdrawn version may have no "
+          "replacement yet")
+    lines = GOOD_INDEX.split("\n")[:-1]
+    header, rest = lines[:6], lines[6:]
+
+    def joined(parts):
+        return "".join(line + "\n" for line in parts)
+
+    bad_index(GOOD_INDEX[:-1], "no line feed at the end")
+    bad_index(joined(header[:5]), "a short header")
+    bad_index(joined([header[1], header[0]] + header[2:] + rest),
+              "the header out of order")
+    bad_index(GOOD_INDEX.replace("format 1", "format 2"), "another format")
+    bad_index(GOOD_INDEX.replace("source rose", "source Rose"),
+              "a source name in capitals")
+    bad_index(GOOD_INDEX.replace("source rose", "source " + "a" * 33),
+              "a source name too long")
+    bad_index(GOOD_INDEX.replace("series 0.6", "series 6"), "a bad series")
+    bad_index(GOOD_INDEX.replace("target i686", "target arm"),
+              "an unknown target")
+    bad_index(GOOD_INDEX.replace("sequence 12", "sequence 012"),
+              "a sequence number with a leading zero")
+    for when in ("2027-02-29T00:30:00Z", "2027-01-03T24:00:00Z",
+                 "2027-01-03 00:30:00Z", "2027-01-03T00:30:00",
+                 "1969-12-31T23:59:59Z", "2027-13-01T00:00:00Z",
+                 "2027-04-31T00:00:00Z", "2027-01-03T00:60:00Z"):
+        bad_index(GOOD_INDEX.replace("2027-01-03T00:30:00Z", when),
+                  "published at " + when)
+    check(pf.parse_index(GOOD_INDEX.replace(
+        "2027-01-03T00:30:00Z", "2028-02-29T00:30:00Z").encode())[0]
+          is not None, "an index published on a leap day")
+    bad_index(joined(header + [rest[1], rest[0]] + rest[2:]),
+              "versions out of order")
+    bad_index(joined(header + [rest[2], rest[0], rest[1]] + rest[3:]),
+              "1.10.0 before 1.5.0, as text sorts")
+    bad_index(joined(header + [rest[3]] + rest[:3]), "packages out of order")
+    bad_index(joined(header + rest[1:2] + rest[1:]), "a version twice")
+    bad_index(GOOD_INDEX.replace("language-leander-1.5.1.zip",
+                                 "leander-1.5.1.zip"),
+              "an archive with another name")
+    bad_index(GOOD_INDEX.replace("b" * 64, "B" * 64), "a hash in capitals")
+    bad_index(GOOD_INDEX.replace("withdrawn 1.5.1", "withdrawn 2.0.0"),
+              "a replacement in another major")
+    bad_index(GOOD_INDEX.replace("withdrawn 1.5.1", "withdrawn 1.5.0"),
+              "a version that replaces itself")
+    bad_index(GOOD_INDEX.replace("withdrawn 1.5.1", "withdrawn 1.6.0"),
+              "a replacement that the index doesn't list")
+    bad_index(GOOD_INDEX.replace("withdrawn - no fix yet", "withdrawn -"),
+              "a withdrawn version with no reason")
+    bad_index(GOOD_INDEX.replace("no fix yet", "no fix yet "),
+              "a reason ending with a space")
+    bad_index(GOOD_INDEX.replace("withdrawn - no", "withdrawn -  no"),
+              "a reason starting with a space")
+    bad_index(GOOD_INDEX.replace("no fix yet", "x" * 201),
+              "a reason too long")
+    bad_index(GOOD_INDEX.replace("no fix yet", "no fix\tyet"),
+              "a reason with a tab")
+    bad_index(GOOD_INDEX.replace("no fix yet", "no fix \xe9t\xe9"),
+              "a reason that isn't ASCII")
+    bad_index(GOOD_INDEX.replace("withdrawn - ", "gone - "),
+              "a version line with other words after it")
+    bad_index(GOOD_INDEX + "\n", "an empty line")
+    bad_index(GOOD_INDEX + "file x\n", "an unknown line")
+    check(pf.parse_index(joined(header).encode())[0] is not None,
+          "an index with no versions")
+    check(pf.parse_index(GOOD_INDEX.replace("no fix yet", "x" * 200)
+                         .encode())[0] is not None,
+          "a reason of %d characters" % pf.REASON_LENGTH)
+
+
+def index_details(index):
+    """What package_check prints for INDEX, a valid one."""
+    lines = ["header %s %s %s %d %s"
+             % (index.source, index.series, index.target, index.sequence,
+                index.published)]
+    for key in index.keys():
+        release = index.releases[key]
+        lines.append("version %s %s %s %s"
+                     % (key + (release.path, release.digest)))
+        if release.withdrawn is not None:
+            lines.append("withdrawn %s %s"
+                         % (release.withdrawn.replacement or "-",
+                            release.withdrawn.reason))
+    seen = []
+    for name, version in index.keys():
+        major = pf.major_of(version)
+        if (name, major) in seen:
+            continue
+        seen.append((name, major))
+        newest = [v for (n, v) in index.keys()
+                  if n == name and pf.major_of(v) == major
+                  and index.releases[(n, v)].withdrawn is None]
+        lines.append("newest %s %s %s"
+                     % (name, major, newest[-1] if newest else "-"))
+    return lines
+
+
+def random_index(rng):
+    """A valid index with versions chosen to try the sort order and
+    withdrawals."""
+    index = pf.Index(rng.choice(["rose", "rose-nightly", "a1-b2"]),
+                     rng.choice(["0.6", "10.0"]), rng.choice(pf.TARGETS),
+                     rng.choice([1, 12, 123456789012345678901234567890]),
+                     rng.choice(["1970-01-01T00:00:00Z",
+                                 "2027-01-03T00:30:00Z",
+                                 "2028-02-29T23:59:59Z"]))
+    for name in rng.sample(["A", "Language.Leander", "Language",
+                            "Language.Leander_2", "Z9"], rng.randrange(4)):
+        versions = rng.sample(["0.1.0", "0.1.2", "0.10.0", "1.0.0",
+                               "1.0.0-rc1", "1.0.0-dev",
+                               "1.0.0-dev.20270103", "1.2.0", "1.10.0",
+                               "2.0.0", "10.0.0"], rng.randrange(1, 6))
+        for version in versions:
+            index.releases[(name, version)] = pf.Release(
+                pf.archive_name(name, version),
+                "%064x" % rng.getrandbits(256))
+        for version in versions:
+            if rng.randrange(3):
+                continue
+            others = [v for v in versions if v != version
+                      and pf.major_of(v) == pf.major_of(version)]
+            index.releases[(name, version)].withdrawn = pf.Withdrawal(
+                rng.choice(others + [None]),
+                rng.choice(["x", "breaks  it", "see #2388: a.b/c-d_e!",
+                            "~" * 200, "a - b withdrawn c"]))
+    return index.text().encode()
+
+
+def test_checker_indexes():
+    rng = random.Random(2388)
+    cases = list(INDEXES)
+    valid = [random_index(rng) for _ in range(300)]
+    cases += valid
+    for data in [GOOD_INDEX.encode()] + valid[:100]:
+        cases += list(mutations(data, rng, 40))
+    cases += [GOOD_INDEX.encode()[:n] for n in range(0, len(GOOD_INDEX), 7)]
+
+    folder = os.path.join(WORK, "indexes")
+    os.makedirs(folder)
+    paths = []
+    for number, data in enumerate(cases):
+        path = os.path.join(folder, "%05d" % number)
+        with open(path, "wb") as f:
+            f.write(data)
+        paths.append(path)
+    result = checker("index", *paths)
+    check(result.returncode == 0, "package_check reads %d indexes"
+          % len(paths))
+
+    said = {}
+    current = None
+    for line in result.stdout.split("\n"):
+        if line.startswith(folder):
+            current, _, verdict = line.partition(": ")
+            said[current] = [verdict]
+        elif line:
+            said[current].append(line)
+
+    disagree = []
+    accepted = 0
+    for path, data in zip(paths, cases):
+        index, problems = pf.parse_index(data)
+        got = said.get(path, ["nothing"])
+        if index is None:
+            if not got[0].startswith("problem "):
+                disagree.append(path + ": package-format.py refuses it: "
+                                + "; ".join(problems))
+        else:
+            accepted += 1
+            if got != ["ok"] + index_details(index):
+                disagree.append(path + ": package_check says "
+                                + " / ".join(got[:3]))
+    for line in disagree[:10]:
+        print("   " + line)
+    check(not disagree, "package_check agrees with package-format.py on "
+          "%d indexes, %d of them valid" % (len(cases), accepted))
+
+
+def signed_index_dir(name, index, key):
+    """A directory NAME in WORK with INDEX, an Index, and its signature
+    by KEY."""
+    folder = os.path.join(WORK, name)
+    os.makedirs(folder)
+    data = index.text().encode()
+    with open(os.path.join(folder, "index"), "wb") as f:
+        f.write(data)
+    with open(os.path.join(folder, "index.signature"), "wb") as f:
+        f.write(pf.sign_index(data, key))
+    return folder
+
+
+def test_index_tools():
+    keys = os.path.join(WORK, "keys")
+    release_key = os.path.join(keys, "release.key")
+    release_public = os.path.join(keys, "release.public")
+    nightly_key = os.path.join(keys, "nightly.key")
+    test_key = os.path.join(keys, "test.key")
+    test_public = os.path.join(keys, "test.public")
+    release = pf.read_key(release_key)
+    make_index = os.path.join(HERE, "make-index")
+    check_index = os.path.join(HERE, "check-index")
+
+    # Archives as a release has them: made by the build with its test key,
+    # then signed with the release key.
+    built = os.path.join(WORK, "index-built")
+    signed = os.path.join(WORK, "index-signed")
+    os.makedirs(built)
+    os.makedirs(signed)
+    archives = {}
+    for version in ("1.2.0", "1.2.1", "1.3.0"):
+        name = pf.archive_name("Rose.Test_Tools", version)
+        result = make(os.path.join(built, name), test_key, version=version)
+        if result.returncode != 0:
+            check(False, "an archive for the index: " + result.stderr)
+            return
+        archives[version] = os.path.join(signed, name)
+        pf.resign_package(os.path.join(built, name), archives[version],
+                          release)
+    test_signed = os.path.join(built, pf.archive_name("Rose.Test_Tools",
+                                                      "1.2.0"))
+    os.makedirs(os.path.join(WORK, "other-series"))
+    other_series = os.path.join(WORK, "other-series",
+                                pf.archive_name("Rose.Test_Tools", "1.4.0"))
+    run(os.path.join(HERE, "make-package"), other_series,
+        "--package", "Rose.Test_Tools", "--version", "1.4.0",
+        "--key", release_key, "--state", "3", "--target", "i686",
+        "--series", "0.7", "--level", "1400",
+        "--file", "image.skix=" + os.path.join(WORK, "files", "lib",
+                                               "image.skix"))
+
+    source = os.path.join(WORK, "source")
+
+    def snapshot(name):
+        """A copy of the source's index and signature as it is now."""
+        folder = os.path.join(WORK, name)
+        os.makedirs(folder)
+        for leaf in ("index", "index.signature"):
+            shutil.copyfile(os.path.join(source, leaf),
+                            os.path.join(folder, leaf))
+        return folder
+
+    result = run(make_index, "--key", test_key, source, "--new", "rose",
+                 "0.6", "i686")
+    check(result.returncode != 0 and "test key" in result.stderr,
+          "make-index refuses a test key")
+    result = run(make_index, "--key", release_public, source, "--new",
+                 "rose", "0.6", "i686")
+    check(result.returncode != 0 and "public key" in result.stderr,
+          "and a public key")
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-01T00:00:00Z", source, "--new", "rose", "0.6",
+                 "i686")
+    check(result.returncode == 0, "make-index starts an index"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    if result.returncode != 0:
+        return
+    first = snapshot("index-1")
+    with open(os.path.join(first, "index"), "rb") as f:
+        check(f.read() == b"format 1\nsource rose\nseries 0.6\n"
+              b"target i686\nsequence 1\n"
+              b"published 2027-01-01T00:00:00Z\n",
+              "with sequence number 1 and no versions")
+    check(run(check_index, "-", first, "--key",
+              release_public).returncode == 0,
+          "check-index takes a first index")
+    result = run(check_index, "-", first, "--key", test_public)
+    check(result.returncode != 0 and "isn't trusted" in result.stderr,
+          "check-index refuses an index that another key signed")
+    if os.path.isfile(CHECKER):
+        result = checker("index-signature", os.path.join(first, "index"),
+                         os.path.join(first, "index.signature"),
+                         release_public)
+        check(result.returncode == 0 and result.stdout == "ok\n",
+              "package_check verifies make-index's signature")
+        result = checker("index-signature", os.path.join(first, "index"),
+                         os.path.join(first, "index.signature"),
+                         test_public)
+        check(result.stdout == "signature UNTRUSTED_KEY\n",
+              "and refuses it with another key")
+        good = os.path.join(WORK, "good-index")
+        with open(good, "w") as f:
+            f.write(GOOD_INDEX)
+        result = checker("index-signature", good,
+                         os.path.join(first, "index.signature"),
+                         release_public)
+        check(result.stdout == "signature NOT_VERIFIED\n",
+              "and for another index")
+
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-02T00:00:00Z", source, archives["1.2.0"],
+                 archives["1.2.1"])
+    check(result.returncode == 0, "make-index adds two archives"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    second = snapshot("index-2")
+    index, _ = pf.parse_index(open(os.path.join(source, "index"),
+                                   "rb").read())
+    check(index is not None and index.sequence == 2
+          and sorted(index.releases) == [("Rose.Test_Tools", "1.2.0"),
+                                         ("Rose.Test_Tools", "1.2.1")],
+          "with the sequence number one higher")
+    check(all(open(os.path.join(source, pf.archive_name(
+        "Rose.Test_Tools", v)), "rb").read()
+              == open(archives[v], "rb").read() for v in ("1.2.0", "1.2.1")),
+          "and the archives beside it")
+    result = run(check_index, first, source, "--key", release_public)
+    check(result.returncode == 0, "check-index takes the next index"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+
+    result = run(make_index, "--key", release_key, source, archives["1.2.0"])
+    check(result.returncode != 0 and "already lists" in result.stderr,
+          "make-index refuses a version that the index lists")
+    result = run(make_index, "--key", release_key, source, test_signed)
+    check(result.returncode != 0 and "isn't trusted" in result.stderr,
+          "and an archive that the index's key didn't sign")
+    result = run(make_index, "--key", release_key, source, other_series)
+    check(result.returncode != 0 and "0.7" in result.stderr,
+          "and an archive for another series")
+    result = run(make_index, "--key", release_key, "--published",
+                 "2026-12-31T00:00:00Z", source, archives["1.3.0"])
+    check(result.returncode != 0 and "before the last" in result.stderr,
+          "and a published time before the last one")
+    result = run(make_index, "--key", nightly_key, source,
+                 archives["1.3.0"])
+    check(result.returncode != 0 and "isn't trusted" in result.stderr,
+          "and another key than the index's")
+    result = run(make_index, "--key", release_key, source, "--withdraw",
+                 "Rose.Test_Tools@1.2.0", "--reason", "x", "--replacement",
+                 "1.3.0")
+    check(result.returncode != 0 and "doesn't list" in result.stderr,
+          "and a replacement that the index doesn't list")
+    check(open(os.path.join(source, "index"), "rb").read()
+          == open(os.path.join(second, "index"), "rb").read(),
+          "and leaves the index as it was")
+
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-03T00:00:00Z", source, archives["1.3.0"],
+                 "--withdraw", "Rose.Test_Tools@1.2.0", "--reason",
+                 "breaks  beta", "--replacement", "1.2.1",
+                 "--withdraw", "Rose.Test_Tools@1.2.1", "--reason",
+                 "no fix yet")
+    check(result.returncode == 0, "make-index adds and withdraws at once"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    third = snapshot("index-3")
+    check(run(check_index, second, source, "--key",
+              release_public).returncode == 0,
+          "and check-index takes it")
+    result = run(make_index, "--key", release_key, source, "--withdraw",
+                 "Rose.Test_Tools@1.2.1", "--reason", "another reason",
+                 "--replacement", "1.3.0")
+    check(result.returncode != 0 and "withdrawn already" in result.stderr,
+          "make-index refuses another reason for a withdrawn version")
+    result = run(make_index, "--key", release_key, source, "--withdraw",
+                 "Rose.Test_Tools@1.2.1", "--reason", "no fix yet")
+    check(result.returncode != 0 and "withdrawn already" in result.stderr,
+          "and withdrawing it again as it was")
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-04T00:00:00Z", source, "--withdraw",
+                 "Rose.Test_Tools@1.2.1", "--reason", "no fix yet",
+                 "--replacement", "1.3.0")
+    check(result.returncode == 0, "make-index gives a withdrawn version "
+          "its replacement" + ("" if result.returncode == 0
+                               else ": " + result.stderr))
+    check(run(check_index, third, source, "--key",
+              release_public).returncode == 0,
+          "and check-index takes that")
+    fourth = snapshot("index-4")
+    result = run(check_index, first, source, "--key", release_public)
+    check(result.returncode != 0 and "sequence number" in result.stderr,
+          "check-index refuses a sequence number more than one higher")
+
+    # Indexes that make-index won't make, signed as if it had.
+    old, _ = pf.parse_index(open(os.path.join(fourth, "index"), "rb").read())
+
+    def refused(name, change, wanted, what):
+        new, _ = pf.parse_index(old.text().encode())
+        new.sequence += 1
+        change(new)
+        folder = signed_index_dir(name, new, release)
+        result = run(check_index, fourth, folder, "--key", release_public)
+        check(result.returncode != 0 and wanted in result.stderr,
+              "check-index refuses " + what
+              + ("" if result.returncode != 0 else ": it took it"))
+
+    key_120 = ("Rose.Test_Tools", "1.2.0")
+    key_121 = ("Rose.Test_Tools", "1.2.1")
+
+    def other_bytes(new):
+        new.releases[key_120].digest = "0" * 64
+
+    def dropped(new):
+        del new.releases[key_120]
+
+    def restored(new):
+        new.releases[key_120].withdrawn = None
+
+    def reason(new):
+        new.releases[key_120].withdrawn = pf.Withdrawal("1.2.1", "other")
+
+    def replaced(new):
+        new.releases[key_121].withdrawn = pf.Withdrawal(None, "no fix yet")
+
+    def series(new):
+        new.series = "0.7"
+
+    def added(new):
+        new.releases[("Rose.Test_Tools", "1.4.0")] = pf.Release(
+            pf.archive_name("Rose.Test_Tools", "1.4.0"), "0" * 64)
+
+    def same(new):
+        new.sequence -= 1
+
+    refused("changed-bytes", other_bytes, "other bytes",
+            "a version that names other bytes")
+    refused("dropped", dropped, "dropped", "a dropped version")
+    refused("restored", restored, "no longer withdrawn",
+            "a version no longer withdrawn")
+    refused("reason", reason, "withdrawn otherwise",
+            "another reason for a withdrawn version")
+    refused("replaced", replaced, "withdrawn otherwise",
+            "a replacement taken away")
+    refused("series", series, "series", "another series")
+    refused("added", added, "isn't there",
+            "an added version whose archive isn't beside it")
+    refused("same", same, "sequence number",
+            "the same sequence number")
+
+    # rose-nightly drops versions more than thirty days old (section 7).
+    nightly = pf.Index("rose-nightly", "0.6", "i686", 5,
+                       "2027-01-01T00:00:00Z")
+    for version in ("1.0.0-dev.20261201", "1.0.0-dev.20261203", "1.0.0"):
+        nightly.releases[("A", version)] = pf.Release(
+            pf.archive_name("A", version), "0" * 64)
+
+    def without(*versions):
+        new, _ = pf.parse_index(nightly.text().encode())
+        new.sequence += 1
+        for version in versions:
+            del new.releases[("A", version)]
+        return pf.index_change_problems(nightly, new)
+
+    check(without("1.0.0-dev.20261201") == [],
+          "a nightly version 31 days old may be dropped")
+    check(without("1.0.0-dev.20261203") != [],
+          "and one 29 days old may not")
+    check(without("1.0.0") != [], "and a release never")
+
+
 def main():
     if not os.path.isfile("scripts/package-format.py"):
         sys.exit("test-packages: run it from the top of the tree")
@@ -1239,14 +1730,17 @@ def main():
     test_rfc6979()
     test_openssl()
     test_manifests()
+    test_indexes()
     if not os.path.isfile(CHECKER):
         check(False, "package_check is built (make host-packages)")
     else:
         test_checker_manifests()
         test_checker_versions()
+        test_checker_indexes()
     test_packages()
     test_releases()
     test_release_signing()
+    test_index_tools()
     if os.path.isfile(CHECKER):
         test_checker_archives()
     if failures:

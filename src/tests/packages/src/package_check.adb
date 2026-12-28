@@ -18,6 +18,21 @@
 --       Each line of FILE is two versions, or two majors, "A B": print
 --       "earlier" if A comes before B, or "not".
 --
+--    package_check index FILE...
+--       Check the index in each FILE (#2388), and print "FILE: ok", or
+--       "FILE: problem KIND LINE". For a valid one, print its header, as
+--       "header SOURCE SERIES TARGET SEQUENCE PUBLISHED", then "version
+--       NAME VERSION ARCHIVE HASH" for each version, followed by
+--       "withdrawn REPLACEMENT REASON" for a withdrawn one, with "-" for
+--       no replacement, and then "newest NAME MAJOR VERSION" for each
+--       package's major, in the order of their first versions, with "-"
+--       if every version of the major is withdrawn.
+--
+--    package_check index-signature INDEX SIGNATURE KEY...
+--       Check that the file SIGNATURE is a signature of the file INDEX by
+--       one of the keys in the key files KEY..., and print "ok", or
+--       "signature RESULT".
+--
 --    package_check check ARCHIVE KEY...
 --       Check the package ARCHIVE as a packages server would, trusting
 --       the keys in the key files KEY... (make-package-key's, public or
@@ -39,6 +54,7 @@ with System.Storage_Elements;
 with DCF.Streams;
 
 with Rose.Crypto.SHA_256;
+with Rose.Packages.Indexes;
 with Rose.Packages.Manifests;
 with Rose.Packages.Signatures;
 with Rose.Packages.Versions;
@@ -53,6 +69,7 @@ procedure Package_Check is
    use type Zip_Trees.Node_Id;
 
    package Command_Line renames Ada.Command_Line;
+   package Indexes renames Rose.Packages.Indexes;
    package Manifests renames Rose.Packages.Manifests;
    package Signatures renames Rose.Packages.Signatures;
    package Versions renames Rose.Packages.Versions;
@@ -64,6 +81,12 @@ procedure Package_Check is
 
    procedure Check_Archive;
    --  package_check check
+
+   procedure Check_Index_Signature;
+   --  package_check index-signature
+
+   procedure Check_Indexes;
+   --  package_check index
 
    procedure Check_Manifests;
    --  package_check manifest
@@ -251,6 +274,127 @@ procedure Package_Check is
          Command_Line.Set_Exit_Status (1);
       end if;
    end Check_Archive;
+
+   ---------------------------
+   -- Check_Index_Signature --
+   ---------------------------
+
+   procedure Check_Index_Signature is
+      Index     : constant Indexes.Index :=
+        Indexes.To_Index (Read_File (Argument (2)));
+      Signature : constant String := Read_File (Argument (3));
+      Bytes     : Storage_Array (1 .. Signature'Length);
+      Keys      : Signatures.Trusted_Key_Array
+        (1 .. Command_Line.Argument_Count - 3);
+   begin
+      for I in Bytes'Range loop
+         Bytes (I) := Character'Pos
+           (Signature (Signature'First + Natural (I - 1)));
+      end loop;
+
+      for I in Keys'Range loop
+         Keys (I) := Read_Key (Argument (I + 3));
+      end loop;
+
+      declare
+         use type Signatures.Check_Result;
+         Result : constant Signatures.Check_Result :=
+           Indexes.Check_Signature (Index, Bytes, Keys);
+      begin
+         if Result = Signatures.Verified then
+            Ada.Text_IO.Put_Line ("ok");
+         else
+            Ada.Text_IO.Put_Line
+              ("signature " & Signatures.Check_Result'Image (Result));
+            Command_Line.Set_Exit_Status (1);
+         end if;
+      end;
+   end Check_Index_Signature;
+
+   -------------------
+   -- Check_Indexes --
+   -------------------
+
+   procedure Check_Indexes is
+      use Ada.Text_IO;
+   begin
+      for Argument_Index in 2 .. Command_Line.Argument_Count loop
+         declare
+            Path  : constant String := Argument (Argument_Index);
+            Index : constant Indexes.Index :=
+              Indexes.To_Index (Read_File (Path));
+         begin
+            if not Indexes.Is_Valid (Index) then
+               Put_Line (Path & ": problem "
+                         & Indexes.Problem_Kind'Image
+                             (Indexes.Problem (Index))
+                         & Natural'Image (Indexes.Problem_Line (Index)));
+            else
+               Put_Line (Path & ": ok");
+               Put_Line ("header " & Indexes.Source (Index)
+                         & " " & Indexes.Series (Index)
+                         & " " & Indexes.Target (Index)
+                         & " " & Indexes.Sequence (Index)
+                         & " " & Indexes.Published (Index));
+               for I in 1 .. Indexes.Version_Count (Index) loop
+                  declare
+                     Name    : constant String :=
+                       Indexes.Package_Name (Index, I);
+                     Version : constant String := Indexes.Version (Index, I);
+                  begin
+                     Put_Line ("version " & Name & " " & Version
+                               & " " & Indexes.Archive (Index, I)
+                               & " " & Hex (Indexes.Archive_Hash (Index, I)));
+                     if Indexes.Is_Withdrawn (Index, I) then
+                        declare
+                           By : constant String :=
+                             Indexes.Replacement (Index, I);
+                        begin
+                           Put_Line ("withdrawn "
+                                     & (if By = "" then "-" else By)
+                                     & " " & Indexes.Reason (Index, I));
+                        end;
+                     end if;
+                     if Indexes.Find (Index, Name, Version) /= I then
+                        Put_Line ("find-failed " & Name & " " & Version);
+                     end if;
+                  end;
+               end loop;
+
+               for I in 1 .. Indexes.Version_Count (Index) loop
+                  declare
+                     Name  : constant String :=
+                       Indexes.Package_Name (Index, I);
+                     Major : constant String :=
+                       Versions.Major_Of (Indexes.Version (Index, I));
+                     First : Boolean := True;
+                  begin
+                     for J in 1 .. I - 1 loop
+                        if Indexes.Package_Name (Index, J) = Name
+                          and then Versions.Major_Of
+                            (Indexes.Version (Index, J)) = Major
+                        then
+                           First := False;
+                        end if;
+                     end loop;
+
+                     if First then
+                        declare
+                           Newest : constant Natural :=
+                             Indexes.Newest (Index, Name, Major);
+                        begin
+                           Put_Line
+                             ("newest " & Name & " " & Major & " "
+                              & (if Newest = 0 then "-"
+                                 else Indexes.Version (Index, Newest)));
+                        end;
+                     end if;
+                  end;
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Check_Indexes;
 
    ---------------------
    -- Check_Manifests --
@@ -588,9 +732,17 @@ begin
      and then Argument (1) = "check"
    then
       Check_Archive;
+   elsif Command_Line.Argument_Count >= 2
+     and then Argument (1) = "index"
+   then
+      Check_Indexes;
+   elsif Command_Line.Argument_Count >= 3
+     and then Argument (1) = "index-signature"
+   then
+      Check_Index_Signature;
    else
       raise Usage_Error with "usage: package_check manifest|versions|order"
-        & "|check ...";
+        & "|check|index|index-signature ...";
    end if;
 exception
    when E : Usage_Error =>

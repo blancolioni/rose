@@ -19,28 +19,14 @@ package body Rose.Packages.Signatures is
       return Check_Result
    is
       use all type Rose.Packages.Versions.Version_Kind;
-      Key : Natural;
+      Result : constant Check_Result :=
+        Verify (Manifest_Text, Signature, Keys);
    begin
-      if Signature'Length /= Signature_Length then
-         return Wrong_Length;
+      if Result /= Verified then
+         return Result;
       end if;
 
-      Key := Signer (Signature, Keys);
-      if Key = 0 then
-         return Untrusted_Key;
-      end if;
-
-      if not Rose.Crypto.ECDSA.Verify
-        (On         => Rose.Crypto.ECDSA.P_256,
-         Public_Key => Storage_Array'(1 => 16#04#) & Keys (Key).Point,
-         Digest     => Hash (Manifest_Text),
-         Signature  =>
-           Signature (Signature'First + 32 .. Signature'Last))
-      then
-         return Not_Verified;
-      end if;
-
-      case Keys (Key).Use_As is
+      case Keys (Signer (Signature, Keys)).Use_As is
          when Test_Key =>
             null;
          when Release_Key =>
@@ -122,5 +108,39 @@ package body Rose.Packages.Signatures is
 
       return 0;
    end Signer;
+
+   ------------
+   -- Verify --
+   ------------
+
+   function Verify
+     (Text      : String;
+      Signature : System.Storage_Elements.Storage_Array;
+      Keys      : Trusted_Key_Array)
+      return Check_Result
+   is
+      Key : Natural;
+   begin
+      if Signature'Length /= Signature_Length then
+         return Wrong_Length;
+      end if;
+
+      Key := Signer (Signature, Keys);
+      if Key = 0 then
+         return Untrusted_Key;
+      end if;
+
+      if not Rose.Crypto.ECDSA.Verify
+        (On         => Rose.Crypto.ECDSA.P_256,
+         Public_Key => Storage_Array'(1 => 16#04#) & Keys (Key).Point,
+         Digest     => Hash (Text),
+         Signature  =>
+           Signature (Signature'First + 32 .. Signature'Last))
+      then
+         return Not_Verified;
+      end if;
+
+      return Verified;
+   end Verify;
 
 end Rose.Packages.Signatures;

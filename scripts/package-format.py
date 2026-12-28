@@ -1,6 +1,7 @@
 """The package format of ADR 0077, section 1, for the host tools:
-make-package, make-package-key, check-package and test-packages load
-this file.
+make-package, make-package-key, check-package, make-index, check-index
+and test-packages load this file. The index of a package source (section
+7) is at the end.
 
 A package is a zip archive (ADR 0074) of
 
@@ -42,6 +43,7 @@ Rose.Crypto.ECDSA (#1860).
 """
 
 import binascii
+import datetime
 import fnmatch
 import hashlib
 import hmac
@@ -1038,3 +1040,311 @@ def resign_package(path, output, key):
                 raise ValueError("signing changed the entry "
                                  + old.filename)
     return manifest
+
+
+# ----------------------------------------------------------------------
+# The index (ADR 0077, section 7; #2388)
+#
+# A source publishes an index for each series and target, at
+# <url>/<series>/<target>/index, with the archives beside it and
+# index.signature, 96 bytes in the form of a package's signature, over
+# the index's bytes. The index is ASCII text, each line ended by a line
+# feed, its fields separated by one space:
+#
+#     format 1
+#     source rose
+#     series 0.7
+#     target x86_64
+#     sequence 12
+#     published 2027-01-03T00:30:00Z
+#     package <name> <version> <archive> <SHA-256 of the archive>
+#     package <name> <version> <archive> <SHA-256> withdrawn <by> <reason>
+#
+# There is one package line for each version of each package, sorted by
+# name and then by version, each once, so that one index has exactly one
+# form. A version's archive is archive_name's, beside the index. A
+# withdrawn version gives the version that replaces it, which the index
+# lists in the same major, or "-" while there is none, and the reason,
+# which is the rest of the line: printable ASCII, at most REASON_LENGTH
+# bytes, not starting or ending with a space.
+
+INDEX_FORMAT = "1"
+INDEX_HEADER = ("format", "source", "series", "target", "sequence",
+                "published")
+SOURCE_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
+SOURCE_NAME_LENGTH = 32
+PUBLISHED = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})"
+                       r"T([0-9]{2}):([0-9]{2}):([0-9]{2})Z\Z")
+REASON_LENGTH = 200
+NIGHTLY_DAYS = 30
+
+
+def published_time(text):
+    """The time that TEXT, a published line's value, gives, as a
+    datetime, or None if it isn't one: a real UTC time from 1970 to 9999,
+    to the second."""
+    m = PUBLISHED.match(text)
+    if not m:
+        return None
+    year, month, day, hour, minute, second = (int(g) for g in m.groups())
+    if year < 1970:
+        return None
+    try:
+        return datetime.datetime(year, month, day, hour, minute, second)
+    except ValueError:
+        return None
+
+
+def published_text(when):
+    """WHEN, a datetime in UTC, as a published line gives it."""
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_reason(text):
+    """Whether TEXT is a withdrawn version's reason."""
+    return (0 < len(text) <= REASON_LENGTH
+            and all(" " <= c <= "~" for c in text)
+            and not text.startswith(" ") and not text.endswith(" "))
+
+
+class Withdrawal:
+    """Why a version is withdrawn, and the version that replaces it, or
+    None while there is none."""
+
+    def __init__(self, replacement, reason):
+        self.replacement = replacement
+        self.reason = reason
+
+    def __eq__(self, other):
+        return (isinstance(other, Withdrawal)
+                and (self.replacement, self.reason)
+                == (other.replacement, other.reason))
+
+
+class Release:
+    """What an index says of one version of a package."""
+
+    def __init__(self, path, digest, withdrawn=None):
+        self.path = path
+        self.digest = digest
+        self.withdrawn = withdrawn
+
+
+class Index:
+    """What an index says."""
+
+    def __init__(self, source, series, target, sequence, published):
+        self.source = source
+        self.series = series
+        self.target = target
+        self.sequence = sequence      # an int
+        self.published = published    # its text
+        self.releases = {}            # (package, version) -> Release
+
+    def keys(self):
+        """The versions that the index lists, (package, version), in the
+        index's order."""
+        return sorted(self.releases,
+                      key=lambda k: (k[0], parse_version(k[1])))
+
+    def line(self, key):
+        package, version = key
+        release = self.releases[key]
+        text = " ".join(["package", package, version, release.path,
+                         release.digest])
+        if release.withdrawn is not None:
+            text += " ".join(["", "withdrawn",
+                              release.withdrawn.replacement or "-",
+                              release.withdrawn.reason])
+        return text
+
+    def text(self):
+        lines = ["format " + INDEX_FORMAT,
+                 "source " + self.source,
+                 "series " + self.series,
+                 "target " + self.target,
+                 "sequence " + str(self.sequence),
+                 "published " + self.published]
+        lines += [self.line(key) for key in self.keys()]
+        return "".join(line + "\n" for line in lines)
+
+
+def parse_index(data):
+    """The index whose bytes are DATA, and a list of the problems found:
+    if there are any, the index is None."""
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        return None, ["index: not ASCII"]
+    if not text.endswith("\n"):
+        return None, ["index: the last line has no line feed"]
+    lines = text[:-1].split("\n")
+    if len(lines) < len(INDEX_HEADER):
+        return None, ["index: it needs the lines " + ", ".join(INDEX_HEADER)]
+
+    header = {}
+    for number, keyword in enumerate(INDEX_HEADER):
+        fields = lines[number].split(" ")
+        if len(fields) != 2 or fields[0] != keyword:
+            return None, ["index: line %d: wanted '%s <value>', found '%s'"
+                          % (number + 1, keyword, lines[number])]
+        header[keyword] = fields[1]
+
+    if header["format"] != INDEX_FORMAT:
+        return None, ["index: format %s, not %s"
+                      % (header["format"], INDEX_FORMAT)]
+    if (not SOURCE_NAME.match(header["source"])
+            or len(header["source"]) > SOURCE_NAME_LENGTH):
+        return None, ["index: bad source name " + header["source"]]
+    if not SERIES.match(header["series"]):
+        return None, ["index: bad series " + header["series"]]
+    if header["target"] not in TARGETS:
+        return None, ["index: bad target " + header["target"]]
+    if not NUMBER.match(header["sequence"]):
+        return None, ["index: bad sequence number " + header["sequence"]]
+    if published_time(header["published"]) is None:
+        return None, ["index: bad published time " + header["published"]]
+
+    index = Index(header["source"], header["series"], header["target"],
+                  int(header["sequence"]), header["published"])
+    last = None
+    for number in range(len(INDEX_HEADER) + 1, len(lines) + 1):
+        line = lines[number - 1]
+        fields = line.split(" ")
+        if fields[0] != "package":
+            return None, ["index: line %d: unknown line '%s'"
+                          % (number, line)]
+        if (not (len(fields) == 5
+                     or len(fields) >= 8 and fields[5] == "withdrawn")
+                or not PACKAGE_NAME.match(fields[1])
+                or parse_version(fields[2]) is None
+                or not SHA256.match(fields[4])):
+            return None, ["index: line %d: wanted 'package <name> <version> "
+                          "<archive> <sha256> [withdrawn <version>|- "
+                          "<reason>]'" % number]
+        package, version = fields[1], fields[2]
+        if fields[3] != archive_name(package, version):
+            return None, ["index: line %d: the archive of %s %s is %s"
+                          % (number, package, version,
+                             archive_name(package, version))]
+        withdrawn = None
+        if len(fields) > 5:
+            replacement = fields[6]
+            reason = " ".join(fields[7:])
+            if replacement == "-":
+                replacement = None
+            elif (parse_version(replacement) is None
+                  or major_of(replacement) != major_of(version)
+                  or replacement == version):
+                return None, ["index: line %d: %s is replaced by a version "
+                              "of its major other than itself"
+                              % (number, version)]
+            if not check_reason(reason):
+                return None, ["index: line %d: a reason is printable, at "
+                              "most %d bytes, and doesn't start or end "
+                              "with a space" % (number, REASON_LENGTH)]
+            withdrawn = Withdrawal(replacement, reason)
+        key = (package, parse_version(version))
+        if last is not None and key <= last:
+            return None, ["index: line %d: package lines must be sorted by "
+                          "name and version, each once" % number]
+        last = key
+        index.releases[(package, version)] = Release(fields[3], fields[4],
+                                                     withdrawn)
+
+    for (package, version), release in index.releases.items():
+        if (release.withdrawn is not None
+                and release.withdrawn.replacement is not None
+                and (package, release.withdrawn.replacement)
+                not in index.releases):
+            return None, ["index: %s %s is replaced by %s, which the index "
+                          "doesn't list"
+                          % (package, version, release.withdrawn.replacement)]
+
+    if index.text().encode("ascii") != data:
+        # Not reached if the checks above are right.
+        return None, ["index: not in its canonical form"]
+    return index, []
+
+
+def sign_index(data, key):
+    """index.signature for the index whose bytes are DATA, by KEY, a
+    release or nightly key: never a test key."""
+    if key.private is None:
+        raise ValueError("signing needs a private key")
+    if key.use == "test":
+        raise ValueError("an index is signed by a release or nightly key, "
+                         "never a test key")
+    r, s = sign(key.private, data)
+    return key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+def index_signature_problem(data, signature, keys):
+    """Why SIGNATURE isn't a signature of the index DATA by one of KEYS,
+    or None if it is."""
+    if len(signature) != SIGNATURE_LENGTH:
+        return ("the index's signature is %d bytes, not %d"
+                % (len(signature), SIGNATURE_LENGTH))
+    signer = [k for k in keys if k.id == signature[:32]]
+    if not signer:
+        return ("the index is signed by key %s, which isn't trusted"
+                % signature[:32].hex()[:16])
+    r = int.from_bytes(signature[32:64], "big")
+    s = int.from_bytes(signature[64:], "big")
+    if not verify(signer[0].point, data, r, s):
+        return "the index's signature doesn't verify"
+    return None
+
+
+def nightly_date(version):
+    """The date of a nightly version, as YYYYMMDD."""
+    return VERSION.match(version).group(4)[len("-dev."):]
+
+
+def droppable(version, published):
+    """Whether a source may drop VERSION from an index published at
+    PUBLISHED, a datetime: only a nightly version, dated more than
+    NIGHTLY_DAYS before it (rose-nightly; ADR 0077, section 7)."""
+    if version_kind(version) != "nightly":
+        return False
+    cutoff = published.date() - datetime.timedelta(days=NIGHTLY_DAYS)
+    return nightly_date(version) < cutoff.strftime("%Y%m%d")
+
+
+def index_change_problems(old, new):
+    """The problems of NEW as the index that follows OLD, both Index:
+    anything but adding versions and withdrawing them, with a sequence
+    number exactly one higher. A withdrawn version keeps its reason, and
+    its replacement once it has one; only a nightly version more than
+    NIGHTLY_DAYS old is dropped."""
+    problems = []
+    for name in ("source", "series", "target"):
+        if getattr(old, name) != getattr(new, name):
+            problems.append("the index's %s changed from %s to %s"
+                            % (name, getattr(old, name),
+                               getattr(new, name)))
+    if new.sequence != old.sequence + 1:
+        problems.append("the sequence number is %d, not %d"
+                        % (new.sequence, old.sequence + 1))
+    if new.published < old.published:
+        problems.append("the index was published at %s, before the last "
+                        "one, %s" % (new.published, old.published))
+    when = published_time(new.published)
+    for key in old.keys():
+        package, version = key
+        before = old.releases[key]
+        after = new.releases.get(key)
+        if after is None:
+            if not droppable(version, when):
+                problems.append("%s %s is dropped" % key)
+            continue
+        if (after.path, after.digest) != (before.path, before.digest):
+            problems.append("%s %s names other bytes" % key)
+        if before.withdrawn is not None:
+            if after.withdrawn is None:
+                problems.append("%s %s is no longer withdrawn" % key)
+            elif (after.withdrawn.reason != before.withdrawn.reason
+                  or (before.withdrawn.replacement is not None
+                      and after.withdrawn != before.withdrawn)):
+                problems.append("%s %s is withdrawn otherwise" % key)
+    return problems

@@ -65,4 +65,15 @@ package Rose.Packages.Signatures is
    --  Whether Signature is a signature of Manifest_Text by one of Keys,
    --  for a manifest whose version is of Kind
 
+   function Verify
+     (Text      : String;
+      Signature : System.Storage_Elements.Storage_Array;
+      Keys      : Trusted_Key_Array)
+      return Check_Result
+     with Post => Verify'Result in
+       Verified | Wrong_Length | Untrusted_Key | Not_Verified;
+   --  Whether Signature is a signature of Text by one of Keys, whatever
+   --  the key's use: an index's signature (Indexes; #2388), or the first
+   --  part of Check
+
 end Rose.Packages.Signatures;

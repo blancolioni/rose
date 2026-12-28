@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""check-index OLD NEW [--key KEY]...: check that a package source's new
+index may follow its old one (ADR 0077, section 7; #2388).
+
+OLD and NEW are directories, each with an index and index.signature, or
+NEW is a directory and OLD is "-" for a source's first index. NEW is
+refused if it doesn't parse, or if it does anything to OLD other than
+add versions and withdraw them, with a sequence number exactly one
+higher: a version that names other bytes, a version that is no longer
+withdrawn or is withdrawn otherwise, and a version dropped, unless it
+is a nightly one more than thirty days older than NEW, are all refused.
+
+With --key, each index's signature must be by one of the keys, public
+or private files. Each archive that NEW adds must be beside it, with
+the hash that NEW gives. make publish-packages (#2087) runs this before
+it uploads."""
+
+import argparse
+import importlib.util
+import os
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+pf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pf)
+
+
+def read_index(directory, keys):
+    """The index in DIRECTORY, and the problems found with it."""
+    try:
+        with open(os.path.join(directory, "index"), "rb") as f:
+            data = f.read()
+    except OSError as error:
+        return None, [str(error)]
+    index, problems = pf.parse_index(data)
+    if problems:
+        return None, problems
+    if keys:
+        try:
+            with open(os.path.join(directory, "index.signature"), "rb") as f:
+                signature = f.read()
+        except OSError as error:
+            return None, [str(error)]
+        problem = pf.index_signature_problem(data, signature, keys)
+        if problem:
+            return None, [problem]
+    return index, []
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="check-index",
+        description="Check that a source's new index may follow its old "
+        "one.")
+    parser.add_argument("--key", action="append", default=[],
+                        help="a key that may sign the indexes")
+    parser.add_argument("old", help="the published index's directory, or "
+                        "- for none")
+    parser.add_argument("new", help="the new index's directory")
+    args = parser.parse_args()
+
+    try:
+        keys = [pf.read_key(path) for path in args.key]
+    except (OSError, ValueError) as error:
+        sys.exit("check-index: " + str(error))
+
+    new, problems = read_index(args.new, keys)
+    if problems:
+        sys.exit("check-index: %s: %s" % (args.new, "; ".join(problems)))
+    if args.old == "-":
+        old = None
+        if new.sequence != 1:
+            problems.append("a first index has sequence number 1, not %d"
+                            % new.sequence)
+    else:
+        old, old_problems = read_index(args.old, keys)
+        if old_problems:
+            sys.exit("check-index: %s: %s"
+                     % (args.old, "; ".join(old_problems)))
+        problems += pf.index_change_problems(old, new)
+
+    for key in new.keys():
+        if old is not None and key in old.releases:
+            continue
+        release = new.releases[key]
+        path = os.path.join(args.new, release.path)
+        try:
+            with open(path, "rb") as f:
+                digest = pf.sha256(f.read())
+        except OSError:
+            problems.append("%s %s: %s isn't there" % (key + (path,)))
+            continue
+        if digest != release.digest:
+            problems.append("%s %s: %s doesn't match its hash"
+                            % (key + (path,)))
+
+    if problems:
+        for problem in problems:
+            print("check-index: " + problem, file=sys.stderr)
+        sys.exit(1)
+    print("check-index: %s may follow %s: sequence %d, %d versions"
+          % (args.new, args.old, new.sequence, len(new.releases)))
+
+
+main()
