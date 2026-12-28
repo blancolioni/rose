@@ -15,7 +15,10 @@
 #
 # The test:
 #
-#   1. installs Rose on a new disk, boots from it, and logs in;
+#   1. installs Rose on a new disk, with the install media's entry
+#      without the tests, since init's tests and the holders have
+#      nothing to do with ntp and test-boot runs them; boots from it,
+#      and logs in;
 #   2. sets the clock an hour behind the host's with set_date, and
 #      checks that the clock doesn't move while the servers answer with
 #      stratum 16, and then with a Kiss-o'-Death (DENY);
@@ -157,6 +160,31 @@ check_clock () {
     [ "$trusted" = yes ] || fail "$2: date says the clock is a guess"
 }
 
+wait_after_login () {
+    # wait_after_login: wait until the boot's second checkpoint, and the
+    # first after the login (or the one that is running), have ended,
+    # before typing a command. In CI a boot's second checkpoint, about
+    # 70 s in, can take 2-3 s where the others take well under one, and
+    # keys typed during it are lost (#2113): a command never ran, or
+    # arrived mangled (#2377). After a restore the session is only
+    # unlocked, which can end before the first checkpoint, so waiting for
+    # the first checkpoint after the login is not enough. This is a
+    # stopgap until #2113 is fixed, or the test sends its commands
+    # without keys (#2378).
+    entered=$(grep -a -c "Entering checkpoint" "$WORK/serial")
+    left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
+    [ "$entered" -gt "$left" ] || entered=$(( entered + 1 ))
+    [ "$entered" -ge 2 ] || entered=2
+    deadline=$(( $(date +%s) + 120 ))
+    while [ "$(grep -a -c "Leaving checkpoint" "$WORK/serial")" -lt "$entered" ]
+    do
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] \
+            || fail "no checkpoint after the login"
+        sleep 1
+    done
+}
+
 boot_restore () {
     # boot_restore: boot from the disk with the machine's clock two hours
     # behind the host's, earlier than the checkpoint, so that the restore
@@ -166,14 +194,16 @@ boot_restore () {
         +%Y-%m-%dT%H:%M:%S)"
     choose_last_entry
     log_in
+    wait_after_login
 }
 
-install_rose "$ISO"
+install_rose "$ISO" plain
 
 echo "Booting from the disk, which restores the install's checkpoint"
 start_qemu
 choose_last_entry
 log_in
+wait_after_login
 
 echo "Setting the clock an hour behind the host's"
 target=$(( $(date -u +%s) - 3600 ))
