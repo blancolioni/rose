@@ -48,6 +48,14 @@ package body Rose.Crypto.RSA is
    function Modulus_Length (Modulus : Storage_Array) return Storage_Count;
    --  The number of bytes in Modulus after its leading zeros.
 
+   function Key_Length (Modulus : Storage_Array) return Storage_Count
+   is (if Modulus_Length (Modulus) in 1 .. Max_Modulus_Bits / 8
+       then Modulus_Length (Modulus)
+       else 0);
+   --  Modulus_Length (Modulus), or 0 if no key is that long, so that a
+   --  buffer sized by it is never larger than the largest key's, however
+   --  long the modulus that a certificate gives (#2343).
+
    procedure MGF1
      (Hash : Hash_Algorithm;
       Seed : Storage_Array;
@@ -238,7 +246,7 @@ package body Rose.Crypto.RSA is
          Big.From_Bytes (Exponent, E, Fits);
          if not Fits
            or else not Big.Is_Odd (E)
-           or else Big.Bit_Length (E) < 2
+           or else Big.Bit_Length (E) not in 2 .. Max_Exponent_Bits
            or else not Big.Less_Than (E, N)
          then
             return;
@@ -283,11 +291,15 @@ package body Rose.Crypto.RSA is
       Signature : Storage_Array)
       return Boolean
    is
-      Length  : constant Storage_Count := Modulus_Length (Modulus);
+      Length  : constant Storage_Count := Key_Length (Modulus);
       Message : Storage_Array (1 .. Length);
       Bits    : Natural;
       Valid   : Boolean;
    begin
+      if Length = 0 then
+         return False;
+      end if;
+
       Recover (Modulus, Exponent, Signature, Message, Bits, Valid);
       if not Valid then
          return False;
@@ -322,11 +334,15 @@ package body Rose.Crypto.RSA is
       Signature : Storage_Array)
       return Boolean
    is
-      Length  : constant Storage_Count := Modulus_Length (Modulus);
+      Length  : constant Storage_Count := Key_Length (Modulus);
       Message : Storage_Array (1 .. Length);
       Bits    : Natural;
       Valid   : Boolean;
    begin
+      if Length = 0 then
+         return False;
+      end if;
+
       Recover (Modulus, Exponent, Signature, Message, Bits, Valid);
       if not Valid then
          return False;

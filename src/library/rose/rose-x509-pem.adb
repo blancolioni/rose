@@ -153,10 +153,22 @@ is
                   Ended := True;
                   Position := Position + End_Line'Length;
                   exit;
+               elsif Starts_Line (Text, Position)
+                 and then Matches (Text, Position, Begin_Line)
+               then
+                  --  The next block starts before this one has ended: this
+                  --  one is unterminated, and the next call reads the
+                  --  other (#2343).
+
+                  exit;
                end if;
                Bad := True;
 
-            elsif Is_Space (Octet) then
+            elsif Is_Space (Octet) or else Overflow then
+               --  Once the bytes don't fit, the rest of the block is only
+               --  looked through for its END line, so that it is reported
+               --  as too large, whatever follows (#2343).
+
                null;
 
             elsif Octet = Character'Pos ('=') or else Digit < No_Sextet then
@@ -227,12 +239,12 @@ is
       if not Ended then
          Last := Into'First - 1;
          Result := Unterminated;
-      elsif Bad or else Count /= 0 or else Last < Into'First then
-         Last := Into'First - 1;
-         Result := Bad_Base64;
       elsif Overflow then
          Last := Into'First - 1;
          Result := Too_Large;
+      elsif Bad or else Count /= 0 or else Last < Into'First then
+         Last := Into'First - 1;
+         Result := Bad_Base64;
       else
          Result := Found;
       end if;
