@@ -152,7 +152,8 @@ package body Random_Holder is
 
    overriding procedure Restored (Item : in out Holder_Object) is
       pragma Unreferenced (Item);
-      Probe : Held_Bytes;
+      Probe      : Held_Bytes;
+      Was_Seeded : Boolean;
    begin
       if not Has_Held then
          Ada.Text_IO.Put_Line
@@ -162,10 +163,15 @@ package body Random_Holder is
 
       --  The driver is unseeded by the restore, and rekeyed with fresh
       --  input (ADR 0016, section 3). A read refused now has to be
-      --  because it isn't seeded.
+      --  because it isn't seeded. Ask whether it is seeded before the
+      --  read, not after: it can be seeded between the two, and then a
+      --  read refused while it was unseeded looked like one refused
+      --  while seeded (nightly of 2026-12-28). Only a restore unseeds it,
+      --  so seeded before the read means seeded during it.
 
+      Was_Seeded := Random.Is_Seeded;
       Refused := not Read (Probe);
-      if Refused and then Random.Is_Seeded then
+      if Refused and then Was_Seeded then
          Ada.Text_IO.Put_Line
            ("hold_random: restored: FAIL: refused while seeded");
          return;
