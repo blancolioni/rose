@@ -65,6 +65,15 @@ package body Init.Self_Tests is
      with Alignment => 4096;
    --  An account's reading (#2365), at library level too.
 
+   Trace_Buffer_Bytes : constant :=
+     4096 / Rose.Account_Readings.Trace_Record_Bytes
+       * Rose.Account_Readings.Trace_Record_Bytes;
+
+   Trace_Buffer : Rose.Account_Readings.Trace_Record_Array
+     (1 .. Trace_Buffer_Bytes / Rose.Account_Readings.Trace_Record_Bytes)
+     with Alignment => 4096;
+   --  A page of an account's trace (#2413).
+
    Readings_Buffer : Rose.Process_Readings.Process_Reading_Array
      with Alignment => Rose.Limits.Page_Size;
    --  At library level, since init's stack is small.
@@ -184,10 +193,20 @@ package body Init.Self_Tests is
       Standard_Output : Rose.Capabilities.Capability)
       return Boolean
    is
+      use type Rose.Words.Word;
+      use type Rose.Words.Word_16;
       use type Rose.Words.Word_64;
 
+      type Account_Caps is array (1 .. 4) of Rose.Capabilities.Capability;
+      --  An account's Read, Release, Charge and Stop caps.
+
+      Trace_Pages : constant := 32;
+      --  Room for about 5,400 records, more than launching echo makes.
+
       Passed  : Boolean := True;
-      Account : array (1 .. 4) of Rose.Capabilities.Capability :=
+      Account : Account_Caps :=
+                  (others => Rose.Capabilities.Null_Capability);
+      Second  : Account_Caps :=
                   (others => Rose.Capabilities.Null_Capability);
       Read_Cap    : Rose.Capabilities.Capability renames Account (1);
       Release_Cap : Rose.Capabilities.Capability renames Account (2);
@@ -202,8 +221,37 @@ package body Init.Self_Tests is
       function Invoke (Cap : Rose.Capabilities.Capability) return Boolean;
       --  Invoke Cap with nothing; True if it didn't fail.
 
+      function Make
+        (Pages : Rose.Words.Word;
+         Into  : out Account_Caps)
+         return Boolean;
+      --  Make an account, with a trace of Pages pages if Pages isn't zero,
+      --  and put its caps in Into; True if it was made.
+
       function Read return Boolean;
       --  Read the account into Account_Buffer; True if it didn't fail.
+
+      procedure Read_Trace (Cap : Rose.Capabilities.Capability);
+      --  Read the trace of the account whose Read cap is Cap, and check it
+      --  as it comes.
+
+      procedure Release (Caps : in out Account_Caps);
+      --  Release the account that Caps are to, and delete them.
+
+      --  What Read_Trace found.
+
+      Written    : Natural := 0;
+      Dropped    : Natural := 0;
+      Records    : Natural := 0;
+      Created    : Natural := 0;
+      Serves     : Natural := 0;
+      Faults     : Natural := 0;
+      Ends       : Natural := 0;
+      Runs       : Natural := 0;
+      Run_Cycles : Rose.Words.Word_64 := 0;
+      In_Order   : Boolean := True;
+      Paired     : Boolean := True;
+      Named      : Boolean := True;
 
       function Run_Echo return Boolean;
       --  Launch echo -n with no words; True if it completed.
@@ -231,6 +279,38 @@ package body Init.Self_Tests is
       end Invoke;
 
       ----------
+      -- Make --
+      ----------
+
+      function Make
+        (Pages : Rose.Words.Word;
+         Into  : out Account_Caps)
+         return Boolean
+      is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Into := (others => Rose.Capabilities.Null_Capability);
+         Rose.System_Calls.Initialize_Send
+           (Params, Rose.Init_Capabilities.Account_Service_Cap);
+         if Pages /= 0 then
+            Rose.System_Calls.Send_Word (Params, Pages);
+         end if;
+         Rose.System_Calls.Receive_Caps (Params, 4);
+         Rose.System_Calls.Invoke_Capability (Params);
+         if Params.Control.Flags (Rose.Invocation.Error)
+           or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+         then
+            return False;
+         end if;
+         for I in Into'Range loop
+            Into (I) :=
+              Params.Caps (Rose.Invocation.Capability_Index (I - 1));
+         end loop;
+         return (for all Cap of Into =>
+                   Cap /= Rose.Capabilities.Null_Capability);
+      end Make;
+
+      ----------
       -- Read --
       ----------
 
@@ -245,12 +325,127 @@ package body Init.Self_Tests is
          return not Params.Control.Flags (Rose.Invocation.Error);
       end Read;
 
+      ----------------
+      -- Read_Trace --
+      ----------------
+
+      procedure Read_Trace (Cap : Rose.Capabilities.Capability) is
+         Last_Counter : Rose.Words.Word_64 := 0;
+         Serving      : array (Rose.Words.Word_16 range 0 .. 255)
+                          of Boolean := (others => False);
+         --  Whether each process of the trace serves, by its number,
+         --  which is at most 255: a serving starts only when none is open,
+         --  and an end ends one.
+      begin
+         Written := 0;
+         Dropped := 0;
+         Records := 0;
+         Created := 0;
+         Serves := 0;
+         Faults := 0;
+         Ends := 0;
+         Runs := 0;
+         Run_Cycles := 0;
+         In_Order := True;
+         Paired := True;
+         Named := True;
+
+         loop
+            declare
+               Params : aliased Rose.Invocation.Invocation_Record;
+               Copied : Natural;
+            begin
+               Rose.System_Calls.Initialize_Send (Params, Cap);
+               Rose.System_Calls.Send_Word
+                 (Params, Rose.Words.Word (Records));
+               Rose.System_Calls.Send_Buffer
+                 (Params, Trace_Buffer_Bytes,
+                  Trace_Buffer'Address, Writable => True);
+               Rose.System_Calls.Receive_Words (Params, 3);
+               Rose.System_Calls.Invoke_Capability (Params);
+               exit when Params.Control.Flags (Rose.Invocation.Error)
+                 or else not Params.Control.Flags
+                   (Rose.Invocation.Send_Words);
+
+               Copied := Natural (Params.Data (0));
+               Written := Natural (Params.Data (1));
+               Dropped := Natural (Params.Data (2));
+               exit when Copied = 0 or else Copied > Trace_Buffer'Length;
+
+               for Item of Trace_Buffer (1 .. Copied) loop
+                  In_Order := In_Order and then Item.Counter >= Last_Counter;
+                  Last_Counter := Item.Counter;
+                  Named := Named and then Item.Process in 1 .. 255;
+
+                  case Item.Kind is
+                     when Rose.Account_Readings.Trace_Created =>
+                        Created := Created + 1;
+                        Serving (Item.Process mod 256) := False;
+                     when Rose.Account_Readings.Trace_Serve
+                        | Rose.Account_Readings.Trace_Fault =>
+                        if Item.Kind = Rose.Account_Readings.Trace_Fault then
+                           Faults := Faults + 1;
+                           Paired := Paired
+                             and then Item.Value
+                               = Rose.Words.Word_64
+                                   (Rose.Interfaces.Processes.Memory
+                                      .Page_Fault_Endpoint);
+                        else
+                           Serves := Serves + 1;
+                        end if;
+                        Paired := Paired
+                          and then not Serving (Item.Process mod 256);
+                        Serving (Item.Process mod 256) := True;
+                     when Rose.Account_Readings.Trace_End =>
+                        Ends := Ends + 1;
+                        Paired := Paired
+                          and then Serving (Item.Process mod 256);
+                        Serving (Item.Process mod 256) := False;
+                     when Rose.Account_Readings.Trace_Run =>
+                        Runs := Runs + 1;
+                        Run_Cycles := Run_Cycles + Item.Value;
+                     when others =>
+                        Paired := False;
+                  end case;
+               end loop;
+
+               Records := Records + Copied;
+               exit when Records >= Written;
+            end;
+         end loop;
+      end Read_Trace;
+
+      -------------
+      -- Release --
+      -------------
+
+      procedure Release (Caps : in out Account_Caps) is
+      begin
+
+         --  It may have been released already, and then this fails.
+
+         if Caps (2) /= Rose.Capabilities.Null_Capability then
+            declare
+               Params : aliased Rose.Invocation.Invocation_Record;
+            begin
+               Rose.System_Calls.Initialize_Send (Params, Caps (2));
+               Rose.System_Calls.Invoke_Capability (Params);
+            end;
+         end if;
+
+         for Cap of Caps loop
+            if Cap /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Cap);
+               Cap := Rose.Capabilities.Null_Capability;
+            end if;
+         end loop;
+      end Release;
+
       --------------
       -- Run_Echo --
       --------------
 
       function Run_Echo return Boolean is
-         use type Rose.Words.Word;
          Launch_Cap : constant Rose.Capabilities.Capability :=
            Init.Calls.Find_In_Map (Find_Cap, "echo");
          Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
@@ -287,28 +482,7 @@ package body Init.Self_Tests is
       end Run_Echo;
 
    begin
-      declare
-         Params : aliased Rose.Invocation.Invocation_Record;
-      begin
-         Rose.System_Calls.Initialize_Send
-           (Params, Rose.Init_Capabilities.Account_Service_Cap);
-         Rose.System_Calls.Receive_Caps (Params, 4);
-         Rose.System_Calls.Invoke_Capability (Params);
-         if Params.Control.Flags (Rose.Invocation.Error)
-           or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
-         then
-            Check ("an account is made", False);
-            return False;
-         end if;
-         for I in Account'Range loop
-            Account (I) :=
-              Params.Caps (Rose.Invocation.Capability_Index (I - 1));
-         end loop;
-      end;
-
-      Check ("an account is made",
-             (for all Cap of Account =>
-                 Cap /= Rose.Capabilities.Null_Capability));
+      Check ("an account is made", Make (0, Account));
       if not Passed then
          return False;
       end if;
@@ -356,10 +530,46 @@ package body Init.Self_Tests is
       Check ("a released account can't be read", not Read);
       Check ("a released account can't be charged",
              not Invoke (Charge_Cap));
+      Release (Account);
 
-      for Cap of Account loop
-         Rose.System_Calls.Delete_Cap (Cap);
-      end loop;
+      --  A trace (ADR 0081, section 7; #2413): what launching echo
+      --  caused, record by record.
+
+      Check ("an account is made with a trace", Make (Trace_Pages, Account));
+      if not Passed then
+         Release (Account);
+         return False;
+      end if;
+
+      Check ("a second trace is refused", not Make (1, Second));
+      Release (Second);
+      Check ("an account without a trace is made meanwhile",
+             Make (0, Second));
+      Read_Trace (Second (1));
+      Check ("an account without a trace has no records",
+             Written = 0 and then Dropped = 0);
+      Release (Second);
+
+      Check ("init is charged to the traced account", Invoke (Charge_Cap));
+      Check ("echo runs traced", Run_Echo);
+      Check ("init stops being charged to it", Invoke (Stop_Cap));
+
+      Read_Trace (Read_Cap);
+      Check ("the trace has records", Written > 0);
+      Check ("the trace reads whole", Records = Written);
+      Check ("echo is made into the trace", Created > 0);
+      Check ("mem serves faults in the trace", Faults > 0);
+      Check ("calls are served in the trace", Serves > 0);
+      Check ("servings end", Ends > 0);
+      Check ("runs have cycles", Runs > 0 and then Run_Cycles > 0);
+      Check ("the counter never goes back", In_Order);
+      Check ("each serving ends before the next", Paired);
+      Check ("every record names a process", Named);
+      Check ("nothing is dropped", Dropped = 0);
+
+      Release (Account);
+      Check ("a trace can be made after release", Make (1, Account));
+      Release (Account);
 
       return Passed;
    end Accounting_Test;

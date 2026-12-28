@@ -6,12 +6,23 @@ with Rose.Words;
 --  The kernel cap Processes.Accounting_Service makes an account, and
 --  replies with four caps to it, in this order: Read, Release, Charge
 --  and Stop. Each is an account cap whose endpoint is the one below.
+--
+--  A word sent to Processes.Accounting_Service asks for a trace of that
+--  many pages, at most Max_Trace_Pages (ADR 0081, section 7; #2413). One
+--  account at a time has a trace: while another has one, making an
+--  account with a trace fails with Request_Would_Block.
 
 package Rose.Account_Readings is
 
    Read_Endpoint    : constant := 1;
    --  Fill the writable buffer sent, of at least Reading_Bytes, with an
    --  Account_Reading.
+   --
+   --  With a word, read the trace instead: fill the buffer with as many
+   --  Trace_Records as it holds, from the record whose number, from zero,
+   --  is the word. The reply has three words: the records copied, the
+   --  records that the trace holds, and the records that it dropped. All
+   --  three are zero for an account without a trace.
 
    Release_Endpoint : constant := 2;
    --  Free the account. Each of its caps fails after this, with
@@ -66,5 +77,51 @@ package Rose.Account_Readings is
    --  in use, it moves the smallest to the rest, so an endpoint's entry
    --  never includes another's time, but one that was moved and served
    --  again has lost what went to the rest. Reserved is zero.
+
+   Max_Trace_Pages    : constant := 64;
+   --  The largest trace, in pages of 4 KiB.
+
+   Trace_Record_Bytes : constant := 24;
+
+   Trace_Created : constant := 1;
+   --  Process, charged to the account, was made by Other.
+
+   Trace_Serve   : constant := 2;
+   --  Process starts to serve the account's call to endpoint Value from
+   --  Other.
+
+   Trace_Fault   : constant := 3;
+   --  Process starts to serve Other's page fault, as mem does; Value is
+   --  the endpoint, Processes.Memory.Page_Fault.
+
+   Trace_End     : constant := 4;
+   --  Process ends the serving that it started last: it replied, or
+   --  received again.
+
+   Trace_Run     : constant := 5;
+   --  Process, charged to the account or serving it, ran for Value cycles
+   --  up to Counter.
+
+   type Trace_Record is
+      record
+         Counter  : Rose.Words.Word_64;
+         Value    : Rose.Words.Word_64;
+         Kind     : Rose.Words.Word_16;
+         Process  : Rose.Words.Word_16;
+         Other    : Rose.Words.Word_16;
+         Reserved : Rose.Words.Word_16;
+      end record
+     with Pack, Size => Trace_Record_Bytes * 8;
+   --  A trace record: the time-stamp counter's value when it was written,
+   --  and what happened (Trace_Created ...). Process and Other are
+   --  processes by their number in the trace, from 1, in the order that
+   --  the trace first met them, or zero for none: a trace names no pids,
+   --  and shows a server only by the interfaces it serves (ADR 0081,
+   --  section 3). A process made into the account always has a new
+   --  number. Reserved is zero.
+
+   type Trace_Record_Array is
+     array (Positive range <>) of Trace_Record
+     with Component_Size => Trace_Record_Bytes * 8;
 
 end Rose.Account_Readings;
