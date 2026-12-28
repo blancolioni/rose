@@ -87,6 +87,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
     rose-core-tests/sample.zip \
     rose-core-tests/contract.zip \
+    rose-core-tests/tls-fixture-ca.pem \
     $(addprefix rose-core-tests/,$(PACKAGE_TESTS)) \
     $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
@@ -1022,6 +1023,14 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
     scripts/make-contract-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-contract-zip $@
+
+# The test CA of the https fixture (#1867), which the boot test's https_get
+# trusts. scripts/make-tls-fixture makes it, with the fixture's
+# certificates, which are committed, so that the build needs no openssl.
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/tls-fixture-ca.pem: \
+    scripts/tls-fixture/ca.pem
+	mkdir -p $(dir $@)
+	cp $< $@
 
 # The time zones (ADR 0079, section 2): the tz database's zones,
 # compiled by zic, in one zip archive, which the install copies as a file
