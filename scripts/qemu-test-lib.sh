@@ -44,10 +44,12 @@ MONITOR=$WORK/monitor
 QMP=$WORK/qmp
 CONSOLE=$WORK/console
 QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
-install_seconds=1200
+install_seconds=${ROSE_TEST_INSTALL_SECONDS:-1200}
 # How long an install may take, on the host's clock. On CI one takes 8 to
 # 13 minutes, from QEMU's start to the restart; one that stalls fails
-# after 20, inside CI's 90 for the job.
+# after 20, inside CI's 90 for the job. A slower machine sets
+# ROSE_TEST_INSTALL_SECONDS: the nightly build's two cores need more than
+# 20 minutes.
 NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio (#293) or e1000 (#1760), which
 # start_qemu gives the guest, or none, as under Bochs. check_install
