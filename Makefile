@@ -87,6 +87,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
     rose-core-tests/sample.zip \
     rose-core-tests/contract.zip \
+    rose-core-tests/tls-fixture-ca.pem \
     $(addprefix rose-core-tests/,$(PACKAGE_TESTS)) \
     $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
@@ -124,12 +125,15 @@ LEANDER_VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' \
 LEANDER_PACKAGE=build/packages/$(ARCH)/language-leander-$(LEANDER_VERSION).zip
 PACKAGE_TEST_KEY=build/package-keys/test
 # The packages that init's packages test installs, the first, and refuses,
-# the others (#2193), the two that test-boot gives florist (#2082), and
-# the key that the packages server doesn't trust, which signs one of them.
+# the others (#2193), the two that test-boot gives florist (#2082), the
+# test package's second major, which florist installs beside the first
+# (#2084), and the key that the packages server doesn't trust, which
+# signs one of them.
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     package-test-other-key.zip package-test-other-target.zip \
     rose-core-package-needs-test-1.0.0.zip \
-    rose-core-package-missing-test-1.0.0.zip
+    rose-core-package-missing-test-1.0.0.zip \
+    rose-core-package-test-2.0.0.zip
 PACKAGE_OTHER_KEY=build/package-keys/other
 # $(call idl_version,FILE) is the Version that the package in the IDL
 # file FILE gives. A package's archive has its package's version, so that
@@ -222,7 +226,8 @@ FOR_SIGNING=build/packages-for-signing/$(ARCH)
 RELEASE_PACKAGES=build/release-packages/$(ARCH)
 RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
     package-test-other-target.zip rose-core-package-needs-test-1.0.0.zip \
-    rose-core-package-missing-test-1.0.0.zip
+    rose-core-package-missing-test-1.0.0.zip \
+    rose-core-package-test-2.0.0.zip
 RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
     $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
 RELEASE_TAKE=python3 ./scripts/release-packages take \
@@ -230,6 +235,9 @@ RELEASE_TAKE=python3 ./scripts/release-packages take \
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
 PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
+# The command of the test package's second major, built for it alone
+# (#2084).
+PACKAGE_PROBE_2=build/$(ARCH)/package-probe/package_probe_2
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -272,6 +280,7 @@ all:
     rose \
     programs \
     package-probe \
+    package-probe-2 \
     copy-test-images \
     library \
     check-env \
@@ -940,6 +949,15 @@ package-probe: config interfaces version user-library
 	strip -o $(PACKAGE_PROBE) \
 	    src/packages/package_test/build/$(ARCH)/bin/package_probe-driver
 
+# The command of the test package's second major (#2084), with the
+# Previous_Package_State role, in that major's archive alone.
+
+package-probe-2: config interfaces version user-library
+	mkdir -p $(dir $(PACKAGE_PROBE_2))
+	$(MAKE) -C src/packages/package_test_2
+	strip -o $(PACKAGE_PROBE_2) \
+	    src/packages/package_test_2/build/$(ARCH)/bin/package_probe-driver
+
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
@@ -1022,6 +1040,14 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
     scripts/make-contract-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-contract-zip $@
+
+# The test CA of the https fixture (#1867), which the boot test's https_get
+# trusts. scripts/make-tls-fixture makes it, with the fixture's
+# certificates, which are committed, so that the build needs no openssl.
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/tls-fixture-ca.pem: \
+    scripts/tls-fixture/ca.pem
+	mkdir -p $(dir $@)
+	cp $< $@
 
 # The time zones (ADR 0079, section 2): the tz database's zones,
 # compiled by zic, in one zip archive, which the install copies as a file
@@ -1221,13 +1247,16 @@ $(PACKAGE_TEST_KEY).key:
 # Rose.Core.Package_Test, whose commands are a copy of echo and
 # package_probe, which petal binds the package's roles for (#2078), and
 # copies of it that are changed, signed by another key, and for the other
-# target; and the two that florist's checks install (#2082).
+# target; the two that florist's checks install (#2082); and the second
+# major, Rose.Core.Package_Test 2.0.0, with package_probe_2 (#2084).
 $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(PACKAGE_TESTS)) &: \
-    echo package-probe $(PACKAGE_TEST_KEY).key scripts/make-test-packages \
+    echo package-probe package-probe-2 $(PACKAGE_TEST_KEY).key \
+    scripts/make-test-packages \
     scripts/make-package scripts/package-format.py
 	python3 ./scripts/make-test-packages \
 	    $(GENERATED_LIBRARY_DIR)/rose-core-tests \
 	    --command $(INSTALL_DIR)/bin/echo --probe $(PACKAGE_PROBE) \
+	    --probe-2 $(PACKAGE_PROBE_2) \
 	    --target $(ARCH) \
 	    --key $(PACKAGE_TEST_KEY).key --other-key $(PACKAGE_OTHER_KEY).key
 

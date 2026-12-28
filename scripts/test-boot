@@ -1402,6 +1402,40 @@ else
         || { show_section; fail "florist sources listed sources on a build with none"; }
 fi
 
+# Two majors side by side (ADR 0077, section 9; #2084): florist installs
+# the test package's major 2 beside major 1. The short name runs the
+# newest major that has the command, and its Previous_Package_State role
+# is major 1's state, which the packages section's package-probe wrote;
+# "@1" after either name runs major 1; package-echo, which only major 1
+# has, still runs. A remove that doesn't name a major is refused when two
+# are installed, and once major 2 is removed the short name is major 1's
+# again.
+echo "Installing a second major with florist"
+check_section florist-majors 120
+in_section "^installed Rose.Core.Package_Test 2.0.0" \
+    || { show_section; fail "florist did not install the second major"; }
+in_section "^package-probe 2: state: probed by 2\$" \
+    || { show_section; fail "the short name did not run the newest major"; }
+in_section "^package-probe 2: previous: has probe.txt\$" \
+    || { show_section; fail "Previous_Package_State is not major 1's state"; }
+if [ "$(show_section | grep -c "^package-probe: state: probed\$")" -lt 2 ]
+then
+    show_section
+    fail "package-probe@1 did not run major 1 by both its names"
+fi
+in_section "^hello from major 1\$" \
+    || { show_section; fail "major 1's package-echo did not run"; }
+in_section "^Rose.Core.Package_Test 1 1.0.0" \
+    && in_section "^Rose.Core.Package_Test 2 2.0.0" \
+    || { show_section; fail "florist list did not list both majors"; }
+check_section florist-remove-major 60
+in_section "has majors 1, 2 installed: name one" \
+    || { show_section; fail "florist removed a package without its major"; }
+in_section "^removed Rose.Core.Package_Test 2" \
+    || { show_section; fail "florist did not remove major 2"; }
+in_section "^package-probe: state: probed\$" \
+    || { show_section; fail "the short name did not go back to major 1"; }
+
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of
 # //system/version shows the version, and a source that doesn't exist is
@@ -1932,6 +1966,11 @@ wait_for_prompt 60 "$checks_mark" \
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 if [ "$NETWORK_CARD" != none ]; then
+    # TLS refuses every certificate while the clock isn't trusted, as it
+    # isn't after a restore until ntp's first round (ADR 0071, section 5),
+    # so the https checks below set it first, from the host's.
+    type_text "sudo time set_date $(date -u +%Y-%m-%dT%H:%M:%SZ)
+"
     echo "Pinging from the prompt"
     run_checks network
     check_section ping-remote 30
@@ -1981,6 +2020,40 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "petal has no https scheme"; }
     in_section "http_reader: https needs a host" \
         || { show_section; fail "an https transfer did not get as far as its host"; }
+
+    # A transfer over https (ADR 0071; #1867). QEMU's fixture at
+    # 10.0.2.100 port 443 (scripts/https-fixture.py) speaks TLS 1.3, and
+    # gives a certificate for the name the client asks for: good.test's,
+    # under the test CA, an expired one, good.test's for wrong.test, and
+    # one under a CA that no one trusts. https_get trusts only the test
+    # CA, and fixed_resolver, which petal's "with" gives it, sends each
+    # name to the fixture. Each refusal is written on a line of its own,
+    # after the name of the call that failed, "Streams.Releasable_Reader.
+    # Read: ". An error reply carries 32 bytes of its reason on i686 and
+    # 64 on x86_64 (#2184), so only the first 32 bytes of http_reader's
+    # are matched, "http_reader: the certificate has" of "... has
+    # expired", and so on. They still tell the three apart: "is" is
+    # matched before " for" or the end of the line, so not "isn't".
+    echo "Copying over https"
+    check_section https-good 60
+    in_section "^Hello from the https fixture\." \
+        || { show_section; fail "https_get did not copy over https"; }
+    check_https_refused () {
+        # check_https_refused SECTION REASON WHAT: https_get wrote REASON,
+        # and none of the body
+        check_section "$1" 60
+        in_section "Read: http_reader: $2" \
+            || { show_section; fail "https took $3"; }
+        in_section "Hello from the https fixture" \
+            && { show_section; fail "https gave the body of $3"; }
+        return 0
+    }
+    check_https_refused https-expired "the certificate has" \
+        "an expired certificate"
+    check_https_refused https-wrong-host 'the certificate is\( for\| *$\)' \
+        "a certificate for another host"
+    check_https_refused https-unknown-issuer "the certificate's i" \
+        "a certificate from an untrusted CA"
 
     # serve (#1441) is the first command that listens. It runs as a job
     # under sudo network, which the rights broker grants with net's

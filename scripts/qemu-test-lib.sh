@@ -84,9 +84,11 @@ start_qemu () {
     # same slot, 3, so that it shares its line with the first UHCI
     # controller in the same way. QEMU runs cat for each TCP connection to 10.0.2.100
     # port 7, an echo server for the self tests' connection test (#301),
-    # and http-fixture.sh for each to port 80, an HTTP server for their
-    # http test (#1382). HERE, the scripts' directory, must have no comma,
-    # which would end QEMU's option.
+    # http-fixture.sh for each to port 80, an HTTP server for their
+    # http test (#1382), and https-fixture.py for each to port 443, a TLS
+    # 1.3 server for the boot test's https checks (#1867). HERE, the
+    # scripts' directory, must have no comma, which would end QEMU's
+    # option.
     #
     # Two UHCI controllers, for usb-uhci (#1778): the first in slot 4,
     # after the display (2) and the card (3), where its pin D is routed
@@ -146,7 +148,7 @@ start_qemu () {
     "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
         -vga none -device VGA,id=vga,addr=2 \
         -serial file:"$CONSOLE" \
-        -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
+        -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh,guestfwd=tcp:10.0.2.100:443-cmd:python3 $HERE/https-fixture.py" \
         -device "${card_device:-virtio-net-pci}",netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
         -device piix3-usb-uhci,addr=7,id=uhci1 \

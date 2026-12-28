@@ -1,0 +1,81 @@
+#!/bin/sh
+# Make the certificates of the https fixture (#1867) in scripts/tls-fixture,
+# which scripts/https-fixture.py serves, and replace those there. They are
+# committed, so that the build and the boot test need no openssl; run this
+# only to change them. It needs OpenSSL 3.4 or later, for fixed dates.
+#
+#   ca.pem       the test CA, which the boot test trusts: the install
+#                copies it to //library/rose-core-tests/tls-fixture-ca.pem
+#   good.pem     good.test, under the test CA, until 2049
+#   expired.pem  expired.test, under the test CA, which expired in 2021
+#   unknown.pem  unknown.test, under another CA, which isn't kept
+#
+# Each server certificate has its key beside it, as NAME.key. The keys
+# are test keys, which guard nothing. Every key is ECDSA P-256, and the
+# dates are fixed, so the certificates change only in their keys and
+# signatures. The good certificate ends in 2049, the last year that
+# UTCTime holds.
+
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+OUT=$HERE/tls-fixture
+WORK=$(mktemp -d "${TMPDIR:-$HOME/scratch}/tls-fixture.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+
+key () {
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+        -out "$1"
+}
+
+cat > "$WORK/ca.ext" <<'EOF'
+basicConstraints=critical,CA:true,pathlen:0
+keyUsage=critical,keyCertSign
+subjectKeyIdentifier=hash
+EOF
+
+# ca NAME SUBJECT: a self-signed CA
+ca () {
+    key "$WORK/$1.key"
+    openssl req -new -key "$WORK/$1.key" -subj "/CN=$2" \
+        -out "$WORK/$1.csr"
+    openssl x509 -req -in "$WORK/$1.csr" -key "$WORK/$1.key" \
+        -set_serial "0x$(openssl rand -hex 8)" \
+        -not_before 20200101000000Z -not_after 20491231235959Z \
+        -extfile "$WORK/ca.ext" -out "$WORK/$1.pem"
+}
+
+# leaf NAME HOST CA FROM UNTIL: a server certificate for HOST under CA
+leaf () {
+    cat > "$WORK/$1.ext" <<EOF
+basicConstraints=critical,CA:false
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:$2
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid
+EOF
+    key "$WORK/$1.key"
+    openssl req -new -key "$WORK/$1.key" -subj "/CN=$2" \
+        -out "$WORK/$1.csr"
+    openssl x509 -req -in "$WORK/$1.csr" \
+        -CA "$WORK/$3.pem" -CAkey "$WORK/$3.key" -set_serial "0x$(openssl rand -hex 8)" \
+        -not_before "$4" -not_after "$5" -extfile "$WORK/$1.ext" \
+        -out "$WORK/$1.pem"
+}
+
+ca ca "Rose https fixture CA"
+ca other "Rose https fixture untrusted CA"
+leaf good good.test ca 20260101000000Z 20491231235959Z
+leaf expired expired.test ca 20200101000000Z 20210101000000Z
+leaf unknown unknown.test other 20260101000000Z 20491231235959Z
+
+mkdir -p "$OUT"
+cp "$WORK/ca.pem" "$OUT/ca.pem"
+for name in good expired unknown; do
+    cp "$WORK/$name.pem" "$OUT/$name.pem"
+    cp "$WORK/$name.key" "$OUT/$name.key"
+done
+for name in good expired unknown; do
+    openssl x509 -in "$OUT/$name.pem" -noout -subject -enddate
+done

@@ -433,6 +433,12 @@ random: Ada.Numerics resets differ
 Those first bytes are ChaCha20's keystream under a key and a nonce of zeros, as RFC~8439 gives them in its appendix~A.1.
 
 Petal starts SERVER as it starts a command that gives an interpreter (see Section~\ref{_values}): with its defaults and petal's streams, in a bank of its own, which petal destroys when the command ends, so the capability is good only while the command runs.
+SERVER may have the roles that petal holds for itself, such as the clock, the timer and the network's \code{Remote\_Hosts}, but not one that petal makes for each command.
+So the boot test gives \code{https\_get} a resolver that sends every name to its https fixture (\issue{1867}):
+
+\begin{lstlisting}
+petal> with resolver-service=fixed_resolver https_get CA https://good.test/hello.txt
+\end{lstlisting}
 Each word after \code{with} that has an \code{=} in it is a binding, and the first that hasn't is the command.
 One \code{with} gives at most two roles, and each SERVER is a process of its own while the command runs.
 \code{with} goes with \code{sudo} and \code{toolbar}, in any order.

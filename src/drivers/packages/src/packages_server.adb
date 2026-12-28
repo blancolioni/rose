@@ -309,9 +309,13 @@ package body Packages_Server is
       Package_Index : out Natural;
       Command_Index : out Natural);
    --  The package and the command that Name finds in the table, or 0 for
-   --  both: a qualified name, "<package>.<command>" in lower case, finds
-   --  the command of the newest version that has it; a command's own name
-   --  finds the first package installed that has it.
+   --  both. A qualified name, "<package>.<command>" in lower case, names
+   --  its package, and a command's own name names the first package
+   --  installed that has it. Of that package, Name finds the newest major
+   --  that has the command, or with "@<major>" after it, as in
+   --  "leander@1", that major (ADR 0077, section 9; #2084). A command's
+   --  own name with a major finds nothing if the registry has the name,
+   --  as the name alone would find the registry's command.
 
    function Find_Package (Name, Major : String) return Natural;
    --  The index in Table of the package Name in Major, or 0.
@@ -347,9 +351,6 @@ package body Packages_Server is
    --  one. A failure isn't reported: the package is in the table, and
    --  Library still gives its tree.
 
-   function Major_Less (Left, Right : String) return Boolean;
-   --  Left comes before Right, as majors: "0.4" < "1" < "2" < "10".
-
    procedure Read_Bytes
      (File   : in out File_Clients.File_Client;
       Result : out System.Storage_Elements.Storage_Array;
@@ -379,7 +380,9 @@ package body Packages_Server is
    function Table_Names return String_Vectors.Vector;
    --  The names that the table's commands are found by, in alphabetical
    --  order, each once: every command's qualified name, and each
-   --  command's own name that the registry doesn't have.
+   --  command's own name that the registry doesn't have, and each of
+   --  these with "@<major>" for a major that Find_In_Table finds only so
+   --  (#2084).
 
    -------------
    -- Abandon --
@@ -663,37 +666,83 @@ package body Packages_Server is
       Package_Index : out Natural;
       Command_Index : out Natural)
    is
+      At_Sign : Natural := 0;
    begin
       Package_Index := 0;
       Command_Index := 0;
 
-      for P in 1 .. Table.Last_Index loop
-         for C in 1 .. Table (P).Commands.Last_Index loop
-            declare
-               Command : constant String :=
-                 To_String (Table (P).Commands (C).Name);
-               Full    : constant String :=
-                 Ada.Characters.Handling.To_Lower
-                   (To_String (Table (P).Name))
-                 & "." & Command;
-            begin
-               if Full = Name then
-                  if Package_Index = 0
-                    or else Versions.Earlier
-                      (To_String (Table (Package_Index).Version),
-                       To_String (Table (P).Version))
+      for I in reverse Name'Range loop
+         if Name (I) = '@' then
+            At_Sign := I;
+            exit;
+         end if;
+      end loop;
+
+      declare
+         Base   : constant String :=
+           (if At_Sign = 0 then Name
+            else Name (Name'First .. At_Sign - 1));
+         Wanted : constant String :=
+           (if At_Sign = 0 then "" else Name (At_Sign + 1 .. Name'Last));
+         Owner  : Unbounded_String;
+         Short  : Unbounded_String;
+      begin
+         if At_Sign /= 0 and then not Versions.Is_Major (Wanted) then
+            return;
+         end if;
+
+         --  The package that the name names: a qualified name's, or the
+         --  first installed that has the command. Qualified names have
+         --  a dot, and a command's own name has none, so a name is one
+         --  or the other.
+
+         Find_Owner :
+         for Item of Table loop
+            for Command of Item.Commands loop
+               declare
+                  Own  : constant String := To_String (Command.Name);
+                  Full : constant String :=
+                    Ada.Characters.Handling.To_Lower (To_String (Item.Name))
+                    & "." & Own;
+               begin
+                  if Full = Base
+                    or else (Own = Base
+                             and then (At_Sign = 0
+                                       or else not Registry_Has (Own)))
                   then
+                     Owner := Item.Name;
+                     Short := Command.Name;
+                     exit Find_Owner;
+                  end if;
+               end;
+            end loop;
+         end loop Find_Owner;
+
+         if Owner = Null_Unbounded_String then
+            return;
+         end if;
+
+         --  Its major: the one named, or the newest that has the command.
+
+         for P in 1 .. Table.Last_Index loop
+            if Table (P).Name = Owner
+              and then
+                (if Wanted /= ""
+                 then Same_Text (Table (P).Major, Wanted)
+                 else Package_Index = 0
+                   or else Versions.Major_Less
+                     (To_String (Table (Package_Index).Major),
+                      To_String (Table (P).Major)))
+            then
+               for C in 1 .. Table (P).Commands.Last_Index loop
+                  if Table (P).Commands (C).Name = Short then
                      Package_Index := P;
                      Command_Index := C;
                   end if;
-               elsif Command = Name and then Package_Index = 0 then
-                  Package_Index := P;
-                  Command_Index := C;
-                  return;
-               end if;
-            end;
+               end loop;
+            end if;
          end loop;
-      end loop;
+      end;
    end Find_In_Table;
 
    ------------------
@@ -1291,7 +1340,7 @@ package body Packages_Server is
       begin
          return Left_Name < Right_Name
            or else (Left_Name = Right_Name
-                    and then Major_Less
+                    and then Versions.Major_Less
                       (To_String (Table (Left).Major),
                        To_String (Table (Right).Major)));
       end Before;
@@ -1372,21 +1421,6 @@ package body Packages_Server is
       return Rose.Packages.Names.Directory_Name (Name, Major);
    end Link_Name;
 
-   ----------------
-   -- Major_Less --
-   ----------------
-
-   function Major_Less (Left, Right : String) return Boolean is
-
-      function As_Version (Major : String) return String
-      is (if Versions.Is_Number (Major) then Major & ".0.0"
-          else Major & ".0");
-      --  The first version in Major: "1.0.0", or "0.4.0".
-
-   begin
-      return Versions.Earlier (As_Version (Left), As_Version (Right));
-   end Major_Less;
-
    -------------
    -- Name_At --
    -------------
@@ -1448,7 +1482,7 @@ package body Packages_Server is
       begin
          return Left_Name < Right_Name
            or else (Left_Name = Right_Name
-                    and then Major_Less
+                    and then Versions.Major_Less
                       (To_String (Table (Left).Major),
                        To_String (Table (Right).Major)));
       end Before;
@@ -1815,16 +1849,45 @@ package body Packages_Server is
          end if;
       end Add;
 
+      procedure Add_Major (Name : String; P, C : Positive);
+      --  Add Name with the major of package P, if that is how
+      --  Find_In_Table finds its command C, and Name alone doesn't.
+
+      ---------------
+      -- Add_Major --
+      ---------------
+
+      procedure Add_Major (Name : String; P, C : Positive) is
+         With_Major : constant String :=
+           Name & "@" & To_String (Table (P).Major);
+         Found_P, Found_C : Natural;
+      begin
+         Find_In_Table (Name, Found_P, Found_C);
+         if Found_P = P and then Found_C = C then
+            return;
+         end if;
+         Find_In_Table (With_Major, Found_P, Found_C);
+         if Found_P = P and then Found_C = C then
+            Add (With_Major);
+         end if;
+      end Add_Major;
+
    begin
-      for Item of Table loop
-         for Command of Item.Commands loop
+      for P in 1 .. Table.Last_Index loop
+         for C in 1 .. Table (P).Commands.Last_Index loop
             declare
-               Name : constant String := To_String (Command.Name);
+               Name : constant String :=
+                 To_String (Table (P).Commands (C).Name);
+               Full : constant String :=
+                 Ada.Characters.Handling.To_Lower
+                   (To_String (Table (P).Name))
+                 & "." & Name;
             begin
-               Add (Ada.Characters.Handling.To_Lower (To_String (Item.Name))
-                    & "." & Name);
+               Add (Full);
+               Add_Major (Full, P, C);
                if not Registry_Has (Name) then
                   Add (Name);
+                  Add_Major (Name, P, C);
                end if;
             end;
          end loop;

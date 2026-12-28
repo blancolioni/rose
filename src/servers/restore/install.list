@@ -352,6 +352,13 @@ line_editor_test   bin      save    test_only
 
 zone_test          bin      save    test_only
 
+# The probe of https, which copies an https URL with the anchors given,
+# and the resolver that sends every name to the boot tests' fixture host,
+# which test-boot gives it with petal's "with" (#1867).
+
+https_get          bin      save    test_only
+fixed_resolver     bin      save    test_only
+
 # The probe of the random bytes that petal gives the
 # Entropy.Random_Service role, which test-boot runs (#1874).
 
@@ -495,6 +502,11 @@ rose-core-tests/sample.zip               library  copy  test_only
 
 rose-core-tests/contract.zip             library  copy  test_only
 
+# The test CA of the https fixture, which https_get trusts in the boot
+# test (#1867).
+
+rose-core-tests/tls-fixture-ca.pem       library  copy  test_only
+
 # The packages that init's packages test installs, the first, and refuses,
 # the others (#2193), and the two that test-boot gives florist (#2082):
 # one that needs the test package, and one that needs a package that
@@ -506,6 +518,7 @@ rose-core-tests/package-test-other-key.zip        library  copy  test_only
 rose-core-tests/package-test-other-target.zip     library  copy  test_only
 rose-core-tests/rose-core-package-needs-test-1.0.0.zip    library  copy  test_only
 rose-core-tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_only
+rose-core-tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
 
 # The site that the boot test serves with serve, and reads back with
 # copy (#1441).

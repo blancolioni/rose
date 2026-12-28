@@ -15,6 +15,7 @@ package body Rose.Command_Signatures.Help is
 
       function Reaches_Files (Role : Role_Cap_Record) return Boolean
       is (Role.Kind in Package_State_Cap | Package_Library_Cap
+                     | Previous_Package_State_Cap
                      | Library_Role_Cap
                      | Current_Directory_Cap | Current_Fixed_Directory_Cap
                      | Current_Writable_Directory_Cap
@@ -24,7 +25,8 @@ package body Rose.Command_Signatures.Help is
 
       function Rank (Role : Role_Cap_Record) return Positive
       is (case Role.Kind is
-             when Package_State_Cap | Package_Library_Cap => 1,
+             when Package_State_Cap | Package_Library_Cap
+                | Previous_Package_State_Cap              => 1,
              when Library_Role_Cap                        => 2,
              when others                                  => 3);
       --  Where Role comes in the list of files: the command's own
@@ -60,6 +62,13 @@ package body Rose.Command_Signatures.Help is
                return "//home/package-state/" & Own_Package;
             when Package_Library_Cap =>
                return "//library/" & Own_Package;
+            when Previous_Package_State_Cap =>
+
+               --  The newest older major's state, which the user has, or
+               --  the null directory (ADR 0077, section 9; #2084).
+
+               return "//home/package-state/" & Own_Package
+                 & "-<older major>, read-only";
             when Library_Role_Cap =>
 
                --  A role with a major names that major's directory (ADR
