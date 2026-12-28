@@ -2,14 +2,15 @@
 """make-index: make the next index of a package source (ADR 0077,
 section 7; #2388).
 
-    make-index --key KEY DIRECTORY --new SOURCE SERIES TARGET
+    make-index --key KEY DIRECTORY --new SOURCE SERIES TARGET [ARCHIVE...]
     make-index --key KEY DIRECTORY [ARCHIVE...]
                [--withdraw PACKAGE@VERSION --reason TEXT
                 [--replacement VERSION]]...
+               [--drop-old-nightlies]
 
 DIRECTORY holds one series and target's index, index.signature and the
 archives that it lists. --new starts an index there, with sequence
-number 1 and no versions. Otherwise make-index reads the index, checks
+number 1 and the archives given. Otherwise make-index reads the index, checks
 its signature with KEY, and writes the next one: each ARCHIVE added,
 copied in beside it under its archive name, and each --withdraw marking
 a version withdrawn, with its reason and the version that replaces it,
@@ -21,7 +22,12 @@ KEY is a release key or a nightly key, private, and never a test key.
 Each archive is checked against its manifest and its own signature,
 which must be KEY's, and must be for the index's series and target. An
 archive's version that the index already lists is refused: a version
-names one archive. make-index never drops a version.
+names one archive.
+
+make-index drops a version only with --drop-old-nightlies, which drops
+each nightly version more than thirty days older than the new index,
+unless a version that stays names it as its replacement, and removes
+its archive from DIRECTORY. Only rose-nightly does that (#2087).
 
 It needs only Python and package-format.py, so it runs on the machine
 that holds the release key, which is never on a build server, in CI or
@@ -100,6 +106,9 @@ def main():
     parser.add_argument("--new", nargs=3,
                         metavar=("SOURCE", "SERIES", "TARGET"),
                         help="start an index with no versions")
+    parser.add_argument("--drop-old-nightlies", action="store_true",
+                        help="drop nightly versions more than thirty "
+                        "days old")
     parser.add_argument("--published", metavar="TIME",
                         help="the time to publish at, as "
                         "YYYY-MM-DDTHH:MM:SSZ (by default, now)")
@@ -129,8 +138,8 @@ def main():
     signature_path = os.path.join(args.directory, "index.signature")
 
     if args.new:
-        if args.archives or withdrawals:
-            fail("--new makes an index with no versions")
+        if withdrawals or args.drop_old_nightlies:
+            fail("--new makes an index with nothing to withdraw or drop")
         if os.path.exists(index_path):
             fail(index_path + " exists")
         source, series, target = args.new
@@ -189,6 +198,17 @@ def main():
                  "added, with the same reason" % (package, version))
         release.withdrawn = pf.Withdrawal(replacement, reason)
 
+    dropped = []
+    if args.drop_old_nightlies:
+        when = pf.published_time(published)
+        named = {(package, release.withdrawn.replacement)
+                 for (package, _), release in new.releases.items()
+                 if release.withdrawn is not None
+                 and release.withdrawn.replacement is not None}
+        for version in old.keys():
+            if pf.droppable(version[1], when) and version not in named:
+                dropped.append(new.releases.pop(version).path)
+
     data = new.text().encode("ascii")
     checked, problems = pf.parse_index(data)
     if problems:
@@ -211,9 +231,15 @@ def main():
     write(signature_path + ".next", signature)
     write(index_path, data)
     os.replace(signature_path + ".next", signature_path)
-    print("make-index: %s: %s %s %s, sequence %d, %d versions, signed by %s"
-          % (index_path, new.source, new.series, new.target, new.sequence,
-             len(new.releases), key.id.hex()[:16]))
+    for name in dropped:
+        path = os.path.join(args.directory, name)
+        if os.path.exists(path):
+            os.remove(path)
+    print("make-index: %s: %s %s %s, sequence %d, %d versions%s, signed by "
+          "%s" % (index_path, new.source, new.series, new.target,
+                  new.sequence, len(new.releases),
+                  ", %d dropped" % len(dropped) if dropped else "",
+                  key.id.hex()[:16]))
 
 
 main()

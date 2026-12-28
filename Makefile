@@ -140,6 +140,15 @@ PACKAGE_OTHER_KEY=build/package-keys/other
 # petal, which reads a command's package and version from its metadata,
 # finds its major.
 idl_version = $(shell sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' $(1))
+# A nightly build's packages, make NIGHTLY=yes, have nightly versions:
+# their IDL's version with -dev.YYYYMMDD, the build's date (ADR 0077,
+# section 9; #2087), which rose-nightly publishes. NIGHTLY_DATE is
+# today's date in UTC, unless it is given. $(call package_version,FILE)
+# is the version of the package in the IDL file FILE: its Version, with
+# the nightly suffix in a nightly build, and empty if it has none.
+NIGHTLY_DATE ?= $(shell date -u +%Y%m%d)
+NIGHTLY_SUFFIX := $(if $(filter yes,$(NIGHTLY)),-dev.$(NIGHTLY_DATE))
+package_version = $(addsuffix $(NIGHTLY_SUFFIX),$(call idl_version,$(1)))
 # A package that keeps its sources in a directory of its own (#2239),
 # src/packages/NAME, has its package's IDL there, NAME.idl, rather than in
 # interfaces/, so that the userland library never has it, and each of its
@@ -157,18 +166,18 @@ package_command_dir = $(filter %/$(1),$(PACKAGE_COMMAND_DIRS))
 # the first that the install media installs, with the command aragain
 # alone. Zork I stays in the base library (stories/zork1.z3).
 ARAGAIN_DIR=src/packages/game-aragain
-ARAGAIN_VERSION := $(call idl_version,$(ARAGAIN_DIR)/game-aragain.idl)
+ARAGAIN_VERSION := $(call package_version,$(ARAGAIN_DIR)/game-aragain.idl)
 ARAGAIN_PACKAGE=build/packages/$(ARCH)/game-aragain-$(ARAGAIN_VERSION).zip
 # delve's package, Game.Delve (ADR 0077, section 8; #2239): the second
 # that the install media installs, and the first with two commands, delve
 # and delve_map.
 DELVE_DIR=src/packages/game-delve
-DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/game-delve.idl)
+DELVE_VERSION := $(call package_version,$(DELVE_DIR)/game-delve.idl)
 DELVE_PACKAGE=build/packages/$(ARCH)/game-delve-$(DELVE_VERSION).zip
 # kilo's package, Editor.Kilo (ADR 0077, section 8; #2247): the third
 # that the install media installs, with the command kilo alone.
 KILO_DIR=src/packages/editor-kilo
-KILO_VERSION := $(call idl_version,$(KILO_DIR)/editor-kilo.idl)
+KILO_VERSION := $(call package_version,$(KILO_DIR)/editor-kilo.idl)
 KILO_PACKAGE=build/packages/$(ARCH)/editor-kilo-$(KILO_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
@@ -294,6 +303,8 @@ all:
     check-release \
     florist-sources \
     packages-for-signing \
+    nightly-packages \
+    publish-packages \
     check-install-list \
     install-list \
     install-packages \
@@ -1342,6 +1353,53 @@ publish-iso:
 	mv -f $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new \
 	  $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso
 	echo "$(ISO_VERSION)" > $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso.version
+
+# Publishing packages (ADR 0077, section 7; #2087), on the server whose
+# web root ISO_PUBLISH_DIR is, as publish-iso does. Each source keeps an
+# index for each series and target, in SOURCE_ROOT/SERIES/TARGET.
+#
+# rose, signed by the release key: at a release, the maintainer signs the
+# media's packages with scripts/sign-packages, on the machine that holds
+# the key, and there makes the next index with scripts/make-index, in a
+# copy of the published SERIES/TARGET directory (or, for a series' first,
+# make-index --new rose SERIES TARGET). "make PACKAGES=DIRECTORY
+# publish-packages" then publishes it, checked against the release keys.
+#
+# rose-nightly, signed by the nightly key, which the nightly build's
+# server keeps outside the build's clone: after "make NIGHTLY=yes
+# NIGHTLY_KEY=PUBLIC", "make NIGHTLY=yes NIGHTLY_KEY=PUBLIC
+# NIGHTLY_SIGNING_KEY=PRIVATE nightly-packages" makes the next index from
+# the media's packages in NIGHTLY_STAGED, and "make NIGHTLY=yes
+# NIGHTLY_KEY=PUBLIC publish-packages" publishes it.
+PACKAGES_PUBLISH_DIR ?= $(ISO_PUBLISH_DIR)/packages
+NIGHTLY_PUBLISH_DIR ?= $(ISO_PUBLISH_DIR)/nightly/packages
+NIGHTLY_SIGNING_KEY ?=
+NIGHTLY_STAGED=build/nightly-packages/$(ARCH)
+PACKAGES ?=
+ifeq ($(NIGHTLY),yes)
+PUBLISH_PACKAGES=--source rose-nightly $(addprefix --key ,$(NIGHTLY_KEY)) \
+    $(or $(PACKAGES),$(NIGHTLY_STAGED)) $(NIGHTLY_PUBLISH_DIR)
+else
+PUBLISH_PACKAGES=--source rose $(addprefix --key ,$(RELEASE_KEYS)) \
+    $(PACKAGES) $(PACKAGES_PUBLISH_DIR)
+endif
+
+nightly-packages: $(MEDIA_PACKAGE_TARGETS)
+	test "$(NIGHTLY)" = yes || { \
+	    echo "nightly-packages: only a nightly build, make NIGHTLY=yes"; \
+	    exit 1; }
+	test -n "$(NIGHTLY_SIGNING_KEY)" || { \
+	    echo "nightly-packages: NIGHTLY_SIGNING_KEY names the nightly" \
+	        "key's private file"; exit 1; }
+	python3 ./scripts/nightly-packages --key $(NIGHTLY_SIGNING_KEY) \
+	    --published $(NIGHTLY_PUBLISH_DIR) --output $(NIGHTLY_STAGED) \
+	    $(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p))))
+
+publish-packages:
+	test -n "$(PACKAGES)$(filter yes,$(NIGHTLY))" || { \
+	    echo "publish-packages: make PACKAGES=DIRECTORY publish-packages"; \
+	    exit 1; }
+	python3 ./scripts/publish-packages $(PUBLISH_PACKAGES)
 
 finished:
 	@echo Build finished at `date`
