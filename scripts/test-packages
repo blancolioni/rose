@@ -10,9 +10,11 @@ openssl's command where the machine has one (CI's container doesn't)."""
 
 import hashlib
 import importlib.util
+import io
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -698,6 +700,30 @@ def test_checker_archives():
 # Signing a release (ADR 0077, section 7; #2242): sign-packages and
 # release-packages, with test_packages's keys and archive.
 
+def only_signature_differs(before, after):
+    """Whether the archives BEFORE and AFTER, of the same length, differ
+    only in the signature's bytes and its CRC, in its local header and in
+    the central directory."""
+    if len(before) != len(after):
+        return False
+    with zipfile.ZipFile(io.BytesIO(after)) as archive:
+        info = archive.getinfo("signature")
+    local = info.header_offset
+    names, extras = struct.unpack_from("<HH", after, local + 26)
+    start = local + 30 + names + extras
+    allowed = set(range(start, start + 96)) | set(range(local + 14,
+                                                        local + 18))
+    end = after.rfind(b"PK\x05\x06")
+    count, _, at = struct.unpack_from("<HII", after, end + 10)
+    for _ in range(count):
+        names, extras, comments = struct.unpack_from("<HHH", after, at + 28)
+        if struct.unpack_from("<I", after, at + 42)[0] == local:
+            allowed |= set(range(at + 16, at + 20))
+        at += 46 + names + extras + comments
+    return all(i in allowed for i in range(len(before))
+               if before[i] != after[i])
+
+
 def test_release_signing():
     keys = os.path.join(WORK, "keys")
     out = os.path.join(WORK, "out")
@@ -742,6 +768,34 @@ def test_release_signing():
         after = f.read()
     check(before[:at] == after[:at] and len(before) == len(after),
           "and the archive is the same, byte for byte, up to the signature")
+    check(only_signature_differs(before, after),
+          "and after it, all but the signature and its two CRCs")
+
+    # The machine that holds the release key may have another zlib than
+    # the build's (Python 3.14 on Windows has zlib-ng), so signing must
+    # compress nothing again.
+    import zlib
+    saved = (zlib.compress, zlib.compressobj)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("signing compressed something")
+
+    no_zlib = os.path.join(WORK, "signed-no-zlib.zip")
+    zlib.compress = zlib.compressobj = refuse
+    try:
+        pf.resign_package(built, no_zlib, pf.read_key(release_key))
+        compressed = None
+    except Exception as error:  # zipfile's clean-up may raise another
+        compressed = str(error)
+    finally:
+        zlib.compress, zlib.compressobj = saved
+    same_file = False
+    if compressed is None:
+        with open(no_zlib, "rb") as f:
+            same_file = f.read() == after
+    check(compressed is None and same_file,
+          "signing compresses nothing, and comes out the same"
+          + ("" if compressed is None else ": " + compressed))
     shutil.copyfile(signed, os.path.join(out, "s.zip"))
 
     result = run(sign, "--key", release_key, "--output", signed_dir, built)
