@@ -20,6 +20,23 @@ in the file KEY, which make-package-key makes.
                             are this tree's by default: the series from
                             src/base/rose-version.ads, and the level as
                             scripts/make-interface-level counts it
+    --previous OLD.zip      check the package against OLD, the previous
+                            release in its major (ADR 0077, section 9;
+                            #2072), and refuse it if it breaks the
+                            major's promise
+    --previous-from DIR     the same, against the newest release of the
+                            package in DIR that this version follows in
+                            its major, if DIR has one
+
+A MINOR release may add commands, arguments with defaults, roles and
+library files, and a PATCH release may add nothing. Neither may remove
+or change a command, its qualified name, its roles, streams or type
+parameters, an argument's name, type, mode, interfaces, default, short
+name or what it carries, the order of the positional arguments, or a
+library file's path, and the state version never goes down. Help text,
+descriptions and where each argument goes in the launch call aren't
+compared. Below 1.0.0 the major is 0.MINOR, so every later release in it
+is a PATCH release.
 
 OUTPUT's name must be the one that the package's name and version give,
 such as language-leander-0.1.0.zip. The archive is the same for the same
@@ -101,7 +118,11 @@ def main():
     parser.add_argument("--file", action="append", default=[])
     parser.add_argument("--needs", action="append", default=[])
     parser.add_argument("--store", action="append", default=[])
+    parser.add_argument("--previous")
+    parser.add_argument("--previous-from")
     args = parser.parse_args()
+    if args.previous and args.previous_from:
+        fail("give --previous or --previous-from, not both")
 
     name = package_format.archive_name(args.package, args.version)
     if os.path.basename(args.output) != name:
@@ -146,6 +167,24 @@ def main():
         if (fields[0], fields[1]) in manifest.needs:
             fail("%s %s is needed twice" % (fields[0], fields[1]))
         manifest.needs[(fields[0], fields[1])] = fields[2]
+
+    previous = args.previous
+    if args.previous_from:
+        if not os.path.isdir(args.previous_from):
+            fail(args.previous_from + " isn't a directory")
+        previous = package_format.previous_release(
+            args.previous_from, manifest.package, manifest.version,
+            manifest.target)
+    if previous:
+        problems = package_format.compare_releases(previous, manifest,
+                                                   contents)
+        if problems:
+            for problem in problems:
+                print("make-package: %s: %s" % (args.output, problem),
+                      file=sys.stderr)
+            sys.exit(1)
+        print("make-package: %s keeps the promise of %s"
+              % (args.output, os.path.basename(previous)))
 
     directory = os.path.dirname(args.output)
     if directory:

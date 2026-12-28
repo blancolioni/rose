@@ -55,6 +55,7 @@ modules:
   - ata
   - store
   - {name: isofs, when: install}
+  - {name: ramdisk, when: install}
   - {name: restore, install: restore-install}
   - scan
   - partition
@@ -298,13 +299,35 @@ stages:
       receiver: install_receiver
       sender: install_endpoint
 
+    # An install from a USB stick (#1773): the install media's "from
+    # memory" entry has GRUB load the whole image, which the kernel keeps
+    # for init's install_image cap, and the ramdisk serves it. isofs reads
+    # the install media from the ramdisk if there is an image, and from
+    # ata's hd1, the CD, if not. Without an image the ramdisk serves an
+    # empty array, and nothing reads it.
+    - call: Find_Install_Image
+      when: install
+      sets: [install_image_range]
+
+    - launch: ramdisk
+      when: install
+      oid: 21
+      priority: file_system
+      caps: [console_interface, install_image_range]
+      exports:
+        ramdisk: Storage.Block_Array.Block_Array_Interface
+
+    - call: Choose_Install_Media
+      when: install
+      sets: [install_media]
+
     # isofs deletes the caps of the file readers that are released
     # (ADR 0009), with the Delete flag (#1022).
     - launch: isofs
       when: install
       oid: 8
       priority: file_system
-      caps: [console_interface, hd1]
+      caps: [console_interface, install_media]
       exports:
         install_media_fs: Files.File_System.Root_Directory_Endpoint
 

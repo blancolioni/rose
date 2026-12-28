@@ -143,6 +143,9 @@ jobs:
       - name: Test the text of a configuration
         run: make test-configuration
 
+      - name: Test the entries of a package source
+        run: make test-package-sources
+
       - name: Test the QOI decoder
         run: make test-qoi
 
@@ -382,6 +385,11 @@ jobs:
 
       - name: Build Rose for x86_64
         run: make ARCH=x86_64
+
+      # The rose-sdk archive, and a program built outside the tree
+      # against it alone (ADR 0076, #2241).
+      - name: SDK test
+        run: make ARCH=x86_64 test-sdk
 
       # The test scripts take ARCH from the environment, x86_64 by default.
       - name: Boot test

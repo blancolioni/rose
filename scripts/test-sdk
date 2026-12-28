@@ -1,0 +1,77 @@
+#!/bin/sh
+# test-sdk: check that a program builds outside the tree against the
+# rose-sdk archive alone (ADR 0076, #2241).
+#
+# It makes the archive for ARCH (x86_64 by default) with make-sdk, and
+# unpacks it in a directory of its own. It copies delve, one of the
+# applications in projects/applications.txt, there too, and turns it into
+# a program outside the tree: its project withs "sdk.gpr", and its
+# Makefile includes the SDK's mk/sdk.mk instead of the tree's
+# mk/common.mk. Built that way, its stripped executable has to be
+# identical to the one the tree built, so build the tree first
+# (make ARCH=...).
+#
+# On success the directory is removed; on failure it is kept, and named.
+
+cd "$(dirname "$0")/.." || exit 2
+
+ARCH=${ARCH:-x86_64}
+IDLE=${IDLE:-idle}
+export ARCH IDLE
+
+app=src/packages/game-delve
+program=delve
+built=$app/$program/build/$ARCH/bin/$program-driver
+
+fail() {
+    echo "test-sdk: FAIL: $*" >&2
+    [ -n "$work" ] && echo "test-sdk: kept $work" >&2
+    exit 1
+}
+
+[ -f "$built" ] || {
+    echo "test-sdk: no $built: build the tree first (make ARCH=$ARCH)" >&2
+    exit 2
+}
+
+archive=$(sh ./scripts/make-sdk | tail -1) || exit 1
+[ -f "$archive" ] || fail "make-sdk made no archive"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/rose-sdk-test.XXXXXX") || exit 1
+tar -C "$work" -xJf "$archive" || fail "can't unpack $archive"
+sdk=$work/$(basename "$archive" .tar.xz)
+[ -f "$sdk/SDK" ] || fail "$archive has no SDK file"
+
+# The application, as git has it, outside the tree.
+mkdir -p "$work/app"
+git ls-files -z "$app" | tar --null -T - -cf - | tar -C "$work/app" -xf - \
+    || fail "can't copy $app"
+outside=$work/app/$app/$program
+
+sed -i 's|^with "\(\.\./\)*projects/sdk\.gpr";|with "sdk.gpr";|' \
+    "$outside/$program.gpr"
+grep -q '^with "sdk.gpr";' "$outside/$program.gpr" \
+    || fail "$program.gpr doesn't with projects/sdk.gpr"
+sed -i -e '/^ROOT=/d' \
+    -e 's|^include \$(ROOT)/mk/common\.mk$|include $(ROSE_SDK)/mk/sdk.mk|' \
+    "$outside/Makefile"
+grep -q '^include $(ROSE_SDK)/mk/sdk.mk$' "$outside/Makefile" \
+    || fail "$program's Makefile doesn't include mk/common.mk"
+if grep -n 'ROOT' "$outside/Makefile" "$outside/$program.gpr"; then
+    fail "$program still names the tree"
+fi
+
+make -C "$outside" ROSE_SDK="$sdk" > "$work/build.log" 2>&1 \
+    || { tail -30 "$work/build.log" >&2; fail "$program doesn't build against the SDK (see $work/build.log)"; }
+
+strip_copy() {
+    objcopy --strip-all --remove-section=.note.gnu.build-id "$1" "$2"
+}
+strip_copy "$built" "$work/tree" || fail "can't strip $built"
+strip_copy "$outside/build/$ARCH/bin/$program-driver" "$work/outside" \
+    || fail "$program built against the SDK has no executable"
+cmp -s "$work/tree" "$work/outside" \
+    || fail "$program built against the SDK differs from the tree's"
+
+echo "test-sdk: PASS: $program builds outside the tree against $(basename "$archive"), identical to the tree's"
+rm -rf "$work"

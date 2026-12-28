@@ -35,6 +35,7 @@ procedure Rose.Core.Supervisor
    Installed_Service : in out
      Rose.Interfaces.Packages.Installed.Installed_Object'Class;
    Sink_Service     : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
+   Accounting_Service : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
    Sessions         : in out Rose.Interfaces.Screens.Session_Console
      .Session_Console_Object'Class;
@@ -68,6 +69,7 @@ begin
       Random   => Random_Service.Random_Cap,
       Packages => Installed_Service.Installed_Cap,
       Sink     => Sink_Service.Sink_Cap,
+      Accounting => Accounting_Service.Cap_Cap,
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
       Lock     => Lock.Session_Lock_Cap,

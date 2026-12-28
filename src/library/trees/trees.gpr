@@ -1,7 +1,4 @@
-with "../../../projects/arch.gpr";
-with "../../../projects/checks.gpr";
-with "../../../rts/user/rose_rts.gpr";
-with "../../../projects/user_library.gpr";
+with "../../../projects/sdk.gpr";
 
 --  Read_Only_Trees, read-only trees of directories and files and their
 --  service (ADR 0074, sections 3 to 7; ADR 0078, section 4), as a library
@@ -18,7 +15,7 @@ with "../../../projects/user_library.gpr";
 
 library project Trees is
 
-   Build_Dir := "../../../build/" & Arch.Name & "/user/trees";
+   Build_Dir := "../../../build/" & Sdk.Arch_Name & "/user/trees";
 
    for Languages use ("Ada");
    for Source_Dirs use ("src");
@@ -32,14 +29,12 @@ library project Trees is
       for Global_Configuration_Pragmas use
         "../../../projects/user-pragmas.config";
       for Default_Switches ("ada") use
-        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+        ("-s", "-g", "-C", "--RTS=" & Sdk.Runtime_Dir);
    end Builder;
 
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-nostdlib",
-         "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
-        & Checks.Switches & Checks.Optimisation_Switches;
+        Sdk.Compiler_Switches;
    end Compiler;
 
 end Trees;

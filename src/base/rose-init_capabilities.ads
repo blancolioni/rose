@@ -137,13 +137,30 @@ package Rose.Init_Capabilities is
    --  before the restore server restores a process, so that the kernel
    --  maps the processes' caps to them by endpoint id (ADR 0080).
 
-   Last_Cap               : constant := 46;
+   Install_Image_Cap      : constant := 47;
+   --  Replies with the number of pages in the install media's image,
+   --  which GRUB loaded as the boot module install-image for an install
+   --  from a USB stick (#1773), and if there is one, with a cap that maps
+   --  them read-only, cached, in the device window: data words 0, 1 and 2
+   --  are an address in the window, the first page to map, counting from
+   --  the image's first, and the number of pages. A page that was mapped
+   --  at an address is unmapped first, so the holder can move a window
+   --  over the image. Sent no words, the cap replies with the number of
+   --  pages. Init gives the cap to the ramdisk boot module.
+
+   Account_Service_Cap    : constant := 48;
+   --  Makes an account (Rose.Account_Readings; ADR 0081, section 5):
+   --  init gives it to the supervisor as Processes.Accounting_Service,
+   --  which passes it to petal (#2365).
+
+   Last_Cap               : constant := 48;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;
    Device_Page_Endpoint      : constant := 4;
    Device_Range_Endpoint     : constant := 5;
    Device_Identity_Range_Endpoint : constant := 6;
+   Install_Image_Endpoint    : constant := 7;
 
    Device_Range_Uncached     : constant := 1;
    --  The flag in data word 2 of a call to Device_Ranges_Cap that makes

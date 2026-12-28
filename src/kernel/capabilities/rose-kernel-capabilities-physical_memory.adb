@@ -2,6 +2,7 @@ with Rose.Limits;
 with Rose.Words;
 
 with Rose.Kernel.Capabilities.Pages;
+with Rose.Kernel.Modules;
 with Rose.Kernel.Physical_Memory;
 with Rose.Kernel.Processes;
 
@@ -257,6 +258,57 @@ package body Rose.Kernel.Capabilities.Physical_Memory is
                      Params.Control.Flags :=
                        (Reply => True, Send_Caps => True, others => False);
                      Params.Control.Last_Sent_Cap := 0;
+                     Params.Caps (0) := New_Cap;
+                  end if;
+               end if;
+
+               Rose.Kernel.Processes.Set_Current_State
+                 (Process_Id, Rose.Kernel.Processes.Ready);
+            end;
+
+         when Install_Image =>
+            declare
+               use type Rose.Capabilities.Capability;
+               Page_Count : constant Word :=
+                              Rose.Kernel.Modules.Install_Image_Pages;
+               New_Cap    : Rose.Capabilities.Capability;
+            begin
+               if Page_Count = 0 then
+                  Params.Control.Flags :=
+                    (Reply => True, Send_Words => True, others => False);
+                  Params.Control.Last_Sent_Word := 0;
+                  Params.Data (0) := 0;
+               else
+                  New_Cap := Rose.Kernel.Processes.Create_Cap (Process_Id);
+                  if New_Cap = Rose.Capabilities.Null_Capability then
+                     Rose.Kernel.Processes.Return_Error
+                       (Params, Out_Of_Capabilities);
+                  else
+                     Rose.Kernel.Processes.Set_Cap
+                       (Pid    => Process_Id,
+                        Cap    => New_Cap,
+                        Layout =>
+                          (Header  =>
+                             (Cap_Type =>
+                                  Rose.Capabilities.Layout.Page_Object_Cap,
+                              Endpoint =>
+                                Rose.Kernel.Capabilities.Pages
+                                  .Map_Image_Range,
+                              others   => <>),
+                           Payload =>
+                             Rose.Kernel.Capabilities.Pages
+                               .Device_Range_Payload
+                                 (Rose.Kernel.Modules
+                                    .Install_Image_First_Page,
+                                  Page_Count)));
+                     Params.Control.Flags :=
+                       (Reply      => True,
+                        Send_Words => True,
+                        Send_Caps  => True,
+                        others     => False);
+                     Params.Control.Last_Sent_Word := 0;
+                     Params.Control.Last_Sent_Cap := 0;
+                     Params.Data (0) := Page_Count;
                      Params.Caps (0) := New_Cap;
                   end if;
                end if;

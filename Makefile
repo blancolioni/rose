@@ -87,6 +87,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
     rose-core-tests/sample.zip \
     rose-core-tests/contract.zip \
+    rose-core-tests/tls-fixture-ca.pem \
     $(addprefix rose-core-tests/,$(PACKAGE_TESTS)) \
     $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
@@ -149,36 +150,84 @@ PACKAGE_COMMAND_DIRS := $(sort $(patsubst %/Makefile,%,\
     $(wildcard src/packages/*/*/Makefile)))
 PACKAGE_COMMANDS := $(notdir $(PACKAGE_COMMAND_DIRS))
 package_command_dir = $(filter %/$(1),$(PACKAGE_COMMAND_DIRS))
-# aragain's package, Games.Aragain (ADR 0077, section 8; #2079, #2271):
+# aragain's package, Game.Aragain (ADR 0077, section 8; #2079, #2271):
 # the first that the install media installs, with the command aragain
 # alone. Zork I stays in the base library (stories/zork1.z3).
-ARAGAIN_DIR=src/packages/games-aragain
-ARAGAIN_VERSION := $(call idl_version,$(ARAGAIN_DIR)/games-aragain.idl)
-ARAGAIN_PACKAGE=build/packages/$(ARCH)/games-aragain-$(ARAGAIN_VERSION).zip
-# delve's package, Games.Delve (ADR 0077, section 8; #2239): the second
+ARAGAIN_DIR=src/packages/game-aragain
+ARAGAIN_VERSION := $(call idl_version,$(ARAGAIN_DIR)/game-aragain.idl)
+ARAGAIN_PACKAGE=build/packages/$(ARCH)/game-aragain-$(ARAGAIN_VERSION).zip
+# delve's package, Game.Delve (ADR 0077, section 8; #2239): the second
 # that the install media installs, and the first with two commands, delve
 # and delve_map.
-DELVE_DIR=src/packages/games-delve
-DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/games-delve.idl)
-DELVE_PACKAGE=build/packages/$(ARCH)/games-delve-$(DELVE_VERSION).zip
-# kilo's package, Editors.Kilo (ADR 0077, section 8; #2247): the third
+DELVE_DIR=src/packages/game-delve
+DELVE_VERSION := $(call idl_version,$(DELVE_DIR)/game-delve.idl)
+DELVE_PACKAGE=build/packages/$(ARCH)/game-delve-$(DELVE_VERSION).zip
+# kilo's package, Editor.Kilo (ADR 0077, section 8; #2247): the third
 # that the install media installs, with the command kilo alone.
-KILO_DIR=src/packages/editors-kilo
-KILO_VERSION := $(call idl_version,$(KILO_DIR)/editors-kilo.idl)
-KILO_PACKAGE=build/packages/$(ARCH)/editors-kilo-$(KILO_VERSION).zip
+KILO_DIR=src/packages/editor-kilo
+KILO_VERSION := $(call idl_version,$(KILO_DIR)/editor-kilo.idl)
+KILO_PACKAGE=build/packages/$(ARCH)/editor-kilo-$(KILO_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
+# A directory of a target's published packages: make-package checks
+# each package against the previous release in its major there, and
+# refuses one that breaks the major's promise (ADR 0077, section 9;
+# #2072). Empty, the default, checks nothing.
+PREVIOUS_PACKAGES ?=
+PREVIOUS_RELEASE=$(if $(PREVIOUS_PACKAGES),--previous-from $(PREVIOUS_PACKAGES))
 # The packages that the install media carries (ADR 0077, section 8;
 # #2079), each NAME=ARCHIVE: install-packages copies ARCHIVE to
 # build/ARCH/install/packages/NAME.zip, which the install list's line
 # "NAME package install" installs. MEDIA_PACKAGE_TARGETS are the targets
 # that make the archives.
-MEDIA_PACKAGES=games-aragain=$(ARAGAIN_PACKAGE) \
-    games-delve=$(DELVE_PACKAGE) \
-    editors-kilo=$(KILO_PACKAGE)
+MEDIA_PACKAGES=game-aragain=$(ARAGAIN_PACKAGE) \
+    game-delve=$(DELVE_PACKAGE) \
+    editor-kilo=$(KILO_PACKAGE)
 MEDIA_PACKAGE_TARGETS=aragain-package delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
+# A release build (ADR 0077, section 7; #2242): make RELEASE=yes. Its
+# packages server trusts only the release keys in keys/, so every package
+# that its ISO installs has to be signed by the release key, which never
+# comes to a build machine. RELEASE_SIGNED_ARCHIVES are those packages: the
+# install media's, and the test packages that the self tests install or
+# refuse for a reason other than their key. (package-test-other-key stays
+# signed by a key nobody trusts, and package-test-changed, which doesn't
+# match its manifest, can't be signed again: both are still refused.)
+# packages-for-signing collects them in FOR_SIGNING; the maintainer signs
+# them with scripts/sign-packages into RELEASE_PACKAGES; and the release
+# build checks them and puts them on the ISO in place of its own.
+RELEASE ?= no
+RELEASE_KEYS=$(sort $(wildcard keys/*.public))
+# The system's package sources, which florist reads (ADR 0077, section
+# 7; #2389): make-sources writes them in the library directory of
+# florist's package, rose-core/florist/settings/sources, and the paths
+# that it wrote in FLORIST_SOURCES_FILES, which go on the install list
+# that the build installs, GENERATED_INSTALL_LIST. A release lists
+# rose, with the release keys. A nightly build, make NIGHTLY=yes
+# NIGHTLY_KEY=PATH, lists rose-nightly, with the nightly key in the
+# public key file PATH (#2087), and then rose. Other builds list none.
+NIGHTLY ?= no
+NIGHTLY_KEY ?=
+FLORIST_SOURCES_FILES=build/florist-sources.files
+GENERATED_INSTALL_LIST=build/$(ARCH)/install.list
+ifeq ($(RELEASE),yes)
+FLORIST_SOURCES=--release $(RELEASE_KEYS)
+else ifeq ($(NIGHTLY),yes)
+FLORIST_SOURCES=--nightly $(NIGHTLY_KEY) \
+    $(if $(RELEASE_KEYS),--release $(RELEASE_KEYS))
+else
+FLORIST_SOURCES=
+endif
+FOR_SIGNING=build/packages-for-signing/$(ARCH)
+RELEASE_PACKAGES=build/release-packages/$(ARCH)
+RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
+    package-test-other-target.zip rose-core-package-needs-test-1.0.0.zip \
+    rose-core-package-missing-test-1.0.0.zip
+RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+RELEASE_TAKE=python3 ./scripts/release-packages take \
+    --signed $(RELEASE_PACKAGES) $(addprefix --key ,$(RELEASE_KEYS))
 # The command of the test package, which is built for it alone, and never
 # installed with the base system (#2078).
 PACKAGE_PROBE=build/$(ARCH)/package-probe/package_probe
@@ -198,7 +247,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
+rose: check-env check-release config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code check-arch-dirs check-sdk-boundary install-list programs copy-test-images library leander-package install-packages stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -231,6 +280,12 @@ all:
     check-endpoint-ids \
     check-machine-code \
     check-arch-dirs \
+    check-sdk-boundary \
+    sdk \
+    test-sdk \
+    check-release \
+    florist-sources \
+    packages-for-signing \
     check-install-list \
     install-list \
     install-packages \
@@ -267,6 +322,7 @@ all:
     test-launch-manifests \
     test-command-help \
     test-configuration \
+    test-package-sources \
     test-qoi \
     test-time-zones \
     test-crypto \
@@ -345,6 +401,24 @@ check-machine-code:
 check-arch-dirs:
 	sh ./scripts/check-arch-dirs
 
+# Check that the applications in projects/applications.txt keep to the SDK
+# (ADR 0076, #2240): each withs only projects/sdk.gpr, takes its sources
+# from its own directory, and withs only its own units and the public ones
+# in projects/sdk-units.txt. It reads only sources, so it needs no build.
+check-sdk-boundary:
+	python3 ./scripts/check-sdk-boundary
+
+# The rose-sdk archive for ARCH (ADR 0076, #2241), from the built tree:
+# build/sdk/rose-sdk-VERSION-ARCH.tar.xz, which a program outside the
+# tree is built against. A release makes it for each architecture and
+# attaches both to its GitHub release. test-sdk builds delve outside the
+# tree against it, and checks that it is identical to the tree's build.
+sdk:
+	IDLE=$(IDLE) sh ./scripts/make-sdk
+
+test-sdk:
+	IDLE=$(IDLE) sh ./scripts/test-sdk
+
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
 # against DRIVERS and UTILITIES, then copied to build/ARCH/install, which
@@ -354,17 +428,28 @@ check-arch-dirs:
 INSTALL_LIST=src/servers/restore/install.list
 INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
 
-check-install-list:
-	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
-	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)" \
+check-install-list: florist-sources
+	python3 ./scripts/make-sources list $(INSTALL_LIST) \
+	    $(FLORIST_SOURCES_FILES) $(GENERATED_INSTALL_LIST)
+	python3 ./scripts/check-install-list $(GENERATED_INSTALL_LIST) \
+	    $(INSTALL_FLAGS) "$(DRIVERS)" "$(UTILITIES)" \
+	    "$(LIBRARY) $(LIBRARY_GENERATED) $$(cat $(FLORIST_SOURCES_FILES))" \
 	    "$(MEDIA_PACKAGE_NAMES)"
 
 install-list: $(INSTALL_DIR)/list
 
-$(INSTALL_DIR)/list: $(INSTALL_LIST) $(INSTALL_FLAGS) scripts/check-install-list Makefile
+# The list is made each time, since the package sources that it names
+# depend on how the build is made (RELEASE, NIGHTLY), not only on files.
+$(INSTALL_DIR)/list: florist-sources $(INSTALL_LIST) $(INSTALL_FLAGS) \
+    scripts/check-install-list scripts/make-sources Makefile
 	$(MAKE) check-install-list
 	mkdir -p $(INSTALL_DIR)
-	cp $(INSTALL_LIST) $@
+	cp $(GENERATED_INSTALL_LIST) $@
+
+florist-sources:
+	python3 ./scripts/make-sources settings \
+	    --output $(GENERATED_LIBRARY_DIR) --files $(FLORIST_SOURCES_FILES) \
+	    $(FLORIST_SOURCES)
 
 # Boot the ISO under QEMU, run the self tests, and check the checkpoint log.
 # This doesn't build anything, so run "make" first.  It takes about ten
@@ -454,6 +539,14 @@ test-configuration:
 	cd src/library/rose/tests \
 	    && gprbuild -q -P configuration_text_tests.gpr \
 	    && ./build/test_configuration_text
+
+# The tests of the leaves of a package source's entry, which florist
+# reads (ADR 0077, section 7; #2389), built and run on the host, in a few
+# seconds.  CI runs them.
+test-package-sources:
+	cd src/library/rose/tests \
+	    && gprbuild -q -P package_sources_tests.gpr \
+	    && ./build/test_package_sources
 
 # The tests of the QOI decoder (ADR 0051, #705), built and run on the
 # host, in a few seconds: small images written by hand, and GRUB's splash,
@@ -634,7 +727,7 @@ test-random:
 # the times to the first seed. The processor is QEMU's default for ARCH,
 # qemu32 or qemu64, with only those two added (ADR 0016, section 9).
 # test-boot runs the same checks on the default, which has neither. It
-# takes about five minutes, and CI runs it for i686.
+# takes about five minutes, and the nightly build runs it for i686.
 test-random-boot:
 	ROSE_TEST_CPU=$(if $(filter i686,$(ARCH)),qemu32,qemu64),+rdrand,+rdseed \
 	    sh ./scripts/test-random-boot
@@ -699,7 +792,7 @@ test-http:
 # host with a script of commands, and what it prints is compared with a
 # transcript, in a few seconds.  CI runs them.
 test-aragain:
-	cd src/packages/games-aragain/aragain/tests \
+	cd src/packages/game-aragain/aragain/tests \
 	    && gprbuild -q -P aragain_tests.gpr \
 	    && ./build/test_aragain ../../../../../stories/zork1.z3 \
 	        zork1.commands | diff -u zork1.expected -
@@ -891,17 +984,22 @@ copy-test-images: replaceable_test
 # library, which is /rose/install/library on the ISO. The directory is made
 # again each time, so that a file taken out of LIBRARY isn't left there.
 # The files of LIBRARY_GENERATED come from GENERATED_LIBRARY_DIR.
-library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
+library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED)) \
+    florist-sources
 	rm -rf $(INSTALL_DIR)/library
 	for f in $(LIBRARY); do \
 	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
 	    cp $$f $(INSTALL_DIR)/library/$$f || exit 1; \
 	done
-	for f in $(LIBRARY_GENERATED); do \
+	for f in $(LIBRARY_GENERATED) $$(cat $(FLORIST_SOURCES_FILES)); do \
 	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
 	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
 	done
+ifeq ($(RELEASE),yes)
+	$(RELEASE_TAKE) $(foreach t,$(RELEASE_SIGNED_TESTS),\
+	    $(GENERATED_LIBRARY_DIR)/rose-core-tests/$(t)=$(INSTALL_DIR)/library/rose-core-tests/$(t))
+endif
 
 # The display's default image (ADR 0051, section 4): the same rose as the
 # boot menu's.
@@ -925,6 +1023,14 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
     scripts/make-contract-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-contract-zip $@
+
+# The test CA of the https fixture (#1867), which the boot test's https_get
+# trusts. scripts/make-tls-fixture makes it, with the fixture's
+# certificates, which are committed, so that the build needs no openssl.
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/tls-fixture-ca.pem: \
+    scripts/tls-fixture/ca.pem
+	mkdir -p $(dir $@)
+	cp $< $@
 
 # The time zones (ADR 0079, section 2): the tz database's zones,
 # compiled by zic, in one zip archive, which the install copies as a file
@@ -1044,7 +1150,7 @@ $(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
 leander-package: leander library $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
 	    --package Language.Leander --version $(LEANDER_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
 	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
@@ -1061,25 +1167,46 @@ install-packages: $(MEDIA_PACKAGE_TARGETS)
 	for p in $(MEDIA_PACKAGES); do \
 	    cp $${p#*=} $(INSTALL_DIR)/packages/$${p%%=*}.zip || exit 1; \
 	done
+ifeq ($(RELEASE),yes)
+	$(RELEASE_TAKE) $(foreach p,$(MEDIA_PACKAGES),\
+	    $(lastword $(subst =, ,$(p)))=$(INSTALL_DIR)/packages/$(firstword $(subst =, ,$(p))).zip)
+endif
+
+# A release build is allowed (#2242): with RELEASE=yes, the version isn't
+# a -dev one, and keys/ holds the release key's public half. Without it,
+# there is nothing to check.
+check-release:
+ifeq ($(RELEASE),yes)
+	python3 ./scripts/release-packages check --version "$(ISO_VERSION)" \
+	    $(RELEASE_KEYS)
+endif
+
+# The first step of a release build (#2242): the packages that the
+# release key has to sign, built and collected in FOR_SIGNING, for the
+# maintainer to sign on the machine that holds the key.
+packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(RELEASE_SIGNED_TESTS))
+	python3 ./scripts/release-packages collect --output $(FOR_SIGNING) \
+	    $(RELEASE_SIGNED_ARCHIVES)
 
 aragain-package: aragain $(PACKAGE_TEST_KEY).key
 	test -n "$(ARAGAIN_VERSION)" || { \
-	    echo "aragain-package: $(ARAGAIN_DIR)/games-aragain.idl has no" \
+	    echo "aragain-package: $(ARAGAIN_DIR)/game-aragain.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
-	    --package Games.Aragain --version $(ARAGAIN_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --package Game.Aragain --version $(ARAGAIN_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command aragain=$(PACKAGED_DIR)/aragain
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(ARAGAIN_PACKAGE)
 
 delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	test -n "$(DELVE_VERSION)" || { \
-	    echo "delve-package: $(DELVE_DIR)/games-delve.idl has no" \
+	    echo "delve-package: $(DELVE_DIR)/game-delve.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(DELVE_PACKAGE) \
-	    --package Games.Delve --version $(DELVE_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --package Game.Delve --version $(DELVE_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command delve=$(PACKAGED_DIR)/delve \
 	    --command delve_map=$(PACKAGED_DIR)/delve_map
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
@@ -1087,11 +1214,11 @@ delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 
 kilo-package: kilo $(PACKAGE_TEST_KEY).key
 	test -n "$(KILO_VERSION)" || { \
-	    echo "kilo-package: $(KILO_DIR)/editors-kilo.idl has no" \
+	    echo "kilo-package: $(KILO_DIR)/editor-kilo.idl has no" \
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(KILO_PACKAGE) \
-	    --package Editors.Kilo --version $(KILO_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --package Editor.Kilo --version $(KILO_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command kilo=$(PACKAGED_DIR)/kilo
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(KILO_PACKAGE)

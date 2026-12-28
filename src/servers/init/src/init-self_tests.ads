@@ -47,6 +47,22 @@ package Init.Self_Tests is
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
 
+   function Accounting_Test
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  ADR 0081's accounts (#2365), through init's Account_Service cap:
+   --  make an account, read it, charge init to it, launch echo -n,
+   --  found through Find_Cap, with nothing to write, and stop. echo is
+   --  created while exec and elf serve init's calls, so it is charged to
+   --  the account, and mem, serving its faults, calls the store, which
+   --  calls ata: the account has cycles, calls and faults, and served
+   --  time for at least two endpoints, so for a call that a server made
+   --  while it served init, largest first, with mem's Page_Fault among
+   --  them.
+   --  Then release it, and check that its caps fail. True if every
+   --  check passed.
+
    function Bind_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

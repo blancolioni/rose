@@ -27,7 +27,7 @@ The two boots differ in their boot modules and in what they do when there is no 
 \midrule
 \endhead
 GRUB menu & \code{boot/iso/grub/grub.cfg}, on the ISO & \code{boot/hd0/grub.cfg}, on the boot partition, \code{rose-boot}, which shows the entries of the current boot set's own menu, \code{boot/hd0/menu.cfg} (see Section~\ref{boot-sets}) \\
-Modules & 15: \code{init-install}, \code{restore-install}, \code{isofs}, and the 12 that both boots load & 14: \code{init}, \code{restore}, and the 12 that both boots load \\
+Modules & 16: \code{init-install}, \code{restore-install}, \code{isofs}, \code{ramdisk}, and the 12 that both boots load & 14: \code{init}, \code{restore}, and the 12 that both boots load \\
 A checkpoint on hd0 & Restored & Restored \\
 A checkpoint on hd0 that this boot set can't read & \code{restore} says why, and the system stays idle: nothing is installed over it & \code{restore} says why, and the system stays idle \\
 A checkpoint on hd0 that can't be restored & \code{restore} says why, and that hd0 is unchanged, and the system stays idle: nothing is installed over it (\issue{1924}) & \code{restore} says why, and \code{init} says that the system on the disk can't be restored, and the system stays idle \\
@@ -132,7 +132,8 @@ A process that holds a cap to a boot server holds its object id, so the id has t
 18 & \code{partition} & Install media only: hd0's block 0 & \code{Block\_Array}, for writing the MBR \\
 19 & \code{partition} & Install media only: the BIOS boot partition & \code{Block\_Array} \\
 20 & \code{partition} & Install media only: the boot partition & \code{Block\_Array}, with 4096-byte blocks \\
-8 & \code{isofs} & Install media only: hd1 & The install media's root directory \\
+21 & \code{ramdisk} & Install media only: the console, and the kernel's cap for the install image, if GRUB loaded it (see Section~\ref{usb-install}) & The install image, as a read-only \code{Block\_Array} of 2048-byte blocks, which is empty if there is no image \\
+8 & \code{isofs} & Install media only: hd1, or \code{ramdisk} if there is an install image & The install media's root directory \\
 16 & \code{log} & The kernel's start-log capability & \code{Add\_Log\_Device}, \code{Append}, \code{Log\_Reader}, and \code{Reset} \\
 9 & \code{restore} or \code{restore-install} & The swap and log partitions, \code{Add\_Backing\_Store}, \code{init}'s install endpoint, the log's \code{Add\_Log\_Device} and \code{Log\_Reader}, and the capabilities for restoring: the kernel's restore-process, resume-process and restore-interrupt, \code{Storage\_Checkpoint} and \code{Memory\_Restore}, and the exit capability. \code{restore-install} also receives the install media, the log's \code{Reset}, the three partition servers for the boot loader, and, to ask before erasing hd0, the timer, the keyboard controller's status and data ports, and the boot loader's command line tag, restored-endpoint, for calling the restored \code{exec} and command registry on the update boot (\issue{829}), mem's \code{Replacer}, for replacing the restored servers (\issue{830}), and create-signal, for the signal capability that the timer invokes (\issue{1073}) & (see Section~\ref{restore-server}) \\
 15 & \code{checkpoint} & The timer, enter and leave checkpoint, \code{Memory.Checkpoint}, log append, \code{Storage\_Checkpoint}, checkpoint-hold, the log's \code{Last\_Entry}, and create-signal, for the signal capability that the timer invokes (\issue{1073}) & -- \\
@@ -150,7 +151,7 @@ On a blank disk, \code{scan} first creates the partitions:
 
 \code{checkpoint} is launched last, after \code{restore} has finished.
 
-GRUB loads the modules in a different order, given by the \code{modules} list in \code{boot.yaml}: \code{init} first, then \code{console}, \code{mem}, \code{pci}, \code{ata}, \code{store}, \code{isofs} on the install media, \code{restore}, \code{scan}, \code{partition}, \code{elf}, \code{timer}, \code{bootcaps}, \code{checkpoint} and \code{log}.
+GRUB loads the modules in a different order, given by the \code{modules} list in \code{boot.yaml}: \code{init} first, then \code{console}, \code{mem}, \code{pci}, \code{ata}, \code{store}, \code{isofs} and \code{ramdisk} on the install media, \code{restore}, \code{scan}, \code{partition}, \code{elf}, \code{timer}, \code{bootcaps}, \code{checkpoint} and \code{log}.
 \code{partition} is loaded once, and launched once for each partition server.
 
 \section{\code{restore}}
@@ -383,6 +384,30 @@ The update's last step replaces the persistent servers that can take over from t
 \end{itemize}
 
 \code{scripts/test-update-fixture} (\code{make test-update}) runs an update on the release series' fixture, the disk that \code{scripts/make-restore-fixture} makes (see Section~\ref{restore-boot}). It checks that every \code{file} was replaced, that hd0 then boots the new set with the fixture's files, and that \code{Previous} still restores the checkpoint.
+
+\subsection{Installing from a USB stick}
+\label{usb-install}
+
+The install media is a hybrid image, which boots from a USB stick as well as from a CD.
+Rose doesn't read the stick to install: \code{usb-storage} isn't a boot module, and it would only read sticks on UHCI controllers (\issue{1773}).
+GRUB reads it instead, through the BIOS, which boots from a stick on any controller it supports.
+The install media's entry ``Install Rose (from memory)'' loads the boot modules, and then the whole of the device that GRUB booted from, as one more module, \code{install-image}, into memory above them.
+How much to load, \code{rose\_image\_sectors}, is the install media's size, which \code{scripts/rose-iso-install} writes into its \code{grub.cfg} once the image is made.
+GRUB puts each module at the lowest address it fits, so the image would fill all the memory after the boot modules, and leave none below 64 MB for the kernel's heap.
+So before the image, the entry loads 4 MB of the device again as \code{kernel-heap}, whose pages the kernel leaves free, and takes its heap from.
+
+Neither \code{install-image} nor \code{kernel-heap} is a boot module.
+The kernel doesn't check their names against its lists, and never reads them.
+The image can lie above the 64 MB that \code{boot.s} maps: the kernel keeps its pages from \code{mem}, and \code{init}'s install-image capability replies with their number and a capability that maps them.
+That capability maps a window of the image, read-only, at an address in the device window that its holder chooses, replacing what was mapped there.
+\code{init} gives it to the \code{ramdisk} boot module, which maps the image 16 MB at a time and serves it as a \code{Block\_Array}.
+Then \code{isofs} reads the install media from \code{ramdisk} in place of hd1, and the install goes on as from a CD.
+Without an image, \code{ramdisk} serves an empty array, and \code{isofs} reads hd1.
+
+The image takes about 370 MB of memory on top of what Rose needs, so a machine with less than 512 MB can't install this way.
+Loading it is the slow part: about 70 seconds from a stick on QEMU's EHCI controller, and much longer on its UHCI controller.
+Because GRUB counts its disks from the one it booted from, the stick is its hd0, and the entries for the disk that Rose calls hd0 find that disk on whichever of GRUB's first four disks has Rose's boot partition.
+\code{scripts/test-usb-install} installs from a stick with no CD drive, and boots the installed disk.
 
 \section{Restore Boot}
 \label{restore-boot}

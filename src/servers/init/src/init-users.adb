@@ -1750,6 +1750,8 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Packages.Installed_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Sink_Service");
+      Rose.Launch_Calls.Add_Name
+        (Cap_Entry, "Processes.Accounting_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
@@ -1776,6 +1778,7 @@ package body Init.Users is
           Random,
           Packages_Installed,
           Sink,
+          Rose.Init_Capabilities.Account_Service_Cap,
           Auth,
           Sessions,
           Lock));

@@ -13,6 +13,9 @@ package body Rose.Kernel.Modules is
    Loaded_Modules : Module_Array := (others => ((others => ' '), 0, 0));
    Module_Count   : Natural := 0;
 
+   Image_First_Page : Physical_Page_Address := 0;
+   Image_Page_Count : Rose.Words.Word := 0;
+
    ----------------
    -- Add_Module --
    ----------------
@@ -76,6 +79,24 @@ package body Rose.Kernel.Modules is
       end loop;
    end Get_Module_Name;
 
+   ------------------------------
+   -- Install_Image_First_Page --
+   ------------------------------
+
+   function Install_Image_First_Page return Physical_Page_Address is
+   begin
+      return Image_First_Page;
+   end Install_Image_First_Page;
+
+   -------------------------
+   -- Install_Image_Pages --
+   -------------------------
+
+   function Install_Image_Pages return Rose.Words.Word is
+   begin
+      return Image_Page_Count;
+   end Install_Image_Pages;
+
    ----------------------
    -- Last_Boot_Module --
    ----------------------
@@ -84,5 +105,19 @@ package body Rose.Kernel.Modules is
    begin
       return Module_Index (Module_Count);
    end Last_Boot_Module;
+
+   -----------------------
+   -- Set_Install_Image --
+   -----------------------
+
+   procedure Set_Install_Image
+     (Base, Bound : Physical_Address)
+   is
+   begin
+      Image_First_Page := Physical_Address_To_Page (Base);
+      Image_Page_Count :=
+        Rose.Words.Word
+          ((Bound - Base + Physical_Page_Bytes - 1) / Physical_Page_Bytes);
+   end Set_Install_Image;
 
 end Rose.Kernel.Modules;

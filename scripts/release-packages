@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""release-packages: the build's side of signing a release (ADR 0077,
+section 7; #2242). A release build, make RELEASE=yes, is built in two
+steps, because the release key never comes to the build machine:
+
+1. make RELEASE=yes packages-for-signing builds the packages that the
+   install media carries and the test packages that the self tests
+   install, and collects them, signed with the build's test key, in
+   build/packages-for-signing/ARCH.
+2. The maintainer signs them with scripts/sign-packages, on the machine
+   that holds the release key, into build/release-packages/ARCH.
+3. make RELEASE=yes builds the ISO, with those signed archives in place
+   of the ones it built, and a packages server that trusts only the keys
+   in keys/.
+
+    release-packages check --version VERSION KEY.public...
+        a release build is allowed: VERSION isn't a -dev one, and there
+        is at least one key, each a release key
+    release-packages collect --output DIRECTORY ARCHIVE...
+        copy each ARCHIVE to DIRECTORY, made again, to be signed
+    release-packages take --signed DIRECTORY --key KEY.public...
+                          BUILT=DESTINATION...
+        copy the signed archive DIRECTORY/basename(BUILT) to DESTINATION,
+        after checking that one of the keys signed it and that it is
+        BUILT's package: the same manifest, so the same files
+"""
+
+import argparse
+import importlib.util
+import os
+import shutil
+import sys
+import zipfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+package_format = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(package_format)
+
+
+def fail(message):
+    sys.exit("release-packages: " + message)
+
+
+def read_keys(paths):
+    keys = []
+    for path in paths:
+        try:
+            keys.append(package_format.read_key(path))
+        except (OSError, ValueError) as error:
+            fail(str(error))
+    return keys
+
+
+def check(args):
+    if not args.version or args.version.endswith("-dev"):
+        fail("version %s is a -dev one: a release build needs the release "
+             "version (src/base/rose-version.ads)" % (args.version or "''"))
+    if not args.keys:
+        fail("keys/ has no release key, so a release build would trust "
+             "no key: add the release key's public half (#2242)")
+    for path, key in zip(args.keys, read_keys(args.keys)):
+        if key.private is not None:
+            fail(path + " holds a private key: only public halves go in "
+                 "the tree")
+        if key.use != "release":
+            fail("%s is a %s key, not a release key" % (path, key.use))
+
+
+def collect(args):
+    if os.path.exists(args.output):
+        shutil.rmtree(args.output)
+    os.makedirs(args.output)
+    for path in args.archives:
+        shutil.copyfile(path, os.path.join(args.output,
+                                           os.path.basename(path)))
+    print("release-packages: %d archives to sign in %s"
+          % (len(args.archives), args.output))
+    print("release-packages: on the machine that holds the release key:")
+    print("    python3 scripts/sign-packages --key RELEASE.key "
+          "--output SIGNED/ %s/*.zip" % args.output)
+    print("release-packages: then put SIGNED/'s archives in "
+          "build/release-packages/ARCH and run make RELEASE=yes")
+
+
+def manifest_of(path):
+    with zipfile.ZipFile(path) as archive:
+        return archive.read("manifest")
+
+
+def take(args):
+    keys = read_keys(args.key)
+    if not keys:
+        fail("no release key to check the signed archives with")
+    for pair in args.pairs:
+        built, sep, destination = pair.partition("=")
+        if not sep:
+            fail("%s isn't BUILT=DESTINATION" % pair)
+        signed = os.path.join(args.signed, os.path.basename(built))
+        if not os.path.exists(signed):
+            fail("no %s: sign the archives that packages-for-signing "
+                 "collected, into %s" % (signed, args.signed))
+        problems, _ = package_format.check_package(signed, keys)
+        if problems:
+            fail("%s: %s" % (signed, "; ".join(problems)))
+        if manifest_of(signed) != manifest_of(built):
+            fail("%s isn't the package that the build made, %s: sign the "
+                 "archives of this build" % (signed, built))
+        shutil.copyfile(signed, destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="release-packages")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("check")
+    p.add_argument("--version", required=True)
+    p.add_argument("keys", nargs="*")
+    p = sub.add_parser("collect")
+    p.add_argument("--output", required=True)
+    p.add_argument("archives", nargs="+")
+    p = sub.add_parser("take")
+    p.add_argument("--signed", required=True)
+    p.add_argument("--key", action="append", default=[])
+    p.add_argument("pairs", nargs="+")
+    args = parser.parse_args()
+    {"check": check, "collect": collect, "take": take}[args.command](args)
+
+
+main()

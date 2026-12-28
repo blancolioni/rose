@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """test-packages: test the package format's host tools (ADR 0077,
 section 1; #2071): the ECDSA that signs packages, make-package-key,
-make-package and check-package. Run it from the top of the tree; make
-test-host runs it.
+make-package and check-package, make-package's check of a release
+against the previous one in its major (#2072), and sign-packages and
+release-packages, which sign a release (section 7; #2242). Run it
+from the top of the tree; make test-host runs it.
 
 The ECDSA is checked against RFC 6979's P-256 vector, and against
 openssl's command where the machine has one (CI's container doesn't)."""
 
 import hashlib
 import importlib.util
+import io
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -238,9 +242,20 @@ def test_manifests():
     bad(GOOD.replace("a" * 64, "A" * 64), "a hash in upper case")
     bad(GOOD + "extra line\n", "an unknown line")
     bad("\n".join(header) + "\n", "a package with nothing in it")
-    check(pf.parse_version("1.0.0-dev") < pf.parse_version("1.0.0-rc1")
+    check(pf.parse_version("1.0.0-dev")
+          < pf.parse_version("1.0.0-dev.20261231")
+          < pf.parse_version("1.0.0-dev.20270103")
+          < pf.parse_version("1.0.0-rc1")
           < pf.parse_version("1.0.0-rc2") < pf.parse_version("1.0.0")
           < pf.parse_version("1.0.1"), "versions sort as ADR 0077 says")
+    check(all(pf.parse_version(v) is None
+              for v in ("1.0.0-dev.2027013", "1.0.0-dev.202701031",
+                        "1.0.0-dev.20271301", "1.0.0-dev.20270001",
+                        "1.0.0-dev.20270100", "1.0.0-dev.20270132",
+                        "1.0.0-dev.", "1.0.0-dev-20270103",
+                        "1.0.0-rc1.20270103")),
+          "and a nightly version has a date of eight digits, with a month "
+          "and a day")
 
 
 # ----------------------------------------------------------------------
@@ -308,6 +323,11 @@ def test_packages():
     check(run(os.path.join(HERE, "make-package-key"), "--test",
               os.path.join(keys, "other")).returncode == 0,
           "and another test key")
+    check(run(os.path.join(HERE, "make-package-key"), "--nightly",
+              os.path.join(keys, "nightly")).returncode == 0
+          and pf.read_key(os.path.join(keys, "nightly.public")).use
+          == "nightly",
+          "make-package-key makes a nightly key")
     test_key = os.path.join(keys, "test.key")
     test_public = pf.read_key(os.path.join(keys, "test.public"))
     release_key = os.path.join(keys, "release.key")
@@ -417,6 +437,45 @@ def test_packages():
     check(make(release, release_key).returncode == 0
           and problems_of(release, [release_public]) == [],
           "a release key signs a release")
+
+    # Which key signs which kind of version (ADR 0077, section 9; #2387).
+    nightly_key = os.path.join(keys, "nightly.key")
+    nightly_public = pf.read_key(os.path.join(keys, "nightly.public"))
+    signs = {"test": test_key, "release": release_key,
+             "nightly": nightly_key}
+    kinds = {"dev": "1.2.0-dev", "nightly": "1.2.0-dev.20270103",
+             "candidate": "1.2.0-rc1", "release": "1.2.0"}
+    allowed = {("test", k) for k in kinds} | {
+        ("release", "candidate"), ("release", "release"),
+        ("nightly", "nightly")}
+    signed = os.path.join(WORK, "signed")
+    wrong = []
+    for use, key in signs.items():
+        for kind, version in kinds.items():
+            output = os.path.join(signed, use,
+                                  pf.archive_name("Rose.Test_Tools",
+                                                  version))
+            result = make(output, key, version=version)
+            if (result.returncode == 0) != ((use, kind) in allowed):
+                wrong.append("%s key, %s version: %s"
+                             % (use, kind, result.stderr.strip()))
+    for line in wrong:
+        print("   " + line)
+    check(not wrong, "make-package signs with each key only the kinds of "
+          "version that its use allows")
+    nightly = os.path.join(out, "rose-test-tools-1.2.0-dev.20270103.zip")
+    check(make(nightly, nightly_key, version="1.2.0-dev.20270103")
+          .returncode == 0
+          and problems_of(nightly, [nightly_public]) == [],
+          "a nightly key signs a nightly version, and check-package "
+          "accepts it")
+    check(pf.check_package(os.path.join(signed, "test",
+                                        "rose-test-tools-1.2.0-dev.zip"),
+                           [test_public])[0] == []
+          and pf.signing_problem("1.2.0", "nightly") is not None
+          and pf.signing_problem("1.2.0-dev.20270103", "release")
+          is not None,
+          "check-package holds a key's use against the version")
     result = make(os.path.join(out, "wrong-name.zip"), test_key)
     check(result.returncode != 0 and "rose-test-tools-1.2.0.zip"
           in result.stderr, "make-package refuses a name that isn't the "
@@ -585,15 +644,29 @@ def test_checker_versions():
              "1.2.3 ", "1..3", ".1.2", "1.2.", "1.2.3-RC1",
              "1.2.3-rc1-dev", "99999999999999999999.0.0",
              "0.123456789012345678901.1", "9.0.0", "10.0.0", "1.10.0",
-             "1.9.0", "0.4.1", "0.4.10", "0.10.0"]
+             "1.9.0", "0.4.1", "0.4.10", "0.10.0",
+             "1.2.3-dev.20270103", "1.2.3-dev.20261231",
+             "1.2.3-dev.00000101", "1.2.3-dev.99991231",
+             "1.2.3-dev.20270229", "1.2.3-dev.20271301",
+             "1.2.3-dev.20270001", "1.2.3-dev.20270100",
+             "1.2.3-dev.20270132", "1.2.3-dev.2027013",
+             "1.2.3-dev.202701031", "1.2.3-dev.", "1.2.3-dev.2027O103",
+             "1.2.3-dev-20270103", "1.2.3-rc1.20270103",
+             "1.2.3-dev.20270103-rc1"]
     cases += ["".join(rng.choice("0123456789.-rcdev")
                       for _ in range(rng.randrange(1, 13)))
               for _ in range(1000)]
+    cases += ["1.2.3-dev." + "".join(rng.choice("0123456789")
+                                     for _ in range(rng.choice([7, 8, 8,
+                                                                8, 9])))
+              for _ in range(300)]
     for _ in range(60):
         cases.append("%d.%d.%d%s" % (
             rng.choice([0, 1, 2, 9, 10]), rng.choice([0, 1, 9, 10]),
             rng.choice([0, 1, 10]),
-            rng.choice(["", "-dev", "-rc1", "-rc2", "-rc10"])))
+            rng.choice(["", "-dev", "-rc1", "-rc2", "-rc10",
+                        "-dev.20270103", "-dev.20270104",
+                        "-dev.20261231"])))
     path = os.path.join(WORK, "versions")
     with open(path, "w") as f:
         f.write("".join(case + "\n" for case in cases))
@@ -602,8 +675,10 @@ def test_checker_versions():
     wanted = []
     for case in cases:
         if pf.VERSION.match(case):
+            kind = pf.version_kind(case)
             wanted.append("version " + pf.major_of(case)
-                          + (" dev" if case.endswith("-dev") else ""))
+                          + {"dev": " dev", "nightly": " nightly"}
+                          .get(kind, ""))
         elif pf.MAJOR.match(case):
             wanted.append("major")
         else:
@@ -633,7 +708,7 @@ def test_checker_archives():
         check(False, "test_packages left archives to check")
         return
     key_files = {name: os.path.join(keys, name + ".public")
-                 for name in ("test", "other", "release")}
+                 for name in ("test", "other", "release", "nightly")}
 
     # A -dev version signed by a release key, which make-package won't
     # make.
@@ -649,6 +724,22 @@ def test_checker_archives():
     rewrite(os.path.join(out, "a.zip"), os.path.join(out, "k.zip"),
             lambda t: t.update(manifest=b"format 2\n"))
 
+    # A nightly version signed by a release key, and a release signed by
+    # a nightly key, which make-package won't make either (#2387).
+    nightly = pf.read_key(os.path.join(keys, "nightly.key"))
+
+    def resign_nightly(table):
+        r, s = pf.sign(nightly.private, table["manifest"])
+        table["signature"] = (nightly.id + r.to_bytes(32, "big")
+                              + s.to_bytes(32, "big"))
+
+    rewrite(os.path.join(out, "rose-test-tools-1.2.0-dev.20270103.zip"),
+            os.path.join(out, "l.zip"), resign)
+    rewrite(os.path.join(out, "rose-test-tools-1.2.0.zip"),
+            os.path.join(out, "m.zip"), resign_nightly)
+    rewrite(os.path.join(out, "k.zip"), os.path.join(out, "n.zip"),
+            resign_nightly)
+
     def verdict(path, names):
         result = checker("check", path, *[key_files[n] for n in names])
         return result.returncode, result.stdout.split("\n")[:-1]
@@ -658,7 +749,8 @@ def test_checker_archives():
     for name in archives:
         path = os.path.join(out, name)
         for names in (["test"], ["other"], ["other", "test"], ["release"],
-                      ["test", "release"], []):
+                      ["test", "release"], ["nightly"],
+                      ["test", "release", "nightly"], []):
             python_ok = problems_of(path, [pf.read_key(key_files[n])
                                            for n in names]) == []
             code, lines = verdict(path, names)
@@ -667,7 +759,7 @@ def test_checker_archives():
     for line in disagree[:10]:
         print("   " + line)
     check(not disagree, "package_check agrees with check-package on %d "
-          "archives, with six sets of keys" % len(archives))
+          "archives, with eight sets of keys" % len(archives))
 
     for name, names, wanted in (
             ("rose-test-tools-1.2.0-dev.zip", ["test"], ["ok"]),
@@ -685,12 +777,442 @@ def test_checker_archives():
             ("i.zip", ["test"], ["not-a-zip"]),
             ("j.zip", ["release"],
              ["signature DEVELOPMENT_BY_RELEASE_KEY"]),
+            ("rose-test-tools-1.2.0-dev.20270103.zip", ["nightly"], ["ok"]),
+            ("l.zip", ["release"],
+             ["signature DEVELOPMENT_BY_RELEASE_KEY"]),
+            ("m.zip", ["nightly"],
+             ["signature NOT_NIGHTLY_BY_NIGHTLY_KEY"]),
+            ("n.zip", ["nightly"], ["manifest UNKNOWN_FORMAT 1"]),
             ("k.zip", ["test"], ["manifest UNKNOWN_FORMAT 1",
                                  "signature NOT_VERIFIED"])):
         code, lines = verdict(os.path.join(out, name), names)
         check(lines == wanted and code == (0 if wanted == ["ok"] else 1),
               "package_check: %s with the %s key: %s"
               % (name, " and ".join(names), ", ".join(wanted)))
+
+# ----------------------------------------------------------------------
+# Releases (ADR 0077, section 9; #2072)
+
+def fake_elf(metadata, bits=64, section=b".rose_command"):
+    """A small ELF file, of no use but to be read, whose section SECTION
+    holds METADATA."""
+    payload = metadata.encode("utf-8")
+    names = b"\0" + section + b"\0.shstrtab\0"
+    if bits == 64:
+        ehsize, shentsize = 64, 64
+    else:
+        ehsize, shentsize = 52, 40
+    payload_offset = ehsize
+    names_offset = payload_offset + len(payload)
+    shoff = names_offset + len(names)
+    shoff += (-shoff) % 8
+    ident = b"\x7fELF" + bytes([2 if bits == 64 else 1, 1, 1]) + b"\0" * 9
+    if bits == 64:
+        header = ident + struct.pack("<HHIQQQIHHHHHH", 2, 62, 1, 0, 0, shoff,
+                                     0, ehsize, 0, 0, shentsize, 3, 2)
+        layout = "<IIQQQQIIQQ"
+    else:
+        header = ident + struct.pack("<HHIIIIIHHHHHH", 2, 3, 1, 0, 0, shoff,
+                                     0, ehsize, 0, 0, shentsize, 3, 2)
+        layout = "<IIIIIIIIII"
+    sections = (struct.pack(layout, *([0] * 10))
+                + struct.pack(layout, 1, 1, 0, 0, payload_offset,
+                              len(payload), 0, 0, 1, 0)
+                + struct.pack(layout, 2 + len(section), 3, 0, 0,
+                              names_offset, len(names), 0, 0, 1, 0))
+    data = header + payload + names
+    return data + b"\0" * (shoff - len(data)) + sections
+
+
+def metadata(name="tool", command="Rose.Test_Tools.Tool", roles=None,
+             arguments=None, help_text="what it does"):
+    """Command metadata as idle writes it."""
+    if roles is None:
+        roles = ["Streams.Standard_Output"]
+    if arguments is None:
+        arguments = [("File", ["type interface Streams.Reader",
+                               "place cap 1"]),
+                     ("Count", ["type Natural", "place word 0",
+                                "default 1", "short c"])]
+    lines = ["rose-command 1", "command " + command, "name " + name,
+             "package Rose.Test_Tools", "title Test tools",
+             "version 1.2.0", "summary " + help_text]
+    lines += ["role " + role for role in roles]
+    lines += ["stream output 0", "member Streams.Standard_Output 0"]
+    for argument, details in arguments:
+        lines.append("argument " + argument)
+        lines += details
+        lines.append("help " + help_text)
+    return "".join(line + "\n" for line in lines)
+
+
+def release(output, key, version, commands=None, files=None, state=2,
+            extra=()):
+    """Make the package Rose.Test_Tools VERSION in OUTPUT, with COMMANDS,
+    from each name to its metadata (or bytes, for an executable without
+    any), and FILES, from each library path to
+    its bytes."""
+    if commands is None:
+        commands = {"tool": metadata()}
+    if files is None:
+        files = {"docs/a.txt": b"a\n"}
+    source = os.path.join(WORK, "release-files",
+                          os.path.basename(output)[:-4])
+    os.makedirs(source, exist_ok=True)
+    args = [os.path.join(HERE, "make-package"), output,
+            "--package", "Rose.Test_Tools", "--version", version,
+            "--key", key, "--state", str(state), "--target", "i686",
+            "--series", "0.6", "--level", "1400"]
+    for name, text in commands.items():
+        path = os.path.join(source, name)
+        with open(path, "wb") as f:
+            f.write(text if isinstance(text, bytes) else fake_elf(text, 32))
+        args += ["--command", name + "=" + path]
+    for path, data in files.items():
+        host = os.path.join(source, path.replace("/", "_"))
+        with open(host, "wb") as f:
+            f.write(data)
+        args += ["--file", path + "=" + host]
+    return run(*args, *extra)
+
+
+def test_releases():
+    keys = os.path.join(WORK, "keys")
+    key = os.path.join(keys, "test.key")
+    out = os.path.join(WORK, "releases")
+    os.makedirs(out)
+
+    text = metadata()
+    check(pf.command_metadata(fake_elf(text, 64)) == text
+          and pf.command_metadata(fake_elf(text, 32)) == text,
+          "command metadata is read from 64-bit and 32-bit executables")
+    check(pf.command_metadata(fake_elf(text, 64, b".comment")) is None
+          and pf.command_metadata(b"\x7fELF alpha") is None
+          and pf.command_metadata(b"#!/bin/sh\n") is None,
+          "and isn't found where there is none")
+
+    kinds = [("1.2.0", "1.2.1", "patch"), ("1.2.0", "1.3.0", "minor"),
+             ("1.2.0", "2.0.0", None), ("1.2.0", "1.2.0", None),
+             ("1.3.0", "1.2.9", None), ("0.1.0", "0.1.1", "patch"),
+             ("0.1.3", "0.2.0", None), ("1.3.0-rc1", "1.3.0", "patch"),
+             ("1.2.4", "1.3.0-rc1", "minor"), ("1.2.0-dev", "1.2.0", "patch"),
+             ("1.2.0-dev", "1.2.0-dev.20270103", "patch"),
+             ("1.2.0-dev.20270103", "1.2.0-dev.20270104", "patch"),
+             ("1.2.0-dev.20270104", "1.2.0-dev.20270103", None),
+             ("1.2.0-dev.20270103", "1.2.0-rc1", "patch"),
+             ("1.2.0-dev.20270103", "1.3.0-dev.20270101", "minor"),
+             ("1.2.0", "1.2.1-dev.20270103", "patch")]
+    check(all(pf.release_kind(old, new) == kind for old, new, kind in kinds),
+          "release kinds: patch, minor, and none across a major or "
+          "backwards")
+
+    base = os.path.join(out, "rose-test-tools-1.2.0.zip")
+    result = release(base, key, "1.2.0")
+    check(result.returncode == 0, "the release 1.2.0 is made")
+
+    def refused(version, wanted, what, **changes):
+        output = os.path.join(out, "rose-test-tools-%s.zip" % version)
+        result = release(output, key, version,
+                         extra=("--previous", base), **changes)
+        check(result.returncode != 0 and wanted in result.stderr
+              and not os.path.exists(output),
+              "refused: %s (%s)" % (what, wanted))
+        if result.returncode == 0 or wanted not in result.stderr:
+            print(result.stdout + result.stderr)
+
+    def kept(version, what, **changes):
+        output = os.path.join(out, "rose-test-tools-%s.zip" % version)
+        result = release(output, key, version,
+                         extra=("--previous", base), **changes)
+        check(result.returncode == 0 and "keeps the promise" in result.stdout,
+              "kept: " + what)
+        if result.returncode != 0:
+            print(result.stdout + result.stderr)
+        if os.path.exists(output):
+            os.remove(output)
+
+    moved = [("File", ["type interface Streams.Reader", "place cap 3"]),
+             ("Count", ["type Natural", "place word 2", "default 1",
+                        "short c"])]
+    kept("1.2.1", "a patch release with new help and places",
+         commands={"tool": metadata(arguments=moved,
+                                    help_text="what it does now")})
+    added = moved + [("Depth", ["type Positive", "place word 0",
+                                "default 3", "short d"]),
+                     ("Limit", ["type Natural", "place word 1",
+                                "default 9"]),
+                     ("Total", ["type Natural", "mode out",
+                                "result cap 0"])]
+    kept("1.3.0", "a minor release that adds a command, arguments with "
+         "defaults, a role, a file and a state version",
+         commands={"tool": metadata(
+                       arguments=added,
+                       roles=["Streams.Standard_Output",
+                              "Time.Clock_Service"]),
+                   "other": metadata("other", "Rose.Test_Tools.Other")},
+         files={"docs/a.txt": b"a, again\n", "docs/b.txt": b"b\n"},
+         state=3)
+
+    refused("1.2.1", "library/docs/b.txt is new", "a patch release adds a "
+            "file", files={"docs/a.txt": b"a\n", "docs/b.txt": b"b\n"})
+    refused("1.2.1", "command other is new", "a patch release adds a "
+            "command", commands={"tool": metadata(),
+                                 "other": metadata("other")})
+    refused("1.2.1", "the argument Depth is new", "a patch release adds "
+            "an argument", commands={"tool": metadata(
+                arguments=added[:3])})
+    refused("1.2.1", "\"role Time.Clock_Service\" is new", "a patch "
+            "release adds a role", commands={"tool": metadata(
+                roles=["Streams.Standard_Output", "Time.Clock_Service"])})
+    refused("1.2.1", "the state version changed", "a patch release "
+            "changes the state version", state=3)
+    refused("1.3.0", "command tool is gone", "a command is removed",
+            commands={"other": metadata("other")})
+    refused("1.3.0", "the argument Count is gone", "an argument is "
+            "removed", commands={"tool": metadata(arguments=moved[:1])})
+    refused("1.3.0", "the argument Count changed", "an argument's type "
+            "changes", commands={"tool": metadata(arguments=[
+                moved[0], ("Count", ["type Positive", "default 1",
+                                     "short c"])])})
+    refused("1.3.0", "the argument Count changed", "an argument's default "
+            "changes", commands={"tool": metadata(arguments=[
+                moved[0], ("Count", ["type Natural", "default 2",
+                                     "short c"])])})
+    refused("1.3.0", "the new argument Depth has no default", "a new "
+            "argument has no default", commands={"tool": metadata(
+                arguments=moved + [("Depth", ["type Positive",
+                                              "short d"])])})
+    refused("1.3.0", "the order of its positional arguments changed",
+            "a new positional argument goes first",
+            commands={"tool": metadata(arguments=[
+                ("Limit", ["type Natural", "default 9"])] + moved)})
+    refused("1.3.0", "\"role Streams.Standard_Output\" is gone", "a role "
+            "is removed", commands={"tool": metadata(roles=[])})
+    refused("1.3.0", "its qualified name was Rose.Test_Tools.Tool",
+            "the qualified name changes", commands={"tool": metadata(
+                command="Rose.Test_Tools.Renamed")})
+    refused("1.3.0", "library/docs/a.txt is gone", "a file is removed",
+            files={"docs/b.txt": b"b\n"})
+    refused("1.3.0", "the state version went down", "the state version "
+            "goes down", state=1)
+    refused("1.3.0", "has no command metadata", "a command has no "
+            "metadata", commands={"tool": b"\x7fELF tool"})
+    refused("2.0.0", "doesn't follow 1.2.0 in the same major", "a new "
+            "major against the old one")
+    refused("1.1.0", "doesn't follow 1.2.0 in the same major", "an older "
+            "version")
+
+    # --previous-from picks the newest release that the version follows
+    # in its major, and checks nothing if there is none.
+    published = os.path.join(WORK, "published")
+    os.makedirs(published)
+    shutil.copy(base, published)
+    newer = os.path.join(published, "rose-test-tools-1.2.5.zip")
+    result = release(newer, key, "1.2.5",
+                     files={"docs/a.txt": b"a\n"})
+    later = os.path.join(published, "rose-test-tools-2.0.0.zip")
+    release(later, key, "2.0.0", files={"docs/c.txt": b"c\n"})
+    newest = os.path.join(out, "rose-test-tools-1.3.0.zip")
+    result = release(newest, key, "1.3.0", files={},
+                     extra=("--previous-from", published))
+    check(result.returncode != 0
+          and "against Rose.Test_Tools 1.2.5: library/docs/a.txt is gone"
+          in result.stderr,
+          "--previous-from checks against the newest release in the major")
+    result = release(newest, key, "1.3.0",
+                     extra=("--previous-from", published))
+    check(result.returncode == 0
+          and "keeps the promise of rose-test-tools-1.2.5.zip"
+          in result.stdout,
+          "and passes what keeps its promise")
+    os.remove(newest)
+    first = os.path.join(out, "rose-test-tools-3.0.0.zip")
+    result = release(first, key, "3.0.0", files={"docs/z.txt": b"z\n"},
+                     extra=("--previous-from", published))
+    check(result.returncode == 0 and "keeps the promise" not in result.stdout,
+          "and checks nothing for the first release of a major")
+
+
+# ----------------------------------------------------------------------
+# Signing a release (ADR 0077, section 7; #2242): sign-packages and
+# release-packages, with test_packages's keys and archive.
+
+def only_signature_differs(before, after):
+    """Whether the archives BEFORE and AFTER, of the same length, differ
+    only in the signature's bytes and its CRC, in its local header and in
+    the central directory."""
+    if len(before) != len(after):
+        return False
+    with zipfile.ZipFile(io.BytesIO(after)) as archive:
+        info = archive.getinfo("signature")
+    local = info.header_offset
+    names, extras = struct.unpack_from("<HH", after, local + 26)
+    start = local + 30 + names + extras
+    allowed = set(range(start, start + 96)) | set(range(local + 14,
+                                                        local + 18))
+    end = after.rfind(b"PK\x05\x06")
+    count, _, at = struct.unpack_from("<HII", after, end + 10)
+    for _ in range(count):
+        names, extras, comments = struct.unpack_from("<HHH", after, at + 28)
+        if struct.unpack_from("<I", after, at + 42)[0] == local:
+            allowed |= set(range(at + 16, at + 20))
+        at += 46 + names + extras + comments
+    return all(i in allowed for i in range(len(before))
+               if before[i] != after[i])
+
+
+def test_release_signing():
+    keys = os.path.join(WORK, "keys")
+    out = os.path.join(WORK, "out")
+    test_key = os.path.join(keys, "test.key")
+    # An archive as a build makes it, signed with its test key.
+    build = os.path.join(WORK, "release-build")
+    os.makedirs(build)
+    built = os.path.join(build, "rose-test-tools-1.2.0.zip")
+    result = make(built, test_key)
+    check(result.returncode == 0, "a build's archive, signed by its test key"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    if result.returncode != 0:
+        return
+    test_public = os.path.join(keys, "test.public")
+    release_key = os.path.join(keys, "release.key")
+    release_public = os.path.join(keys, "release.public")
+    release = pf.read_key(release_public)
+    sign = os.path.join(HERE, "sign-packages")
+    signed_dir = os.path.join(WORK, "signed")
+    signed = os.path.join(signed_dir, os.path.basename(built))
+
+    result = run(sign, "--key", release_key, "--output", signed_dir, built)
+    check(result.returncode == 0, "sign-packages signs with the release key"
+          + ("" if result.returncode == 0 else ": " + result.stdout))
+    if result.returncode != 0:
+        return
+    check(problems_of(signed, [release]) == [],
+          "the release key's signature checks")
+    check(has_problem(problems_of(signed, [pf.read_key(test_public)]),
+                      "isn't trusted"),
+          "and the test key no longer signs it")
+    with zipfile.ZipFile(built) as a, zipfile.ZipFile(signed) as b:
+        same = all(a.read(i) == b.read(i) for i in a.infolist()
+                   if i.filename != "signature")
+        names = ([i.filename for i in a.infolist()]
+                 == [i.filename for i in b.infolist()])
+        at = a.getinfo("signature").header_offset
+    check(same and names, "every entry but the signature is the same")
+    with open(built, "rb") as f:
+        before = f.read()
+    with open(signed, "rb") as f:
+        after = f.read()
+    check(before[:at] == after[:at] and len(before) == len(after),
+          "and the archive is the same, byte for byte, up to the signature")
+    check(only_signature_differs(before, after),
+          "and after it, all but the signature and its two CRCs")
+
+    # The machine that holds the release key may have another zlib than
+    # the build's (Python 3.14 on Windows has zlib-ng), so signing must
+    # compress nothing again.
+    import zlib
+    saved = (zlib.compress, zlib.compressobj)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("signing compressed something")
+
+    no_zlib = os.path.join(WORK, "signed-no-zlib.zip")
+    zlib.compress = zlib.compressobj = refuse
+    try:
+        pf.resign_package(built, no_zlib, pf.read_key(release_key))
+        compressed = None
+    except Exception as error:  # zipfile's clean-up may raise another
+        compressed = str(error)
+    finally:
+        zlib.compress, zlib.compressobj = saved
+    same_file = False
+    if compressed is None:
+        with open(no_zlib, "rb") as f:
+            same_file = f.read() == after
+    check(compressed is None and same_file,
+          "signing compresses nothing, and comes out the same"
+          + ("" if compressed is None else ": " + compressed))
+    shutil.copyfile(signed, os.path.join(out, "s.zip"))
+
+    result = run(sign, "--key", release_key, "--output", signed_dir, built)
+    check(result.returncode != 0 and "isn't written over" in result.stdout,
+          "sign-packages won't write over a signed archive")
+    result = run(sign, "--key", test_key, "--output",
+                 os.path.join(WORK, "signed-test"), built)
+    check(result.returncode != 0
+          and "not a release key" in result.stdout + result.stderr,
+          "sign-packages refuses a test key")
+    result = run(sign, "--key", release_public, "--output",
+                 os.path.join(WORK, "signed-public"), built)
+    check(result.returncode != 0, "sign-packages needs the private key")
+    result = run(sign, "--key", release_key, "--output",
+                 os.path.join(WORK, "signed-dev"),
+                 os.path.join(out, "rose-test-tools-1.2.0-dev.zip"))
+    check(result.returncode != 0 and "-dev" in result.stdout,
+          "sign-packages refuses a -dev version")
+    check(not os.path.exists(os.path.join(WORK, "signed-dev",
+                                          "rose-test-tools-1.2.0-dev.zip")),
+          "and writes nothing for it")
+    changed = os.path.join(WORK, "changed.zip")
+    rewrite(built, changed,
+            lambda t: t.update({"library/docs/readme.txt": b"Changed.\n"}))
+    result = run(sign, "--key", release_key, "--output",
+                 os.path.join(WORK, "signed-changed"), changed)
+    check(result.returncode != 0 and "doesn't match" in result.stdout,
+          "sign-packages refuses an archive that doesn't match its "
+          "manifest")
+
+    # release-packages, the build's side.
+    rp = os.path.join(HERE, "release-packages")
+    check(run(rp, "check", "--version", "0.6.0",
+              release_public).returncode == 0,
+          "release-packages check: a release version and a release key")
+    result = run(rp, "check", "--version", "0.6.0-dev", release_public)
+    check(result.returncode != 0 and "-dev" in result.stderr,
+          "release-packages check refuses a -dev version")
+    check(run(rp, "check", "--version", "0.6.0-rc1",
+              release_public).returncode == 0,
+          "and allows a release candidate")
+    result = run(rp, "check", "--version", "0.6.0")
+    check(result.returncode != 0 and "no release key" in result.stderr,
+          "release-packages check refuses a build with no release key")
+    result = run(rp, "check", "--version", "0.6.0", test_public)
+    check(result.returncode != 0 and "not a release key" in result.stderr,
+          "and a test key")
+    result = run(rp, "check", "--version", "0.6.0", release_key)
+    check(result.returncode != 0 and "private" in result.stderr,
+          "and a private key file")
+
+    taken = os.path.join(WORK, "taken.zip")
+    result = run(rp, "take", "--signed", signed_dir, "--key",
+                 release_public, built + "=" + taken)
+    check(result.returncode == 0 and os.path.isfile(taken),
+          "release-packages take takes the signed archive"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    other_built = os.path.join(WORK, "other-built")
+    os.makedirs(other_built)
+    other = os.path.join(other_built, os.path.basename(built))
+    rewrite(built, other,
+            lambda t: t.update(manifest=t["manifest"].replace(
+                b"state 3", b"state 4")))
+    result = run(rp, "take", "--signed", signed_dir, "--key",
+                 release_public, other + "=" + taken)
+    check(result.returncode != 0 and "isn't the package" in result.stderr,
+          "and refuses one signed for another build")
+    result = run(rp, "take", "--signed", build, "--key", release_public,
+                 built + "=" + taken)
+    check(result.returncode != 0 and "isn't trusted" in result.stderr,
+          "and one that the release key didn't sign")
+    result = run(rp, "take", "--signed", os.path.join(WORK, "nowhere"),
+                 "--key", release_public, built + "=" + taken)
+    check(result.returncode != 0 and "no " in result.stderr,
+          "and a missing one")
+
+    if os.path.isfile(CHECKER):
+        result = checker("check", signed, release_public)
+        check(result.returncode == 0 and result.stdout == "ok\n",
+              "Rose's package_check takes the release key's signature")
 
 
 def main():
@@ -707,6 +1229,8 @@ def main():
         test_checker_manifests()
         test_checker_versions()
     test_packages()
+    test_releases()
+    test_release_signing()
     if os.path.isfile(CHECKER):
         test_checker_archives()
     if failures:

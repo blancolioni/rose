@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""sign-packages --key RELEASE.key --output DIRECTORY ARCHIVE...: sign
+packages with the release key (ADR 0077, section 7; #2242).
+
+The maintainer runs this on the machine that holds the release key,
+which is never on a build server, in CI or in a repository. Each ARCHIVE,
+as a build made it and signed it with its test key, is written to
+DIRECTORY under the same name, with its signature replaced by one made by
+the release key. Nothing else in the archive changes, since the signature
+signs only the manifest.
+
+An archive is refused if any entry doesn't match its manifest, or if its
+version is a -dev one, which only a test key signs. A file in DIRECTORY
+isn't written over. It needs only Python and package-format.py.
+
+At a release (make RELEASE=yes), packages-for-signing collects the
+archives to sign in build/packages-for-signing/ARCH; sign them into
+build/release-packages/ARCH, and the release build takes them from there.
+"""
+
+import argparse
+import importlib.util
+import os
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+package_format = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(package_format)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="sign-packages",
+        description="Sign packages with the release key.")
+    parser.add_argument("--key", required=True,
+                        help="the release key's private file")
+    parser.add_argument("--output", required=True,
+                        help="the directory to write the signed archives in")
+    parser.add_argument("archives", nargs="+")
+    args = parser.parse_args()
+
+    try:
+        key = package_format.read_key(args.key)
+    except (OSError, ValueError) as error:
+        sys.exit("sign-packages: " + str(error))
+    if key.private is None:
+        sys.exit("sign-packages: %s is a public key: signing needs the "
+                 "private one" % args.key)
+    if key.use != "release":
+        sys.exit("sign-packages: %s is a %s key, not a release key"
+                 % (args.key, key.use))
+
+    os.makedirs(args.output, exist_ok=True)
+    failed = False
+    for path in args.archives:
+        output = os.path.join(args.output, os.path.basename(path))
+        if os.path.exists(output):
+            print("sign-packages: %s exists, and isn't written over"
+                  % output)
+            failed = True
+            continue
+        try:
+            manifest = package_format.resign_package(path, output, key)
+        except (OSError, ValueError) as error:
+            if os.path.exists(output):
+                os.remove(output)
+            print("sign-packages: %s: %s" % (path, error))
+            failed = True
+            continue
+        print("sign-packages: %s: %s %s for %s, signed by %s"
+              % (output, manifest.package, manifest.version,
+                 manifest.target, key.id.hex()[:16]))
+    sys.exit(1 if failed else 0)
+
+
+main()

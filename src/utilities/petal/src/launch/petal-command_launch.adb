@@ -138,6 +138,11 @@ package body Petal.Command_Launch is
    --  The random driver's Entropy.Sink, for the Entropy.Sink_Service
    --  role (#1875), or null.
 
+   Accounting_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The kernel cap that makes accounts (ADR 0081, section 5; #2365), or
+   --  null.
+
    Stats_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
@@ -1052,6 +1057,15 @@ package body Petal.Command_Launch is
             null;
       end;
    end Add_Secure_Scheme;
+
+   --------------
+   -- Can_Time --
+   --------------
+
+   function Can_Time return Boolean is
+   begin
+      return Accounting_Cap /= Rose.Capabilities.Null_Capability;
+   end Can_Time;
 
    ----------------
    -- Cancel_Job --
@@ -4296,12 +4310,17 @@ package body Petal.Command_Launch is
                              (if Petal.Session.Current_Directory_Name = ""
                               then "there is no current directory to give"
                                 & " the command"
-                              elsif
-                                Petal.Session.Current_Directory_Is_Read_Only
+                              elsif Role.Kind /= Current_Directory_Cap
+                                and then
+                                  Petal.Session.Current_Directory_Is_Read_Only
                               then "the command writes to the current"
                                 & " directory, which is read-only"
-                              else "the command writes to the current"
-                                & " directory, which is fixed");
+                              elsif Role.Kind = Current_Writable_Directory_Cap
+                                and then
+                                  Petal.Session.Current_Directory_Is_Fixed
+                              then "the command writes to the current"
+                                & " directory, which is fixed"
+                              else Petal.Session.Path_Error);
                         end if;
                      end;
                   when Named_Directories_Cap =>
@@ -5145,7 +5164,8 @@ package body Petal.Command_Launch is
       --  Forget, not Close: Close releases the surface again, which
       --  raises if the command released it first, as dial does when its
       --  window closes. In the foreground, Run_Command caught that, and
-      --  said that the launcher failed; collecting a job, it ended petal.
+      --  reported it as the command failing; collecting a job, it ended
+      --  petal.
 
       Rose.Interfaces.Screens.Surface.Client.Forget (H.Surface);
       H.Have_Surface := False;
@@ -5833,9 +5853,15 @@ package body Petal.Command_Launch is
          Rose.Interfaces.Processes.Launch.Client.Close (Client);
       exception
          when E : Invocation_Error =>
+
+            --  Each call to the command's launcher handles its own
+            --  failure ("cannot launch"), so this is a call that petal
+            --  made while it set the command up, which said nothing
+            --  more particular (#2185).
+
             Error
               (Petal.Session.With_Reason
-                 (Name & ": the command's launcher failed", E));
+                 (Name & ": cannot run the command", E));
             Rose.Interfaces.Processes.Launch.Client.Close (Client);
       end;
    end Run_Command;
@@ -6182,6 +6208,15 @@ package body Petal.Command_Launch is
         & Digits_6 (Digits_6'First + 2 .. Digits_6'Last) & " s";
    end Seconds_Image;
 
+   --------------------
+   -- Set_Accounting --
+   --------------------
+
+   procedure Set_Accounting (Service : Rose.Capabilities.Capability) is
+   begin
+      Accounting_Cap := Service;
+   end Set_Accounting;
+
    -------------------
    -- Set_Interrupt --
    -------------------
@@ -6520,6 +6555,8 @@ package body Petal.Command_Launch is
                   Given := Clock_Cap;
                when Timer_Service_Cap =>
                   Given := Timer_Cap;
+               when Remote_Hosts_Service_Cap =>
+                  Given := Hosts_Cap;
                when Package_State_Cap =>
                   Given :=
                     Petal.Session.Package_State
@@ -6547,6 +6584,7 @@ package body Petal.Command_Launch is
             if Result = Started
               and then Given = Rose.Capabilities.Null_Capability
               and then Role.Kind in Clock_Service_Cap | Timer_Service_Cap
+                                  | Remote_Hosts_Service_Cap
                                   | Package_State_Cap | Package_Library_Cap
                                   | Library_Role_Cap
             then

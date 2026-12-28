@@ -44,10 +44,12 @@ MONITOR=$WORK/monitor
 QMP=$WORK/qmp
 CONSOLE=$WORK/console
 QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
-install_seconds=1200
+install_seconds=${ROSE_TEST_INSTALL_SECONDS:-1200}
 # How long an install may take, on the host's clock. On CI one takes 8 to
 # 13 minutes, from QEMU's start to the restart; one that stalls fails
-# after 20, inside CI's 90 for the job.
+# after 20, inside CI's 90 for the job. A slower machine sets
+# ROSE_TEST_INSTALL_SECONDS: the nightly build's two cores need more than
+# 20 minutes.
 NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio (#293) or e1000 (#1760), which
 # start_qemu gives the guest, or none, as under Bochs. check_install
@@ -82,9 +84,11 @@ start_qemu () {
     # same slot, 3, so that it shares its line with the first UHCI
     # controller in the same way. QEMU runs cat for each TCP connection to 10.0.2.100
     # port 7, an echo server for the self tests' connection test (#301),
-    # and http-fixture.sh for each to port 80, an HTTP server for their
-    # http test (#1382). HERE, the scripts' directory, must have no comma,
-    # which would end QEMU's option.
+    # http-fixture.sh for each to port 80, an HTTP server for their
+    # http test (#1382), and https-fixture.py for each to port 443, a TLS
+    # 1.3 server for the boot test's https checks (#1867). HERE, the
+    # scripts' directory, must have no comma, which would end QEMU's
+    # option.
     #
     # Two UHCI controllers, for usb-uhci (#1778): the first in slot 4,
     # after the display (2) and the card (3), where its pin D is routed
@@ -144,7 +148,7 @@ start_qemu () {
     "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
         -vga none -device VGA,id=vga,addr=2 \
         -serial file:"$CONSOLE" \
-        -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
+        -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh,guestfwd=tcp:10.0.2.100:443-cmd:python3 $HERE/https-fixture.py" \
         -device "${card_device:-virtio-net-pci}",netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
         -device piix3-usb-uhci,addr=7,id=uhci1 \
@@ -280,7 +284,8 @@ choose_entry () {
     # disk, entries 1 and 2 update it, with the framebuffer and in text
     # mode (#830, #1092), entry 3 installs, entry 4 installs, erasing it
     # (#836), and entry 5 is the test install with the framebuffer
-    # (#1088). With no Rose on the disk, the install entries start at 0.
+    # (#1088). With no Rose on the disk, the install entries start at 0,
+    # and entry 4 installs from memory (#1773).
     wait_for_grub_menu
     i=0
     while [ $i -lt 4 ]; do
@@ -560,19 +565,32 @@ check_install_test () {
 }
 
 install_rose () {
-    # install_rose ISO: install Rose on a new disk, answering its questions,
-    # and wait for the install to finish
+    # install_rose ISO [plain]: install Rose on a new disk, answering its
+    # questions, and wait for the install to finish. With plain, it uses
+    # the entry without the tests (#1009), as test-plain-install does: init
+    # runs none of its tests and no holder is installed, so a test that
+    # needs neither installs in half the time, and checks only that the
+    # boot loader was written.
     [ -f "$1" ] || { echo "no install image: $1"; exit 2; }
     qemu-img create -f raw "$DISK" "${ROSE_TEST_DISK_SIZE:-6G}" > /dev/null
 
-    echo "Installing"
     start_qemu -boot d -drive file="$1",if=ide,index=1,media=cdrom
 
     # The test install is the last entry, and the text-only test install
-    # the one above it (#1941).
-    if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+    # the one above it (#1941). The plain installs are the two above
+    # those, the text-only one first.
+    if [ "${2:-}" = plain ]; then
+        echo "Installing, without the tests"
+        if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+            choose_entry_from_bottom 2
+        else
+            choose_entry_from_bottom 3
+        fi
+    elif [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+        echo "Installing"
         choose_entry_from_bottom 1
     else
+        echo "Installing"
         choose_last_entry
     fi
 
@@ -583,7 +601,22 @@ install_rose () {
     wait_for_install "$install_seconds" || fail "the install did not finish"
     sleep 15
     stop_qemu
-    check_install
+    if [ "${2:-}" = plain ]; then
+        check_boot_loader
+        cp "$CONSOLE" "$WORK/install-console"
+    else
+        check_install
+    fi
+}
+
+check_boot_loader () {
+    # check_boot_loader: restore says FAIL when it couldn't write the boot
+    # loader in full, and the disk won't boot. The install carries on, so
+    # this is the place to catch it, not the boot from the disk.
+    if grep -a "^restore: FAIL" "$CONSOLE"; then
+        echo "FAIL: the install did not write the boot loader"
+        exit 1
+    fi
 }
 
 check_install () {
@@ -591,13 +624,7 @@ check_install () {
     # the serial log. test-bochs, which installs under Bochs, checks the
     # same (#1159).
 
-    # Restore says FAIL when it couldn't write the boot loader in full,
-    # and the disk won't boot. The install carries on, so this is the
-    # place to catch it, not the boot from the disk.
-    if grep -a "^restore: FAIL" "$CONSOLE"; then
-        echo "FAIL: the install did not write the boot loader"
-        exit 1
-    fi
+    check_boot_loader
 
     # The next boot overwrites the console, so keep the install's (#982).
     cp "$CONSOLE" "$WORK/install-console"

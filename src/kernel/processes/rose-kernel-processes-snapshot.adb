@@ -5,6 +5,7 @@ with Rose.Interface_Level;
 with Rose.Interfaces.Processes.Restorable;
 with Rose.Limits;
 
+with Rose.Kernel.Accounts;
 with Rose.Kernel.Cap_Tables;
 with Rose.Kernel.Derivations;
 with Rose.Kernel.Heap;
@@ -1062,6 +1063,7 @@ package body Rose.Kernel.Processes.Snapshot is
            Rose.Objects.Capability_Identifier (Item.Queued_Cap_Id);
          P.Queued_Kind := Unknown;
          P.Queued_From := Null_Process_Id;
+         P.Queued_Account := Rose.Kernel.Accounts.No_Account;
          Flags (Message_Queued) := Flags (Message_Queued)
            and then P.Queued_Params.Control.Flags
              (Rose.Invocation.Create_Reply_Cap);
