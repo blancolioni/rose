@@ -7,7 +7,7 @@ command Rose.Core.Petal
     Processes.System_Statistics_Service, Processes.Observing_Service,
     Files.Viewing_Kinds, Time.Zones_Service, Entropy.Random_Service,
     Packages.Installed_Service, Entropy.Sink_Service,
-    Screens.Window_Service
+    Screens.Window_Service, Processes.Accounting_Service
   with Summary     => "Run the shell for a user.",
        Description => """
           Petal is the shell. It runs the user's .petalrc, and then

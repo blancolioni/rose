@@ -48,7 +48,7 @@ Physical Memory & Reserves memory, lists the regions of memory, and gives access
 Interrupt & Reserves an interrupt vector for a handler \\
 Arch & Operations that are particular to the processor, which on i686 is port IO \\
 Other & Reserved: it has no handler \\
-Unused & Was the Create capability, which made a capability from any layout, and was removed (\issue{115}); it keeps its place so that the types after it keep their values \\
+Account & Reads, releases, or charges the caller to an account (\adr{0081}; see Section~\ref{accounts}); it has the place of the Create capability, which made a capability from any layout until it was removed (\issue{115}), so that the types after it keep their values \\
 \bottomrule
 \end{longtable}
 
@@ -272,7 +272,7 @@ A program that asks for \code{create-signal} is given the one that makes signal 
 \label{_kernel_capabilities}
 
 A kernel capability is a service of the kernel that only the system's servers have, and which of them has which is set when init starts them (see the Boot Sequence chapter).
-The services are enabling paging, starting a checkpoint and an image write, creating a process, adding memory to the kernel's heap, setting a timeout, reading the time, entering and leaving a checkpoint, starting the log, tracing, restoring a process, an interrupt, the derivation records or the boot servers' endpoints from a checkpoint, resuming a restored process, restarting the machine, and reading a boot loader tag.
+The services are enabling paging, starting a checkpoint and an image write, creating a process, adding memory to the kernel's heap, setting a timeout, reading the time, entering and leaving a checkpoint, starting the log, tracing, restoring a process, an interrupt, the derivation records or the boot servers' endpoints from a checkpoint, resuming a restored process, restarting the machine, reading a boot loader tag, and making an account (\adr{0081}).
 
 \subsection{Boot Capabilities}
 \label{_boot_capabilities}

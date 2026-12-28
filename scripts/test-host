@@ -29,7 +29,7 @@ for name in echo cat list touch copy mkdir remove rename date sort head \
     exit 2
   fi
 done
-if [ ! -x "$PACKAGES/games-delve/delve_map/build/host/bin/delve_map" ]; then
+if [ ! -x "$PACKAGES/game-delve/delve_map/build/host/bin/delve_map" ]; then
   echo "test-host: delve_map isn't built for the host (make host-commands)"
   exit 2
 fi
@@ -272,7 +272,7 @@ check "tail of a missing file fails" "1" "$result"
 # which knows the rules but not the generator's code.
 
 delve_map () {
-  "$PACKAGES/games-delve/delve_map/build/host/bin/delve_map" "$@"
+  "$PACKAGES/game-delve/delve_map/build/host/bin/delve_map" "$@"
 }
 
 bad=""

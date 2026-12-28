@@ -27,6 +27,15 @@ package Petal.Command_Launch is
    --  with the Entropy.Sink_Service role, or the null cap if there is
    --  none (ADR 0016, section 4; #1875).
 
+   procedure Set_Accounting (Service : Rose.Capabilities.Capability);
+   --  The kernel cap that makes accounts, Processes.Accounting_Service
+   --  (ADR 0081, section 5; #2365), or the null cap if petal has none:
+   --  its supervisor came before it, or it runs in a window.
+
+   function Can_Time return Boolean;
+   --  True if petal has the Accounting_Service cap, so that time can
+   --  give each stage of a command an account (#1837).
+
    procedure Set_Registry
      (Commands : Rose.Capabilities.Capability;
       Terminal : Rose.Capabilities.Capability;

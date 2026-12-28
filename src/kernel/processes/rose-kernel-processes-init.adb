@@ -159,7 +159,9 @@ package body Rose.Kernel.Processes.Init is
            Init_Caps.Handle_Signal_Cap    =>
              Layout (Meta_Cap, Meta.Handle_Signal_Endpoint),
            Init_Caps.Install_Image_Cap    =>
-             Layout (Physical_Memory_Cap, Memory.Install_Image));
+             Layout (Physical_Memory_Cap, Memory.Install_Image),
+           Init_Caps.Account_Service_Cap  =>
+             Kernel (Kernel_Caps.Create_Account_Endpoint));
 
    begin
       for Index in Layouts'Range loop

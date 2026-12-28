@@ -42,6 +42,7 @@ procedure Rose.Core.Petal
    Sink_Service   : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
+   Accounting_Service : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class;
    Startup        : String := ".petalrc";
    Interactive    : Boolean := True;
@@ -106,6 +107,8 @@ begin
    Standard.Petal.Command_Launch.Set_Random (Random_Service.Random_Cap);
    Standard.Petal.Session.Set_Packages (Installed_Service.Installed_Cap);
    Standard.Petal.Command_Launch.Set_Sink (Sink_Service.Sink_Cap);
+   Standard.Petal.Command_Launch.Set_Accounting
+     (Accounting_Service.Cap_Cap);
    Standard.Petal.Session.Run_Startup_File (Startup);
 
    --  Not interactive, petal runs only the startup file, such as the

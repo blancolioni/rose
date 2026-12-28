@@ -1,0 +1,24 @@
+command Rose.Core.Https_Get
+  : Streams.Standard_Output, Network.HTTP_Service,
+    Network.Remote_Hosts_Service, Network.Resolver_Service
+  with Summary     => "Copy an https URL, trusting the anchors given.",
+       Description => """
+          Https_Get is a test of https (#1867). It asks its
+          Network.HTTP_Service role for an https scheme whose transfers
+          trust only the PEM certificates that ANCHORS reads as (ADR
+          0071, section 3), with its Remote_Hosts_Service and
+          Resolver_Service roles, and copies what URL names to standard
+          output. If the transfer fails, it writes the reason on a line of
+          its own, as the call that failed gives it, such as
+          Streams.Releasable_Reader.Read: http_reader: the certificate has
+          expired, and then https_get: failed. The boot test runs it with
+          the test CA of the https fixture as ANCHORS, and petal's prefix
+          "with resolver-service=fixed_resolver", which sends every name
+          to the fixture.
+          """
+is
+   Anchors : in Files.File
+     with Help => "the certificates to trust, in PEM form";
+   URL : String
+     with Help => "the https URL to copy";
+end Rose.Core.Https_Get;

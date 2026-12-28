@@ -48,6 +48,7 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-kernel-cap_tables.o \
 	$(BUILDDIR)/rose-kernel-derivations.o \
 	$(BUILDDIR)/rose-kernel-capabilities.o \
+	$(BUILDDIR)/rose-kernel-capabilities-account.o \
 	$(BUILDDIR)/rose-kernel-capabilities-arch.o \
 	$(BUILDDIR)/rose-kernel-capabilities-boot.o \
 	$(BUILDDIR)/rose-kernel-capabilities-copy.o \

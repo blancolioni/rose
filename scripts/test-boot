@@ -140,6 +140,16 @@ fi
 grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
     || fail "init's zones test did not finish"
 
+# Init charges itself to an account while it launches echo, and checks
+# what the account was charged, served time included (ADR 0081; #2365).
+grep "accounting test:" "$CONSOLE" | tail -1
+if grep -q "accounting test: .*: FAIL" "$CONSOLE"; then
+    grep "accounting test: .*: FAIL" "$CONSOLE"
+    fail "init's accounting test failed"
+fi
+grep -q "accounting test: a released account can't be charged: ok" \
+    "$CONSOLE" || fail "init's accounting test did not finish"
+
 # Init checks the system's packages against the registry during the
 # install (ADR 0077, section 2; #2192), and installs the test package, and
 # refuses broken copies of it (#2193).
@@ -203,26 +213,26 @@ grep -q "hold_tasks: running two tasks: ok" "$CONSOLE" \
 grep -q "restore: copying: stories/zork1.z3: done" "$CONSOLE" \
     || fail "restore did not copy stories/zork1.z3 to the library"
 
-# aragain's package, Games.Aragain (ADR 0077, section 8; #2079): restore
+# aragain's package, Game.Aragain (ADR 0077, section 8; #2079): restore
 # gives init the archive from /rose/install/packages, and init gives it
 # to the packages server, which installs it for the system's layer.
-grep -q "restore: installing package: games-aragain: done" "$CONSOLE" \
+grep -q "restore: installing package: game-aragain: done" "$CONSOLE" \
     || { grep "installing package\|install package\|installed package" \
              "$CONSOLE"; \
          fail "restore did not install aragain's package"; }
-grep -q "init: installed package games-aragain" "$CONSOLE" \
+grep -q "init: installed package game-aragain" "$CONSOLE" \
     || fail "init did not install aragain's package"
-# delve's package, Games.Delve (#2239), the second, with two commands,
+# delve's package, Game.Delve (#2239), the second, with two commands,
 # and the first whose major, 0.1, is below 1.0.0.
-grep -q "restore: installing package: games-delve: done" "$CONSOLE" \
+grep -q "restore: installing package: game-delve: done" "$CONSOLE" \
     || fail "restore did not install delve's package"
-grep -q "init: installed package games-delve" "$CONSOLE" \
+grep -q "init: installed package game-delve" "$CONSOLE" \
     || fail "init did not install delve's package"
-# kilo's package, Editors.Kilo (#2247), the third. The nightly's check of
+# kilo's package, Editor.Kilo (#2247), the third. The nightly's check of
 # kilo (check_kilo, #1642) runs kilo from it.
-grep -q "restore: installing package: editors-kilo: done" "$CONSOLE" \
+grep -q "restore: installing package: editor-kilo: done" "$CONSOLE" \
     || fail "restore did not install kilo's package"
-grep -q "init: installed package editors-kilo" "$CONSOLE" \
+grep -q "init: installed package editor-kilo" "$CONSOLE" \
     || fail "init did not install kilo's package"
 
 # Leander's Prelude, in the library directory of its package (#1483).
@@ -1238,7 +1248,7 @@ fi
 # //system/version, which isn't one, it fails before it takes over the
 # screen, saying so, and petal carries on. Playing the story in
 # //library is #1290. Petal finds aragain in the system's packages, since
-# it comes in its package, Games.Aragain (#2079).
+# it comes in its package, Game.Aragain (#2079).
 echo "Giving aragain a file that isn't a story"
 check_section aragain 30
 if ! in_section "isn.t a Z-machine story"; then
@@ -1246,7 +1256,7 @@ if ! in_section "isn.t a Z-machine story"; then
     fail "aragain did not say //system/version isn't a story"
 fi
 
-# delve_map, the second command of delve's package, Games.Delve (#2239),
+# delve_map, the second command of delve's package, Game.Delve (#2239),
 # which petal finds in the system's packages as it does aragain, writes
 # the level that seed 7 makes: walls, the start (@) and the stairs down
 # (>), beside a floor, a wall or a door. Delve itself needs a console.
@@ -1270,11 +1280,11 @@ in_section "^packages  *directory " \
 # aragain's package, which the install media installed (#2079): its
 # archive, version 0.3.0, whose major is 0.3 (#2271). It has no library
 # files, so nothing is linked in //library.
-in_section "^games-aragain-0\.3-0\.3\.0\.zip " \
+in_section "^game-aragain-0\.3-0\.3\.0\.zip " \
     || fail "list //system/packages does not show aragain's archive"
-in_section "^games-delve-0\.1-0\.1\.0\.zip " \
+in_section "^game-delve-0\.1-0\.1\.0\.zip " \
     || fail "list //system/packages does not show delve's archive"
-in_section "^editors-kilo-0\.1-0\.1\.0\.zip " \
+in_section "^editor-kilo-0\.1-0\.1\.0\.zip " \
     || fail "list //system/packages does not show kilo's archive"
 # Hold_packages installed the test package again after its removal.
 in_section "^rose-core-package-test-1-1.0.0.zip " \
@@ -1944,6 +1954,11 @@ wait_for_prompt 60 "$checks_mark" \
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 if [ "$NETWORK_CARD" != none ]; then
+    # TLS refuses every certificate while the clock isn't trusted, as it
+    # isn't after a restore until ntp's first round (ADR 0071, section 5),
+    # so the https checks below set it first, from the host's.
+    type_text "sudo time set_date $(date -u +%Y-%m-%dT%H:%M:%SZ)
+"
     echo "Pinging from the prompt"
     run_checks network
     check_section ping-remote 30
@@ -1994,6 +2009,40 @@ if [ "$NETWORK_CARD" != none ]; then
     in_section "http_reader: https needs a host" \
         || { show_section; fail "an https transfer did not get as far as its host"; }
 
+    # A transfer over https (ADR 0071; #1867). QEMU's fixture at
+    # 10.0.2.100 port 443 (scripts/https-fixture.py) speaks TLS 1.3, and
+    # gives a certificate for the name the client asks for: good.test's,
+    # under the test CA, an expired one, good.test's for wrong.test, and
+    # one under a CA that no one trusts. https_get trusts only the test
+    # CA, and fixed_resolver, which petal's "with" gives it, sends each
+    # name to the fixture. Each refusal is written on a line of its own,
+    # after the name of the call that failed, "Streams.Releasable_Reader.
+    # Read: ". An error reply carries 32 bytes of its reason on i686 and
+    # 64 on x86_64 (#2184), so only the first 32 bytes of http_reader's
+    # are matched, "http_reader: the certificate has" of "... has
+    # expired", and so on. They still tell the three apart: "is" is
+    # matched before " for" or the end of the line, so not "isn't".
+    echo "Copying over https"
+    check_section https-good 60
+    in_section "^Hello from the https fixture\." \
+        || { show_section; fail "https_get did not copy over https"; }
+    check_https_refused () {
+        # check_https_refused SECTION REASON WHAT: https_get wrote REASON,
+        # and none of the body
+        check_section "$1" 60
+        in_section "Read: http_reader: $2" \
+            || { show_section; fail "https took $3"; }
+        in_section "Hello from the https fixture" \
+            && { show_section; fail "https gave the body of $3"; }
+        return 0
+    }
+    check_https_refused https-expired "the certificate has" \
+        "an expired certificate"
+    check_https_refused https-wrong-host 'the certificate is\( for\| *$\)' \
+        "a certificate for another host"
+    check_https_refused https-unknown-issuer "the certificate's i" \
+        "a certificate from an untrusted CA"
+
     # serve (#1441) is the first command that listens. It runs as a job
     # under sudo network, which the rights broker grants with net's
     # Local_Ports, and serves a directory of the library on 127.0.0.1,
@@ -2029,7 +2078,7 @@ if [ "$NETWORK_CARD" != none ]; then
     check_section serve-packages 60
     in_section "<h1>Rose: installed packages</h1>" \
         || { show_section; fail "serve did not build its packages page"; }
-    in_section "<tr><td>Games.Aragain</td><td>0.3</td><td>0.3.0</td>" \
+    in_section "<tr><td>Game.Aragain</td><td>0.3</td><td>0.3.0</td>" \
         || { show_section; fail "serve's packages page did not list aragain"; }
     check_section serve-404 60
     in_section "Not Found" \

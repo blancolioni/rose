@@ -138,6 +138,11 @@ package body Petal.Command_Launch is
    --  The random driver's Entropy.Sink, for the Entropy.Sink_Service
    --  role (#1875), or null.
 
+   Accounting_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The kernel cap that makes accounts (ADR 0081, section 5; #2365), or
+   --  null.
+
    Stats_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
@@ -1052,6 +1057,15 @@ package body Petal.Command_Launch is
             null;
       end;
    end Add_Secure_Scheme;
+
+   --------------
+   -- Can_Time --
+   --------------
+
+   function Can_Time return Boolean is
+   begin
+      return Accounting_Cap /= Rose.Capabilities.Null_Capability;
+   end Can_Time;
 
    ----------------
    -- Cancel_Job --
@@ -6211,6 +6225,15 @@ package body Petal.Command_Launch is
         & Digits_6 (Digits_6'First + 2 .. Digits_6'Last) & " s";
    end Seconds_Image;
 
+   --------------------
+   -- Set_Accounting --
+   --------------------
+
+   procedure Set_Accounting (Service : Rose.Capabilities.Capability) is
+   begin
+      Accounting_Cap := Service;
+   end Set_Accounting;
+
    -------------------
    -- Set_Interrupt --
    -------------------
@@ -6549,6 +6572,8 @@ package body Petal.Command_Launch is
                   Given := Clock_Cap;
                when Timer_Service_Cap =>
                   Given := Timer_Cap;
+               when Remote_Hosts_Service_Cap =>
+                  Given := Hosts_Cap;
                when Package_State_Cap =>
                   Given :=
                     Petal.Session.Package_State
@@ -6583,6 +6608,7 @@ package body Petal.Command_Launch is
             if Result = Started
               and then Given = Rose.Capabilities.Null_Capability
               and then Role.Kind in Clock_Service_Cap | Timer_Service_Cap
+                                  | Remote_Hosts_Service_Cap
                                   | Package_State_Cap | Package_Library_Cap
                                   | Previous_Package_State_Cap
                                   | Library_Role_Cap

@@ -76,6 +76,7 @@ package body Supervisor_Loop is
    Random_Interface_Cap : Rose.Capabilities.Capability := 0;
    Packages_Interface_Cap : Rose.Capabilities.Capability := 0;
    Sink_Interface_Cap   : Rose.Capabilities.Capability := 0;
+   Accounting_Cap       : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -176,6 +177,7 @@ package body Supervisor_Loop is
       Random   : Rose.Capabilities.Capability;
       Packages : Rose.Capabilities.Capability;
       Sink     : Rose.Capabilities.Capability;
+      Accounting : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -204,6 +206,7 @@ package body Supervisor_Loop is
       Random_Interface_Cap := Random;
       Packages_Interface_Cap := Packages;
       Sink_Interface_Cap := Sink;
+      Accounting_Cap := Accounting;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -628,6 +631,7 @@ package body Supervisor_Loop is
                Installed_Service    => Packages_Interface_Cap,
                Sink_Service         => Sink_Interface_Cap,
                Window_Service       => Opener_Cap,
+               Accounting_Service   => Accounting_Cap,
                User                 => User_Cap,
                Interpreter          => Interpreter);
             Run_Prompt (Session, Interpreter);

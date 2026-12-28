@@ -2,6 +2,7 @@ with Interfaces;
 with System;
 with System.Storage_Elements;
 
+with Rose.Account_Readings;
 with Rose.Cap_Readings;
 with Rose.Invocation;
 with Rose.Launch_Calls;
@@ -9,6 +10,7 @@ with Rose.Launch_Manifests;
 with Rose.System_Calls;
 
 with Rose.Init_Capabilities;
+with Rose.Interfaces.Processes.Memory;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
 with Rose.Interfaces.Processes.Record_Swapper.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
@@ -58,6 +60,10 @@ package body Init.Self_Tests is
    --  How far down a capability can be derived.
 
    NL : constant Character := Character'Val (10);
+
+   Account_Buffer : Rose.Account_Readings.Account_Reading
+     with Alignment => 4096;
+   --  An account's reading (#2365), at library level too.
 
    Readings_Buffer : Rose.Process_Readings.Process_Reading_Array
      with Alignment => Rose.Limits.Page_Size;
@@ -168,6 +174,195 @@ package body Init.Self_Tests is
       return Boolean;
    --  A call through Cap, a copy of the registry's capability, is
    --  answered.
+
+   ---------------------
+   -- Accounting_Test --
+   ---------------------
+
+   function Accounting_Test
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word_64;
+
+      Passed  : Boolean := True;
+      Account : array (1 .. 4) of Rose.Capabilities.Capability :=
+                  (others => Rose.Capabilities.Null_Capability);
+      Read_Cap    : Rose.Capabilities.Capability renames Account (1);
+      Release_Cap : Rose.Capabilities.Capability renames Account (2);
+      Charge_Cap  : Rose.Capabilities.Capability renames Account (3);
+      Stop_Cap    : Rose.Capabilities.Capability renames Account (4);
+      R           : Rose.Account_Readings.Account_Reading
+        renames Account_Buffer;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Invoke (Cap : Rose.Capabilities.Capability) return Boolean;
+      --  Invoke Cap with nothing; True if it didn't fail.
+
+      function Read return Boolean;
+      --  Read the account into Account_Buffer; True if it didn't fail.
+
+      function Run_Echo return Boolean;
+      --  Launch echo -n with no words; True if it completed.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Report_Check (Standard_Output, "accounting", Name, Ok);
+         Passed := Passed and then Ok;
+      end Check;
+
+      ------------
+      -- Invoke --
+      ------------
+
+      function Invoke (Cap : Rose.Capabilities.Capability) return Boolean is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send (Params, Cap);
+         Rose.System_Calls.Invoke_Capability (Params);
+         return not Params.Control.Flags (Rose.Invocation.Error);
+      end Invoke;
+
+      ----------
+      -- Read --
+      ----------
+
+      function Read return Boolean is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send (Params, Read_Cap);
+         Rose.System_Calls.Send_Buffer
+           (Params, Rose.Account_Readings.Reading_Bytes,
+            Account_Buffer'Address, Writable => True);
+         Rose.System_Calls.Invoke_Capability (Params);
+         return not Params.Control.Flags (Rose.Invocation.Error);
+      end Read;
+
+      --------------
+      -- Run_Echo --
+      --------------
+
+      function Run_Echo return Boolean is
+         use type Rose.Words.Word;
+         Launch_Cap : constant Rose.Capabilities.Capability :=
+           Init.Calls.Find_In_Map (Find_Cap, "echo");
+         Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+         Endpoint   : Rose.Capabilities.Capability;
+         Params     : aliased Rose.Invocation.Invocation_Record;
+      begin
+         if Launch_Cap = Rose.Capabilities.Null_Capability then
+            return False;
+         end if;
+
+         Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+         Endpoint :=
+           Rose.Interfaces.Processes.Launch.Client.Launch_Command
+             (Launcher, Rose.Capabilities.Null_Capability);
+         if Endpoint = Rose.Capabilities.Null_Capability then
+            return False;
+         end if;
+
+         --  Its role, as src/utilities/echo/rose-core-echo.idl declares
+         --  it, and New_Line false, so that it writes nothing.
+
+         Rose.System_Calls.Initialize_Send (Params, Endpoint);
+         Rose.Launch_Calls.Start;
+         Rose.Launch_Calls.Send_Cap
+           (Params, "Streams.Standard_Output", Standard_Output);
+         Rose.Launch_Calls.Send_Word (Params, "New_Line", 0);
+         Rose.Launch_Calls.Send_Names (Params);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         return not Params.Control.Flags (Rose.Invocation.Error)
+           and then Params.Control.Flags (Rose.Invocation.Send_Words)
+           and then Params.Data (0) = Completed;
+      end Run_Echo;
+
+   begin
+      declare
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Params, Rose.Init_Capabilities.Account_Service_Cap);
+         Rose.System_Calls.Receive_Caps (Params, 4);
+         Rose.System_Calls.Invoke_Capability (Params);
+         if Params.Control.Flags (Rose.Invocation.Error)
+           or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+         then
+            Check ("an account is made", False);
+            return False;
+         end if;
+         for I in Account'Range loop
+            Account (I) :=
+              Params.Caps (Rose.Invocation.Capability_Index (I - 1));
+         end loop;
+      end;
+
+      Check ("an account is made",
+             (for all Cap of Account =>
+                 Cap /= Rose.Capabilities.Null_Capability));
+      if not Passed then
+         return False;
+      end if;
+
+      Check ("a new account reads", Read);
+      Check ("a new account is zero",
+             R.Cycles = 0 and then R.Calls = 0
+             and then R.Read_Faults = 0 and then R.Write_Faults = 0
+             and then R.Served_Count = 0);
+
+      Check ("init is charged", Invoke (Charge_Cap));
+      Check ("echo runs charged", Run_Echo);
+      Check ("init stops being charged", Invoke (Stop_Cap));
+
+      Check ("the account reads", Read);
+      Check ("cycles are charged", R.Cycles > 0);
+      Check ("calls are charged", R.Calls > 0);
+      Check ("faults are charged", R.Read_Faults + R.Write_Faults > 0);
+      --  Init calls only exec's Launch: echo, which serves its command
+      --  endpoint, is charged to the account, and its time is its own. So
+      --  a second endpoint in the served time is one that a server called
+      --  while it served the account: exec's elf, or mem's store, or the
+      --  store's ata.
+
+      Check ("a chain of calls is served time",
+             R.Served_Count in 2 .. Rose.Account_Readings.Max_Served);
+      Check ("served time has cycles",
+             (for all I in 1 .. Natural (R.Served_Count) =>
+                 R.Served (I).Cycles > 0));
+      Check ("served time is largest first",
+             (for all I in 2 .. Natural (R.Served_Count) =>
+                 R.Served (I).Cycles <= R.Served (I - 1).Cycles));
+
+      --  mem serves echo's faults in many short spans, but their total
+      --  is among the largest (#2365).
+
+      Check ("mem's page faults are among the largest",
+             (for some I in 1 .. Natural (R.Served_Count) =>
+                 R.Served (I).Endpoint
+                   = Rose.Words.Word_64
+                       (Rose.Interfaces.Processes.Memory
+                          .Page_Fault_Endpoint)));
+
+      Check ("the account is released", Invoke (Release_Cap));
+      Check ("a released account can't be read", not Read);
+      Check ("a released account can't be charged",
+             not Invoke (Charge_Cap));
+
+      for Cap of Account loop
+         Rose.System_Calls.Delete_Cap (Cap);
+      end loop;
+
+      return Passed;
+   end Accounting_Test;
 
    ---------------
    -- Bind_Test --

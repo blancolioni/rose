@@ -148,7 +148,12 @@ package Rose.Init_Capabilities is
    --  over the image. Sent no words, the cap replies with the number of
    --  pages. Init gives the cap to the ramdisk boot module.
 
-   Last_Cap               : constant := 47;
+   Account_Service_Cap    : constant := 48;
+   --  Makes an account (Rose.Account_Readings; ADR 0081, section 5):
+   --  init gives it to the supervisor as Processes.Accounting_Service,
+   --  which passes it to petal (#2365).
+
+   Last_Cap               : constant := 48;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;

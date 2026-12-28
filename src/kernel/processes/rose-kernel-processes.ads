@@ -6,7 +6,8 @@ with Rose.Process_Readings;
 with Rose.Signals;
 with Rose.Words;
 
-private with Rose.Kernel.Accounts;
+with Rose.Kernel.Accounts;
+
 private with Rose.Kernel.Arch;
 private with Rose.Kernel.Cap_Tables;
 private with Rose.Kernel.Derivations;
@@ -81,6 +82,16 @@ package Rose.Kernel.Processes is
    --  Pid serves no account now: it has replied, it receives again, or,
    --  for mem, it has resumed the process whose fault it served (ADR 0081,
    --  section 3; #2364).
+
+   procedure Charge_Account
+     (Pid     : Process_Id;
+      Account : Rose.Kernel.Accounts.Account_Reference);
+   --  Pid is charged to Account until Stop_Charging, for a span of its own
+   --  work (ADR 0081, section 2; #2365).
+
+   procedure Stop_Charging (Pid : Process_Id);
+   --  Pid is charged again to what it was charged to before Charge_Account,
+   --  if it was charged by it.
 
    procedure Get_Current_Invocation
      (Pid        : Process_Id;
@@ -1316,6 +1327,12 @@ private
          --  endpoint, from the call's delivery until the process replies
          --  or receives again (section 3). None of the three is saved in
          --  a checkpoint: accounts don't survive a restore.
+         Charging          : Boolean := False;
+         Charged_Before    : Rose.Kernel.Accounts.Account_Reference :=
+                               Rose.Kernel.Accounts.No_Account;
+         --  True if the process charged itself to Account with an account
+         --  cap's Charge, and then the account it was charged to before
+         --  (#2365). Not saved either.
       end record;
 
    function Current_Tick return Rose.Words.Word_64;

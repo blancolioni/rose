@@ -1,0 +1,4 @@
+--  The kernel cap that makes accounts (Rose.Account_Readings; ADR 0081,
+--  section 5). Init gives it to the supervisor, which passes it to petal,
+--  for timing a command (#2365).
+role Processes.Accounting_Service : Caps.Cap;

@@ -2,7 +2,7 @@
 # the candidates to leave the core repository (section 5).
 #
 # One directory a line, from the top of the tree. Everything below it is
-# one application, which may hold several programs, as games-delve holds
+# one application, which may hold several programs, as game-delve holds
 # delve and delve_map, which share sources. make check-sdk-boundary checks
 # that each of its projects built for Rose withs only projects/sdk.gpr
 # and projects below the directory, takes its sources only from below
@@ -12,6 +12,6 @@
 # A program joins the list when it passes the check, and stays where it
 # is: nothing moves.
 
-src/packages/games-aragain
-src/packages/games-delve
-src/packages/editors-kilo
+src/packages/game-aragain
+src/packages/game-delve
+src/packages/editor-kilo
