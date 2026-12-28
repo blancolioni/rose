@@ -758,7 +758,12 @@ check_section () {
     # check_section NAME SECONDS: wait until the section NAME has ended,
     # when a line that starts with "== " comes after "== NAME", and put
     # what the section wrote in section. Fail if that takes more than
-    # SECONDS, counted from when the wait starts.
+    # SECONDS, counted from when the wait starts. boot-checks' files
+    # print their sections in their own order, not in the order they are
+    # checked here, so a wait can cover sections printed before its own.
+    # The waits that were 30 s are 120 s: on the nightly build's machine
+    # 30 s was too little for sudo-inspect and for paths (2026-12-28), and
+    # a passing run never waits the whole of one.
     deadline=$(( $(date +%s) + $2 ))
     while :; do
         section=$(console_since "$checks_mark" | tr -d '\r' \
@@ -920,7 +925,7 @@ in_section "^stories$" \
 # adapter, as a table. Descending, stories comes before samples, which
 # list doesn't do by itself.
 echo "Running pipelines"
-check_section pipe-text 30
+check_section pipe-text 120
 in_section "^Rose Version " \
     || { show_section; fail "cat //system/version | cat did not show the version"; }
 check_section pipe-records 60
@@ -946,7 +951,7 @@ in_section "^petal: " \
 # of nanoseconds can't hold.
 # Each line of //system/views starts with its source's type id (#1743),
 # File_Info's from interfaces/endpoint-ids.txt.
-check_section pipe-views 30
+check_section pipe-views 120
 [ "$(show_section | grep -c \
       '^16#714E_68F0_35E0_EF9D# view Core.Files.File_Info as Core.Dates.Dated Moment => Modified$')" \
     -eq 1 ] \
@@ -961,7 +966,7 @@ in_section "^petal: \|through a view" \
 check_section pipe-since-none 60
 in_section '^stories  *directory ' \
     && { show_section; fail "since 2500-01-01T00:00:00Z kept stories"; }
-check_section pipe-no-view 30
+check_section pipe-no-view 120
 in_section "there is no view of Core.Processes.Process_Info as Core.Dates.Dated" \
     || { show_section; fail "ps | since was not refused for want of a view"; }
 check_section pipe-since-bad-date 60
@@ -989,7 +994,7 @@ set -- $rows
     || { show_section; fail "sort -r name FILE | since is wrong (rows at lines: $rows)"; }
 in_section "^petal: " \
     && { show_section; fail "petal reported an error running sort FILE | since"; }
-check_section since-text-file 30
+check_section since-text-file 120
 in_section "'//system/version' is not a list of records" \
     || { show_section; fail "since on a text file was not refused"; }
 
@@ -1007,7 +1012,7 @@ in_section "^petal: the records have no field 'colour'" \
     || { show_section; fail "an unknown column was not refused"; }
 in_section '^stories ' \
     && { show_section; fail "a table was shown with an unknown column"; }
-check_section pipe-columns-refused 30
+check_section pipe-columns-refused 120
 in_section "doesn't write a table to the console, so columns" \
     || { show_section; fail "columns after text was not refused"; }
 in_section "columns can only end a pipeline" \
@@ -1025,12 +1030,12 @@ in_section '"name": *"stories"' \
     || { show_section; fail "list //library | cat did not show canonical lines"; }
 in_section "^petal: " \
     && fail "petal reported an error running list //library | cat"
-check_section pipe-refused 30
+check_section pipe-refused 120
 in_section "reads records, and the command before it writes text" \
     || { show_section; fail "cat //system/version | sort name was not refused"; }
 
 # A stream of Code_Point is text (#1724), so it is refused the same way.
-check_section pipe-code-point-refused 30
+check_section pipe-code-point-refused 120
 in_section "reads records, and the command before it writes text" \
     || { show_section; fail "code_point_test | sort name was not refused"; }
 
@@ -1090,7 +1095,7 @@ in_section "^petal: " \
 # reached the session. Through cat they come out in canonical form, one
 # JSON object, whose time since boot and process count can't be 0.
 echo "Showing the system's totals"
-check_section stats 30
+check_section stats 120
 in_section '"processes": *[1-9]' \
     || { show_section; fail "stats did not show the processes"; }
 in_section '"up": *"*[1-9]' \
@@ -1105,7 +1110,7 @@ fi
 # if the Observing role reached it. Through cat they come out in canonical
 # form, one JSON object each, and petal and ps itself must be among them.
 echo "Listing the session's processes"
-check_section ps 30
+check_section ps 120
 in_section '"name": *"ps"' \
     || { show_section; fail "ps did not list itself"; }
 in_section '"name": *"petal"' \
@@ -1125,7 +1130,7 @@ fi
 # The kernel's idle process is the first that the root bank's observer
 # sees.
 echo "Listing every process"
-check_section sudo-ps 30
+check_section sudo-ps 120
 in_section '"name": *"ps"' \
     || { show_section; fail "sudo observe ps did not list itself"; }
 in_section '"name": *"idle"' \
@@ -1142,7 +1147,7 @@ fi
 # outside the session, such as its home directory's, and those show only
 # their interface: a named operation, and a server of 0.
 echo "Inspecting petal's caps"
-check_section inspect 30
+check_section inspect 120
 in_section '"operation": *"commands.command_endpoint.launch".*"server_name": *"petal"' \
     || { show_section; fail "inspect did not show petal's launch endpoint"; }
 in_section '"kind": *"endpoint".*"operation": *"[a-z][^"]*".*"server": *0,' \
@@ -1171,7 +1176,7 @@ fi
 # process interface in slot 1 and its command endpoint in slot 2, and
 # holds declares only its standard output.
 echo "Listing holds's own caps"
-check_section holds 30
+check_section holds 120
 in_section '"slot": *2,"origin": *"command_endpoint"' \
     || { show_section; fail "holds did not list its command endpoint"; }
 in_section '"origin": *"declared","name": *"Streams.Standard_Output","interface_name": *"Streams.Writer"' \
@@ -1262,7 +1267,7 @@ fi
 # //library is #1290. Petal finds aragain in the system's packages, since
 # it comes in its package, Game.Aragain (#2079).
 echo "Giving aragain a file that isn't a story"
-check_section aragain 30
+check_section aragain 120
 if ! in_section "isn.t a Z-machine story"; then
     show_section
     fail "aragain did not say //system/version isn't a story"
@@ -1273,7 +1278,7 @@ fi
 # the level that seed 7 makes: walls, the start (@) and the stairs down
 # (>), beside a floor, a wall or a door. Delve itself needs a console.
 echo "Writing a level of delve with delve_map"
-check_section delve 30
+check_section delve 120
 if ! in_section "#####" || ! in_section "[.#+']@\|@[.#+']" \
         || ! in_section "[.#+']>\|>[.#+']"; then
     show_section
@@ -1284,7 +1289,7 @@ fi
 # //system/library: list shows the story, and writing to it, or adding to
 # the library, is refused.
 echo "Using //library"
-check_section library 30
+check_section library 120
 in_section "^library  *directory " \
     || fail "list //system does not show the library"
 in_section "^packages  *directory " \
@@ -1375,7 +1380,7 @@ in_section "needs what isn't installed: Rose.Core.No_Such_Package 1, at least 1.
 check_section florist-declined 60
 in_section "was not installed" \
     || { show_section; fail "florist installed what it was told not to"; }
-check_section florist-no-sudo 30
+check_section florist-no-sudo 120
 in_section "own packages come with #2083" \
     || { show_section; fail "florist without sudo did not say why it can't"; }
 check_section florist-remove 60
@@ -1388,7 +1393,7 @@ fi
 # The system's package sources (#2389): none on an ordinary build, and
 # those that make-sources wrote, in order, on a release or nightly one.
 # florist sources needs no sudo.
-check_section florist-sources 30
+check_section florist-sources 120
 SOURCES_ORDER=build/library-generated/rose/core/florist/settings/sources/order
 if [ -f "$SOURCES_ORDER" ]; then
     for source in $(cat "$SOURCES_ORDER"); do
@@ -1691,7 +1696,7 @@ in_section "^view.zip " \
 # tail (#1281): the last two lines of an installed file, read through
 # the file server's Text.Lines from Line_Count back.
 
-check_section tail 30
+check_section tail 120
 [ "$(show_section)" = "cat //library/stories/zork1.z3 | echo closed done
 echo after closed" ] \
     || { show_section; fail "tail -n 2 did not write the file's last two lines"; }
@@ -1704,7 +1709,7 @@ echo after closed" ] \
 # petal's current directory, and a line that fails doesn't stop the
 # next.
 echo "Using paths"
-check_section paths 30
+check_section paths 120
 in_section "^//system" \
     || { show_section; fail "pwd did not write //system after cd //system"; }
 in_section "^//home" \
@@ -1745,7 +1750,7 @@ in_section "^text file test leaving the file open" \
     || { show_section; fail "text_file_test -l did not run"; }
 in_section "^text file check passed" \
     || { show_section; fail "a file left open was committed"; }
-check_section text-files-fixed 30
+check_section text-files-fixed 120
 in_section "writes to the current directory, which is fixed" \
     || { show_section; fail "petal gave a writable //system"; }
 
@@ -1777,7 +1782,7 @@ in_section "^named: completed" \
 # optional_argument_test is given the null cap for a FILE that is left
 # out, and the file when it is given.
 echo "An optional interface argument"
-check_section optional-argument 30
+check_section optional-argument 120
 in_section "^no file" \
     || { show_section; fail "optional_argument_test without FILE did not get the null cap"; }
 in_section "^a file of [1-9][0-9]* bytes" \
@@ -1877,7 +1882,7 @@ in_section "^leander smoke: 110" \
 # (#1318): net delivers the echoes itself, and none reaches the wire. A
 # word that isn't an address names no host.
 echo "Pinging the host itself"
-check_section ping-local 30
+check_section ping-local 120
 in_section "^2 sent, 2 received" \
     || { show_section; fail "ping 127.0.0.1 had no replies"; }
 in_section "no host '10.0.2'" \
@@ -1889,7 +1894,7 @@ in_section "no host '10.0.2'" \
 # and so does a later line; cancel ends one at once. ping keeps the Host
 # that petal bound for its word until petal collects the job.
 echo "Running background jobs"
-check_section jobs 30
+check_section jobs 120
 in_section "^echoes: started" \
     || { show_section; fail "ping & didn't start a job"; }
 in_section "^echoes  ping -c 5 127.0.0.1" \
@@ -1901,7 +1906,7 @@ in_section "^5 sent, 5 received" \
 
 # The ping in the foreground gives the echo job time to end, so that a
 # later line reports it.
-check_section jobs-next 30
+check_section jobs-next 120
 in_section "^quick: started" \
     || { show_section; fail "echo & didn't start a job"; }
 in_section "^next-line" \
@@ -1909,7 +1914,7 @@ in_section "^next-line" \
 in_section "^quick: completed" \
     || { show_section; fail "the job that ended wasn't reported"; }
 
-check_section jobs-cancel 30
+check_section jobs-cancel 120
 in_section "^ping: started" \
     || { show_section; fail "ping & didn't start a job named ping"; }
 in_section "^ping: cancelled" \
@@ -1921,7 +1926,7 @@ in_section "^ping: completed" \
 
 # A pipeline in the background is one job (#1723): jobs lists it once,
 # with its whole line, and it completes when its last stage has.
-check_section jobs-pipeline 30
+check_section jobs-pipeline 120
 in_section "^pinged: started" \
     || { show_section; fail "a background pipeline didn't start a job"; }
 [ "$(show_section | grep -a -c "^pinged  ping -c 3 127.0.0.1 | cat")" -eq 1 ] \
@@ -1934,13 +1939,13 @@ in_section "^pinged: completed" \
 # The last stage ends first: petal releases its pipe's reader, and the
 # stage before it, which writes its output when it ends, finds the pipe
 # closed, which isn't the job's failure (ADR 0055, section 4).
-check_section jobs-pipeline-closed 30
+check_section jobs-pipeline-closed 120
 in_section "^closed early" \
     || { show_section; fail "the background pipeline's echo didn't run"; }
 in_section "^early: completed" \
     || { show_section; fail "a pipeline whose output closed early failed"; }
 
-check_section jobs-pipeline-cancel 30
+check_section jobs-pipeline-cancel 120
 in_section "^long: cancelled" \
     || { show_section; fail "cancel didn't end the background pipeline"; }
 in_section "^after-pipeline-cancel" \
@@ -1950,7 +1955,7 @@ in_section "^long: completed" \
 
 # What a background job can't have yet is refused before anything is
 # launched: standard input, if it's the console's.
-check_section jobs-refused 30
+check_section jobs-refused 120
 in_section "cat: reads standard input, which a background job" \
     || { show_section; fail "cat & wasn't refused"; }
 [ "$(show_section | grep -a -c "cat: reads standard input, which a background job")" -eq 2 ] \
@@ -1959,7 +1964,7 @@ in_section "cat: reads standard input, which a background job" \
 # The terminal command opens a window on the display server (#1270). In
 # text mode the console has none, and petal gives the command no opener.
 echo "Asking for a window in text mode"
-check_section terminal 30
+check_section terminal 120
 in_section "the console has no display server" \
     || { show_section; fail "terminal didn't say there is no display server"; }
 wait_for_prompt 60 "$checks_mark" \
@@ -1975,7 +1980,7 @@ if [ "$NETWORK_CARD" != none ]; then
 "
     echo "Pinging from the prompt"
     run_checks network
-    check_section ping-remote 30
+    check_section ping-remote 120
     in_section "^2 sent, 2 received" \
         || { show_section; fail "ping from the prompt had no replies"; }
 
@@ -2004,7 +2009,7 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "a 404 changed the target"; }
     in_section "^not found" \
         && { show_section; fail "a 404's body was copied"; }
-    check_section url-cd 30
+    check_section url-cd 120
     in_section "names something to read, not a file" \
         || { show_section; fail "cd to a URL was not refused"; }
 
@@ -2115,7 +2120,7 @@ if [ "$NETWORK_CARD" != none ]; then
         || { show_section; fail "inspect showed none of serve's caps"; }
     [ "$serve_caps_after" -le "$serve_caps_before" ] \
         || fail "serve kept caps from 20 requests ($serve_caps_before, then $serve_caps_after)"
-    check_section serve-stop 30
+    check_section serve-stop 120
     in_section "site: cancelled" \
         || { show_section; fail "serve's job was not cancelled"; }
     wait_for_prompt 60 "$checks_mark" \
