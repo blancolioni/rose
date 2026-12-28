@@ -199,6 +199,33 @@ package body Rose.Packages.Versions is
                  when Release_Rank     => Release_Version);
    end Kind_Of;
 
+   ----------------
+   -- Major_Less --
+   ----------------
+
+   function Major_Less
+     (Left, Right : String)
+      return Boolean
+   is
+      function Below_One (Major : String) return Boolean
+      is (Major'Length > 2
+          and then Major (Major'First .. Major'First + 1) = "0.");
+      --  Major is "0.MINOR"
+
+      function Minor (Major : String) return String
+      is (Major (Major'First + 2 .. Major'Last));
+
+   begin
+      if Below_One (Left) then
+         return not Below_One (Right)
+           or else Number_Less (Minor (Left), Minor (Right));
+      elsif Below_One (Right) then
+         return False;
+      else
+         return Number_Less (Left, Right);
+      end if;
+   end Major_Less;
+
    --------------
    -- Major_Of --
    --------------

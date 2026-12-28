@@ -4265,6 +4265,23 @@ package body Petal.Command_Launch is
                         Fail
                           ("petal has no package library to give the command");
                      end if;
+                  when Previous_Package_State_Cap =>
+
+                     --  The newest older major's state, read-only, or the
+                     --  null directory (ADR 0077, section 9; #2084).
+
+                     Caps (Role.Cap_Index + 1) :=
+                       Petal.Session.Previous_Package_State
+                         (Value (Item, Item.Package_Name),
+                          Petal.Session.Package_Major
+                            (Value (Item, Item.Package_Name),
+                             Value (Item, Item.Version)));
+                     if Caps (Role.Cap_Index + 1)
+                       = Rose.Capabilities.Null_Capability
+                     then
+                        Fail ("petal has no previous package state to give"
+                              & " the command");
+                     end if;
                   when Library_Role_Cap =>
 
                      --  A library role gives another package's directory in
@@ -6571,6 +6588,13 @@ package body Petal.Command_Launch is
                        Petal.Session.Package_Major
                          (Value (Item, Item.Package_Name),
                           Value (Item, Item.Version)));
+               when Previous_Package_State_Cap =>
+                  Given :=
+                    Petal.Session.Previous_Package_State
+                      (Value (Item, Item.Package_Name),
+                       Petal.Session.Package_Major
+                         (Value (Item, Item.Package_Name),
+                          Value (Item, Item.Version)));
                when Library_Role_Cap =>
                   Given :=
                     Petal.Session.Package_Library
@@ -6586,6 +6610,7 @@ package body Petal.Command_Launch is
               and then Role.Kind in Clock_Service_Cap | Timer_Service_Cap
                                   | Remote_Hosts_Service_Cap
                                   | Package_State_Cap | Package_Library_Cap
+                                  | Previous_Package_State_Cap
                                   | Library_Role_Cap
             then
                Result := Missing_Role;

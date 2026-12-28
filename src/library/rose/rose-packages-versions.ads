@@ -58,6 +58,15 @@ package Rose.Packages.Versions is
    function Is_Major (Text : String) return Boolean;
    --  A number other than 0, or "0." and a number
 
+   function Major_Less
+     (Left, Right : String)
+      return Boolean
+     with Pre => Is_Major (Left) and then Is_Major (Right);
+   --  Left comes before Right, as majors: every "0.MINOR" comes before
+   --  every other major, the "0.MINOR" ones in order of MINOR and the
+   --  others in order of their number, "0.4" < "0.5" < "0.10" < "1" <
+   --  "2" < "10" (#2084)
+
    function Major_Of (Version : String) return String
      with Pre  => Is_Version (Version),
           Post => Is_Major (Major_Of'Result);

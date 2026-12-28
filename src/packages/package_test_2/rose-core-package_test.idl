@@ -1,0 +1,11 @@
+--  The test package's second major (#2084), for the command in this
+--  directory alone: its metadata gives version 2.0.0, so that petal binds
+--  its roles to major 2's directories. The userland library has major
+--  1's, interfaces/rose-core-package_test.idl, which is the same package
+--  at 1.0.0.
+
+package Rose.Core.Package_Test
+  with Title   => "Rose packages test",
+       Version => "2.0.0"
+is
+end Rose.Core.Package_Test;
