@@ -30,6 +30,14 @@ package Rose.Clock is
    --  clock was never set, or the system was restored onto an earlier
    --  one.
 
+   function Cycles_To_Nanoseconds
+     (Cycles : Rose.Words.Word_64)
+      return Rose.Words.Word_64
+     with Pre => Is_Open;
+   --  Cycles of the processor's time-stamp counter, such as an account's
+   --  (ADR 0081), in nanoseconds, or 0 in the first half-second after a
+   --  boot, before the clock has found the counter's rate.
+
    --  These raise Program_Error if the clock can't be reached.
 
 end Rose.Clock;

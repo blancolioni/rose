@@ -50,6 +50,7 @@ with Petal.Privileges;
 with Petal.Runners;
 with Petal.Serving;
 with Petal.Session;
+with Petal.Timing;
 with Petal.Zones;
 with Rose.Command_Signatures.Help;
 with Petal.Stream_Types;
@@ -3858,14 +3859,17 @@ package body Petal.Command_Launch is
                return;
             end if;
 
-            --  The command is in the pipeline's bank.
+            --  The command is in the pipeline's bank. Under time, the
+            --  stage's processes are charged to its own account (#1837).
 
+            Petal.Timing.Charge (Stage, Command_Name);
             begin
                Endpoint := Client.Launch_Command (Pipeline_Bank.Bank_Cap);
             exception
                when Invocation_Error =>
                   null;
             end;
+            Petal.Timing.Stop_Charging;
 
             if Endpoint = No_Cap then
                Fail ("cannot launch");
@@ -4517,6 +4521,7 @@ package body Petal.Command_Launch is
                begin
                   Close_Reader (Stage);
                   Petal.Runners.Wait (Runner, Params, Argument_Buffer, Closed);
+                  Petal.Timing.Stage_Ended (Stage);
                   Runner := Petal.Runners.No_Runner;
                   Rose.Trace.Event ("stage ended");
                   Finish
@@ -4605,6 +4610,7 @@ package body Petal.Command_Launch is
             return;
          end if;
 
+         Petal.Timing.Charge (Stage, Command_Name);
          begin
             Client.Launch_Command_With_Interrupt
               (Bank      =>
@@ -4617,6 +4623,7 @@ package body Petal.Command_Launch is
                Endpoint := Rose.Capabilities.Null_Capability;
                Interrupt := Rose.Capabilities.Null_Capability;
          end;
+         Petal.Timing.Stop_Charging;
          Rose.Trace.Event ("launched");
          if Endpoint = Rose.Capabilities.Null_Capability then
             if Interrupt /= Rose.Capabilities.Null_Capability then
@@ -4644,6 +4651,7 @@ package body Petal.Command_Launch is
          Set_Interrupt (Interrupt);
          Send_Call (Params, Endpoint);
          Set_Interrupt (Rose.Capabilities.Null_Capability);
+         Petal.Timing.Stage_Ended (Stage);
          Rose.Trace.Event ("reply received");
          End_Render;
          Finish (Params);
@@ -5462,6 +5470,10 @@ package body Petal.Command_Launch is
       --  pipeline with or without prefixes, and then says how long it
       --  took, by the clock's monotonic time (#1837). The rest of the
       --  line starts after "time", so that a quoted word keeps its quotes.
+      --  With an Accounting_Service role, a table of each stage's time,
+      --  calls and faults comes first, and then the time that other
+      --  processes spent serving each stage, by what they served (ADR
+      --  0081). A time inside another adds only its own line.
 
       if First_Word = "time" then
          if Count < 2 or else Word_Text (2) = "--help" then
@@ -5479,11 +5491,24 @@ package body Petal.Command_Launch is
 
             declare
                use type Rose.Words.Word_64;
-               Started : constant Rose.Words.Word_64 := Rose.Clock.Monotonic;
+               Started   : constant Rose.Words.Word_64 :=
+                 Rose.Clock.Monotonic;
+               Breakdown : constant Boolean :=
+                 Can_Time and then not Petal.Timing.Is_Timing;
             begin
+               if Breakdown then
+                  Petal.Timing.Start (Accounting_Cap);
+               end if;
                Run (Line (Words (1).Last + 1 .. Line'Last));
-               Ada_Text_IO.Put_Line
-                 ("took " & Seconds_Image (Rose.Clock.Monotonic - Started));
+               declare
+                  Took : constant Rose.Words.Word_64 :=
+                    Rose.Clock.Monotonic - Started;
+               begin
+                  if Breakdown then
+                     Petal.Timing.Finish;
+                  end if;
+                  Ada_Text_IO.Put_Line ("took " & Seconds_Image (Took));
+               end;
             end;
          end if;
          return;

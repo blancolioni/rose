@@ -49,3 +49,13 @@ rose.interfaces.core.statistics.totals 9 stored rose.interfaces.core.units.bytes
 rose.interfaces.core.statistics.totals 10 regions natural
 rose.interfaces.core.statistics.totals 11 read rose.interfaces.core.units.bytes
 rose.interfaces.core.statistics.totals 12 written rose.interfaces.core.units.bytes
+rose.interfaces.core.timings.stage_timing 1 stage natural
+rose.interfaces.core.timings.stage_timing 2 name string
+rose.interfaces.core.timings.stage_timing 3 real rose.interfaces.core.units.duration
+rose.interfaces.core.timings.stage_timing 4 cpu rose.interfaces.core.units.duration
+rose.interfaces.core.timings.stage_timing 5 calls natural
+rose.interfaces.core.timings.stage_timing 6 read_faults natural
+rose.interfaces.core.timings.stage_timing 7 write_faults natural
+rose.interfaces.core.timings.stage_timing 8 execute_faults natural
+rose.interfaces.core.timings.stage_timing 9 served rose.interfaces.core.units.duration
+rose.interfaces.core.timings.stage_timing 10 served_by string
