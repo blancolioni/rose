@@ -189,6 +189,7 @@ package body Session_Run is
             Installed_Service => Packages_Cap,
             Sink_Service     => Sink_Cap,
             Window_Service   => Windows_Cap,
+            Accounting_Service => Rose.Capabilities.Null_Capability,
             User             => User_Cap,
             Startup          => Startup_Name.all,
             Interactive      => Interactive_Flag,

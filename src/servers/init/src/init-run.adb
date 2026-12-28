@@ -871,6 +871,17 @@ package body Init.Run is
               (Console_Stream_Cap, "init: hold_timer did not start" & NL);
          end if;
 
+         --  Accounts, which a command's processes and the servers that
+         --  serve them are charged to (ADR 0081; #2365).
+
+         if not Init.Self_Tests.Accounting_Test
+           (Find_Cap        => Find_Cap,
+            Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: accounting test failed" & NL);
+         end if;
+
          --  A persistent holder of bytes from the random driver, which
          --  says after a restore whether the driver refused to read until
          --  it was seeded again, and whether its bytes differ (#1877).

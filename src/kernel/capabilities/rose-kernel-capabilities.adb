@@ -1,3 +1,4 @@
+with Rose.Kernel.Capabilities.Account;
 with Rose.Kernel.Capabilities.Arch;
 with Rose.Kernel.Capabilities.Boot;
 with Rose.Kernel.Capabilities.Copy;
@@ -67,6 +68,8 @@ package body Rose.Kernel.Capabilities is
            ("invoke", Cap, Params.all);
       end if;
       case Cap.Header.Cap_Type is
+         when Account_Cap =>
+            Handlers.Account.Handle (Cap, Params);
          when Arch_Cap =>
             Handlers.Arch.Handle (Cap, Params);
          when Boot_Cap =>

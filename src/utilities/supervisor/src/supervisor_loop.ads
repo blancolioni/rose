@@ -23,6 +23,7 @@ package Supervisor_Loop is
       Random   : Rose.Capabilities.Capability;
       Packages : Rose.Capabilities.Capability;
       Sink     : Rose.Capabilities.Capability;
+      Accounting : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -41,7 +42,9 @@ package Supervisor_Loop is
    --  packages server's Packages.Installed view of the system's layer,
    --  which petal binds packages' library and state roles from (ADR
    --  0077, section 2; #2078), or null, its Entropy.Sink, for the
-   --  Entropy.Sink_Service role (#1875), or null, and auth.
+   --  Entropy.Sink_Service role (#1875), or null, the kernel cap that
+   --  makes accounts, for petal's Processes.Accounting_Service (ADR 0081,
+   --  section 5; #2365), or null, and auth.
    --  Sessions is the console's
    --  Session_Console, which is given each session's caps so that it can
    --  open windows for it (#586), or null. Lock is the lock process's

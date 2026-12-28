@@ -664,6 +664,23 @@ package body Rose.Kernel.Processes is
       end if;
    end Cap_Type;
 
+   --------------------
+   -- Charge_Account --
+   --------------------
+
+   procedure Charge_Account
+     (Pid     : Process_Id;
+      Account : Rose.Kernel.Accounts.Account_Reference)
+   is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if not P.Charging then
+         P.Charged_Before := P.Account;
+         P.Charging := True;
+      end if;
+      P.Account := Account;
+   end Charge_Account;
+
    -----------------
    -- Charge_Tick --
    -----------------
@@ -1140,6 +1157,8 @@ package body Rose.Kernel.Processes is
       Proc.Serving_Account := Rose.Kernel.Accounts.No_Account;
       Proc.Serving_Endpoint := 0;
       Proc.Queued_Account := Rose.Kernel.Accounts.No_Account;
+      Proc.Charging := False;
+      Proc.Charged_Before := Rose.Kernel.Accounts.No_Account;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
@@ -5792,6 +5811,20 @@ package body Rose.Kernel.Processes is
    begin
       Entry_Of (Process).Flags (Trace) := True;
    end Start_Trace;
+
+   -------------------
+   -- Stop_Charging --
+   -------------------
+
+   procedure Stop_Charging (Pid : Process_Id) is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if P.Charging then
+         P.Account := P.Charged_Before;
+         P.Charged_Before := Rose.Kernel.Accounts.No_Account;
+         P.Charging := False;
+      end if;
+   end Stop_Charging;
 
    ------------------
    -- Stop_Serving --

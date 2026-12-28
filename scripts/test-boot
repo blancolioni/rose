@@ -140,6 +140,16 @@ fi
 grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
     || fail "init's zones test did not finish"
 
+# Init charges itself to an account while it launches echo, and checks
+# what the account was charged, served time included (ADR 0081; #2365).
+grep "accounting test:" "$CONSOLE" | tail -1
+if grep -q "accounting test: .*: FAIL" "$CONSOLE"; then
+    grep "accounting test: .*: FAIL" "$CONSOLE"
+    fail "init's accounting test failed"
+fi
+grep -q "accounting test: a released account can't be charged: ok" \
+    "$CONSOLE" || fail "init's accounting test did not finish"
+
 # Init checks the system's packages against the registry during the
 # install (ADR 0077, section 2; #2192), and installs the test package, and
 # refuses broken copies of it (#2193).
