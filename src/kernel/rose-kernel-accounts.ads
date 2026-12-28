@@ -1,3 +1,4 @@
+with Rose.Account_Readings;
 with Rose.Objects;
 with Rose.Words;
 
@@ -15,8 +16,14 @@ package Rose.Kernel.Accounts is
    --  Accounts at once (ADR 0081, section 5).
 
    Max_Served   : constant := 16;
-   --  Served-time entries in an account, besides the one for the rest
-   --  (ADR 0081, section 3).
+   --  Served-time entries that reading an account gives, besides the one
+   --  for the rest (ADR 0081, section 3): the largest.
+
+   Max_Tracked  : constant := 2 * Max_Served;
+   --  Served-time entries that an account keeps. When they are all in use
+   --  and another endpoint is served, the smallest goes to the rest, so
+   --  that the largest stay, and no endpoint's time is counted as
+   --  another's (#2365).
 
    type Account_Reference is private;
    --  An account and its generation, so that a reference to an account
@@ -25,6 +32,23 @@ package Rose.Kernel.Accounts is
    No_Account : constant Account_Reference;
 
    function Is_Valid (Account : Account_Reference) return Boolean;
+   --  True if Account refers to an account in use.
+
+   function To_Object_Id
+     (Account : Account_Reference)
+      return Rose.Objects.Object_Id;
+   --  The payload of a cap to Account.
+
+   function From_Object_Id
+     (Id : Rose.Objects.Object_Id)
+      return Account_Reference;
+   --  The account that a cap's payload refers to, which may not be valid.
+
+   procedure Read
+     (Account : Account_Reference;
+      Reading : out Rose.Account_Readings.Account_Reading);
+   --  Account's counts, or zeros if it isn't valid. Its served time is
+   --  the Max_Served largest entries, largest first, and the rest.
    --  True if Account refers to an account in use.
 
    function Allocate return Account_Reference;

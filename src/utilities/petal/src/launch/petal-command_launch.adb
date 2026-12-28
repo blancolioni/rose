@@ -138,6 +138,11 @@ package body Petal.Command_Launch is
    --  The random driver's Entropy.Sink, for the Entropy.Sink_Service
    --  role (#1875), or null.
 
+   Accounting_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The kernel cap that makes accounts (ADR 0081, section 5; #2365), or
+   --  null.
+
    Stats_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
@@ -1052,6 +1057,15 @@ package body Petal.Command_Launch is
             null;
       end;
    end Add_Secure_Scheme;
+
+   --------------
+   -- Can_Time --
+   --------------
+
+   function Can_Time return Boolean is
+   begin
+      return Accounting_Cap /= Rose.Capabilities.Null_Capability;
+   end Can_Time;
 
    ----------------
    -- Cancel_Job --
@@ -6181,6 +6195,15 @@ package body Petal.Command_Launch is
       return Seconds (Seconds'First + 1 .. Seconds'Last) & "."
         & Digits_6 (Digits_6'First + 2 .. Digits_6'Last) & " s";
    end Seconds_Image;
+
+   --------------------
+   -- Set_Accounting --
+   --------------------
+
+   procedure Set_Accounting (Service : Rose.Capabilities.Capability) is
+   begin
+      Accounting_Cap := Service;
+   end Set_Accounting;
 
    -------------------
    -- Set_Interrupt --

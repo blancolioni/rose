@@ -2,11 +2,14 @@ with System.Storage_Elements;
 
 with Rose.Words;
 
+with Rose.Account_Readings;
+
 with Rose.Devices;
 with Rose.Limits;
 with Rose.Cap_Readings;
 with Rose.Process_Readings;
 
+with Rose.Kernel.Accounts;
 with Rose.Kernel.Processes;
 with Rose.Kernel.Panic;
 
@@ -1124,6 +1127,69 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                  (Pid, First, Readings, Count, Next);
                Reply_With_Word (Params, Rose.Words.Word (Count));
                Rose.Invocation.Send_Word (Params.all, Next);
+            end;
+
+         when Create_Account_Endpoint =>
+            declare
+               use type Rose.Kernel.Accounts.Account_Reference;
+               use type Rose.Capabilities.Capability;
+               Account   : constant Rose.Kernel.Accounts.Account_Reference :=
+                             Rose.Kernel.Accounts.Allocate;
+               Caps      : Rose.Capabilities.Capability_Array (1 .. 4);
+               Endpoints : constant array (Caps'Range)
+                 of Rose.Objects.Endpoint_Index :=
+                   (Rose.Account_Readings.Read_Endpoint,
+                    Rose.Account_Readings.Release_Endpoint,
+                    Rose.Account_Readings.Charge_Endpoint,
+                    Rose.Account_Readings.Stop_Endpoint);
+            begin
+               if Account = Rose.Kernel.Accounts.No_Account then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Request_Would_Block);
+                  return;
+               end if;
+
+               Rose.Kernel.Processes.Create_Caps
+                 (Rose.Kernel.Processes.Current_Process_Id, Caps);
+
+               if Caps (Caps'First) = Rose.Capabilities.Null_Capability then
+                  Rose.Kernel.Accounts.Release (Account);
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Out_Of_Capabilities);
+                  return;
+               end if;
+
+               for Index in Caps'Range loop
+                  Rose.Kernel.Processes.Set_Cap
+                    (Pid    => Rose.Kernel.Processes.Current_Process_Id,
+                     Cap    => Caps (Index),
+                     Layout =>
+                       (Header  =>
+                          (Cap_Type =>
+                             Rose.Capabilities.Layout.Account_Cap,
+                           Endpoint => Endpoints (Index),
+                           others   => <>),
+                        Payload =>
+                          Rose.Kernel.Accounts.To_Object_Id (Account)));
+               end loop;
+
+               Params.all :=
+                 (Control =>
+                    (Flags  =>
+                       (Rose.Invocation.Reply => True,
+                        others                => False),
+                     others => <>),
+                  others  => <>);
+
+               --  Send_Cap sets Send_Caps with the first.
+
+               for Index in Caps'Range loop
+                  Rose.Invocation.Send_Cap (Params.all, Caps (Index));
+               end loop;
+
+               Rose.Kernel.Processes.Set_Current_State
+                 (Rose.Kernel.Processes.Current_Process_Id,
+                  Rose.Kernel.Processes.Ready);
             end;
 
          when others =>

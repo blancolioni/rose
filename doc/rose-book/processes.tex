@@ -392,6 +392,47 @@ rights: alice asked for System_Observer_Service (observe) with sudo: granted
 ...
 \end{lstlisting}
 
+\subsection{Accounts}
+\label{accounts}
+
+An account collects what a command causes, including the work that servers do for it (\adr{0081}).
+It is an object of the kernel's, which counts for the processes charged to it: their CPU time in cycles of the time-stamp counter, the calls they make, their page faults by access, and the cycles that other processes spend serving them.
+An observer sees each process on its own, and a server's counts are the total for everyone it served; an account follows one command into the servers.
+
+\begin{itemize}
+\item A process that is created while its creator is charged to an account, or serves one, is charged to it too.
+Exec and elf create a command's process while they serve petal's launch call, so the command is charged to the account petal was charged to, and so is everything it launches.
+\item A call with a reply capability carries the caller's account: the one it serves, or else the one it is charged to.
+The receiver serves that account until it replies, or receives again, and a call it makes meanwhile carries the account on.
+Its CPU time is its own, as before, and is also the account's served time, kept by the endpoint of the call that started the serving: the sixteen endpoints served longest, largest first, and the rest together.
+\item A page fault is a call to \code{mem} from the faulting process, for this rule, so \code{mem}'s work for it, and the store's and \code{ata}'s for \code{mem}, is the account's served time too.
+\item A send without a reply, such as a signal, carries no account.
+\end{itemize}
+
+The rule is approximate where serving isn't a call and its reply: a held call answered later, or work between calls, is charged to no one.
+The aim is to find where a command's time goes, not to bill for it.
+
+The kernel has 64 accounts, which a checkpoint doesn't save: after a restore, every account is gone, and its capabilities fail.
+Making one is the kernel capability \code{Processes.Accounting\_Service}, which init gives the supervisor and the supervisor gives petal (\issue{2365}).
+It replies with four account capabilities, whose endpoints are in \code{Rose.Account\_Readings}, or fails if all 64 are in use.
+
+\begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{An account's capabilities}\\
+\toprule
+\textbf{Endpoint} & \textbf{What it does} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Endpoint} & \textbf{What it does} \\
+\midrule
+\endhead
+Read & Fills a writable buffer with an \code{Account\_Reading}: cycles, calls, faults by access, and the served time by endpoint id \\
+Release & Frees the account; its capabilities fail after this \\
+Charge & Charges the caller to the account, for a span of its own work, such as petal's launch of a stage \\
+Stop & Charges the caller again to what it was charged to before \code{Charge} \\
+\bottomrule
+\end{longtable}
+
 \section{Example}
 \label{_example}
 

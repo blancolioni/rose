@@ -6,7 +6,7 @@ package body Rose.Kernel.Accounts is
 
    type Account_Index is range 1 .. Max_Accounts;
 
-   type Served_Index is range 1 .. Max_Served;
+   type Served_Index is range 1 .. Max_Tracked;
 
    type Served_Entry is
       record
@@ -26,7 +26,7 @@ package body Rose.Kernel.Accounts is
          Write_Faults   : Rose.Words.Word_64 := 0;
          Execute_Faults : Rose.Words.Word_64 := 0;
          Served         : Served_Array;
-         Served_Count   : Natural range 0 .. Max_Served := 0;
+         Served_Count   : Natural range 0 .. Max_Tracked := 0;
          Other_Served   : Rose.Words.Word_64 := 0;
       end record;
 
@@ -121,12 +121,32 @@ package body Rose.Kernel.Accounts is
          end if;
       end loop;
 
-      if Item.Served_Count < Max_Served then
+      if Item.Served_Count < Max_Tracked then
          Item.Served_Count := Item.Served_Count + 1;
          Item.Served (Served_Index (Item.Served_Count)) :=
            (Endpoint => Endpoint, Cycles => Cycles);
       else
-         Item.Other_Served := Item.Other_Served + Cycles;
+
+         --  The smallest entry's time goes to the rest, and Endpoint
+         --  takes its place, so that one served often in small spans,
+         --  as mem's Page_Fault is, still gets an entry.
+
+         declare
+            Smallest : Served_Index := Served_Index'First;
+         begin
+            for Index in Item.Served'Range loop
+               if Item.Served (Index).Cycles
+                 < Item.Served (Smallest).Cycles
+               then
+                  Smallest := Index;
+               end if;
+            end loop;
+
+            Item.Other_Served :=
+              Item.Other_Served + Item.Served (Smallest).Cycles;
+            Item.Served (Smallest) :=
+              (Endpoint => Endpoint, Cycles => Cycles);
+         end;
       end if;
    end Charge_Served;
 
@@ -190,6 +210,21 @@ package body Rose.Kernel.Accounts is
         and then Reference_Of (Index) = Account;
    end Find;
 
+   --------------------
+   -- From_Object_Id --
+   --------------------
+
+   function From_Object_Id
+     (Id : Rose.Objects.Object_Id)
+      return Account_Reference
+   is
+      use type Rose.Objects.Object_Id;
+   begin
+      return (if Id > Rose.Objects.Object_Id (Rose.Words.Word_32'Last)
+              then No_Account
+              else Account_Reference (Id));
+   end From_Object_Id;
+
    --------------
    -- Is_Valid --
    --------------
@@ -199,6 +234,75 @@ package body Rose.Kernel.Accounts is
    begin
       return Account /= No_Account and then Find (Account, Index);
    end Is_Valid;
+
+   ----------
+   -- Read --
+   ----------
+
+   procedure Read
+     (Account : Account_Reference;
+      Reading : out Rose.Account_Readings.Account_Reading)
+   is
+      Index : Account_Index;
+   begin
+      Reading := (Served => (others => (0, 0)), others => 0);
+
+      if Account = No_Account or else not Find (Account, Index) then
+         return;
+      end if;
+
+      declare
+         Item : Account_Record renames Accounts (Index);
+      begin
+         Reading.Cycles := Item.Cycles;
+         Reading.Calls := Item.Calls;
+         Reading.Read_Faults := Item.Read_Faults;
+         Reading.Write_Faults := Item.Write_Faults;
+         Reading.Execute_Faults := Item.Execute_Faults;
+         Reading.Other_Served := Item.Other_Served;
+
+         --  The largest entries, largest first, and the others in the
+         --  rest.
+
+         declare
+            Taken : array (Served_Index) of Boolean := (others => False);
+            Count : constant Natural :=
+                      Natural'Min (Item.Served_Count, Max_Served);
+         begin
+            for Position in 1 .. Count loop
+               declare
+                  Largest : Served_Index := Served_Index'First;
+                  Found   : Boolean := False;
+               begin
+                  for I in 1 .. Served_Index'Base (Item.Served_Count) loop
+                     if not Taken (I)
+                       and then (not Found
+                                 or else Item.Served (I).Cycles
+                                   > Item.Served (Largest).Cycles)
+                     then
+                        Largest := I;
+                        Found := True;
+                     end if;
+                  end loop;
+                  Taken (Largest) := True;
+                  Reading.Served (Position) :=
+                    (Endpoint =>
+                       Rose.Words.Word_64 (Item.Served (Largest).Endpoint),
+                     Cycles   => Item.Served (Largest).Cycles);
+               end;
+            end loop;
+
+            for I in 1 .. Served_Index'Base (Item.Served_Count) loop
+               if not Taken (I) then
+                  Reading.Other_Served :=
+                    Reading.Other_Served + Item.Served (I).Cycles;
+               end if;
+            end loop;
+
+            Reading.Served_Count := Rose.Words.Word_64 (Count);
+         end;
+      end;
+   end Read;
 
    -------------
    -- Release --
@@ -211,5 +315,14 @@ package body Rose.Kernel.Accounts is
          Accounts (Index).In_Use := False;
       end if;
    end Release;
+
+   ------------------
+   -- To_Object_Id --
+   ------------------
+
+   function To_Object_Id
+     (Account : Account_Reference)
+      return Rose.Objects.Object_Id
+   is (Rose.Objects.Object_Id (Account));
 
 end Rose.Kernel.Accounts;

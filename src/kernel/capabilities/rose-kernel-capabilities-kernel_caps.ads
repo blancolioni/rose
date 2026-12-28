@@ -178,6 +178,12 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  which maps each restored cap to a boot server by them (ADR 0080).
    --  Only restore has this cap.
 
+   Create_Account_Endpoint : constant Rose.Objects.Endpoint_Index := 34;
+   --  Make an account (ADR 0081; #2365), and reply with its four caps,
+   --  as Rose.Account_Readings says, or fail with Request_Would_Block if
+   --  all the kernel's accounts are in use. This is the role
+   --  Processes.Accounting_Service, which init gives the supervisor.
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);
