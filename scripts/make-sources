@@ -5,7 +5,7 @@
 Rose.Core: library/rose/core/florist/settings/sources.
 
     make-sources settings --output DIR --files FILE
-                 [--release KEY...] [--nightly KEY]
+                 [--release KEY...] [--nightly KEY] [--test KEY]
 
 writes the settings below DIR, the generated library, and the library
 paths that it wrote in FILE, one to a line. It removes what an earlier
@@ -13,14 +13,17 @@ run wrote first. With --release, the sources are the Rose project's
 own, rose, signed by each release key KEY (keys/*.public). With
 --nightly, they are rose-nightly, signed by the nightly key KEY, with a
 longest age of seven days, and then rose, if --release names keys as
-well. With neither, there are none: an ordinary build installs no
-sources.
+well. With --test, which neither may be given with, it is fixture,
+signed by the test key KEY, at the boot tests' HTTP fixture: an ordinary
+build lists it, for its tests alone (#2390), and its lines in the
+install list are test_only. With none, there are none.
 
     make-sources list INSTALL_LIST FILE OUTPUT
 
 writes OUTPUT, the install list that the build installs: INSTALL_LIST,
 with a library line for each path in FILE before the first package
-line, since a package's lines come last.
+line, since a package's lines come last. A line of FILE is a path, and
+then " test_only" for a test source's.
 
 Each KEY is a public key file, as make-package-key writes it. Run it from
 the top of the tree."""
@@ -46,6 +49,7 @@ SETTINGS = PACKAGE_DIR + "/florist/settings/sources"
 ROSE_URL = "http://rose-os.org/packages/"
 NIGHTLY_URL = "http://rose-os.org/nightly/packages/"
 NIGHTLY_LONGEST_AGE = "7"
+FIXTURE_URL = "http://10.0.2.100/source/"
 
 KEY_USES = ("test", "release", "nightly")
 NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*\Z")
@@ -111,7 +115,7 @@ def key_name(path):
 
 def settings(args):
     output = files = None
-    release, nightly = [], None
+    release, nightly, test = [], None, None
     i = 0
     while i < len(args):
         if args[i] == "--output" and i + 1 < len(args):
@@ -123,6 +127,9 @@ def settings(args):
         elif args[i] == "--nightly" and i + 1 < len(args):
             nightly = args[i + 1]
             i += 2
+        elif args[i] == "--test" and i + 1 < len(args):
+            test = args[i + 1]
+            i += 2
         elif args[i] == "--release":
             i += 1
             while i < len(args) and not args[i].startswith("--"):
@@ -132,6 +139,9 @@ def settings(args):
             fail("unknown argument " + args[i])
     if output is None or files is None:
         fail("settings wants --output DIR and --files FILE")
+    if test is not None and (release or nightly is not None):
+        fail("--test is for an ordinary build, without --release or "
+             "--nightly")
 
     leaves = {}       # path below SETTINGS -> text
     order = []
@@ -160,6 +170,8 @@ def settings(args):
             add_source("rose", ROSE_URL, release, "release")
     elif release:
         add_source("rose", ROSE_URL, release, "release")
+    elif test is not None:
+        add_source("fixture", FIXTURE_URL, [test], "test")
 
     if order:
         leaves["order"] = " ".join(order)
@@ -182,7 +194,8 @@ def settings(args):
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(files, "w", encoding="utf-8", newline="\n") as f:
-        f.write("".join(path + "\n" for path in written))
+        flags = " test_only" if test is not None else ""
+        f.write("".join(path + flags + "\n" for path in written))
     if order:
         print("make-sources: %s: %s" % (SETTINGS, " ".join(order)))
     else:
@@ -196,18 +209,21 @@ def install_list(args):
     with open(source, encoding="utf-8") as f:
         lines = f.read().split("\n")
     with open(files, encoding="utf-8") as f:
-        paths = [line for line in f.read().split("\n") if line]
+        paths = [line.split() for line in f.read().split("\n") if line]
 
     added = []
     if paths:
-        width = max(len(p) for p in paths) + 2
+        width = max(len(p[0]) for p in paths) + 2
         added = ["# The system's package sources (ADR 0077, section 7; "
                  "#2389), which",
                  "# florist reads: make-sources writes them for a release "
                  "or a nightly",
-                 "# build, and an ordinary build has none.",
+                 "# build, and an ordinary build has the test source "
+                 "fixture alone.",
                  ""]
-        added += [p.ljust(width) + "library  copy" for p in paths]
+        added += [p[0].ljust(width) + "  ".join(["library", "copy"]
+                                                 + p[1:])
+                  for p in paths]
         added += [""]
 
     first_package = None

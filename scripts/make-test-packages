@@ -30,6 +30,15 @@ and the three that test-boot gives florist (#2082, #2084):
         installs beside the first (#2084), with the command package-probe,
         from the executable --probe-2, whose metadata names major 2, and
         the file library/hello.txt; package-echo is major 1's alone
+    index-1, index-2, index-2-other, index-elsewhere, index-other-target
+        indexes, each with no versions, beside its signature by KEY in
+        <name>.signature, which init's packages test checks against the
+        packages server's records (#2390): of the source fixture, which
+        an ordinary build lists among the system's sources with the test
+        key (make-sources --test), for this tree's series and TARGET,
+        with sequence numbers 1 and 2, then 2 again with other bytes; of
+        the source elsewhere, which isn't the system's; and of fixture
+        for the other target
 
 The other key is made, as a test key, if it isn't there. KEY and the
 other key are private keys, as make-package-key makes them. Run it from
@@ -40,7 +49,18 @@ import os
 import shutil
 import subprocess
 import sys
+import importlib.util
+import re
 import zipfile
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+pf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pf)
 
 PACKAGE = "Rose.Core.Package_Test"
 VERSION = "1.0.0"
@@ -48,6 +68,7 @@ ARCHIVE = "rose-core-package-test-1.0.0.zip"
 HELLO = b"hello from a package\n"
 WORK = "build/package-test"
 TARGETS = ("i686", "x86_64")
+VERSION_FILE = "src/base/rose-version.ads"
 
 
 def fail(message):
@@ -80,6 +101,51 @@ def change_entry(source, target):
             new.writestr(info, data)
         if not changed:
             fail("%s has no library/hello.txt" % source)
+
+
+def tree_series():
+    """This tree's series, as make-package gives it."""
+    with open(VERSION_FILE, encoding="utf-8") as f:
+        text = f.read()
+    parts = []
+    for name in ("Version_Major", "Version_Minor"):
+        m = re.search(name + r"\s*:\s*constant\s*:=\s*([0-9]+);", text)
+        if not m:
+            fail("no %s in %s" % (name, VERSION_FILE))
+        parts.append(m.group(1))
+    return ".".join(parts)
+
+
+def make_indexes(directory, key_path, target):
+    """The fixture source's indexes (#2390). An index is signed by a
+    release or nightly key, and make-index and sign_index refuse a test
+    key, so these are signed here: the signature is the key's id, r and
+    s, as sign_index makes it, and deterministic, so the same tree makes
+    the same files."""
+    key = pf.read_key(key_path)
+    series = tree_series()
+    other_target = [t for t in TARGETS if t != target][0]
+    for name, source, index_target, sequence, published in (
+            ("index-1", "fixture", target, 1, "2027-01-01T00:00:00Z"),
+            ("index-2", "fixture", target, 2, "2027-01-02T00:00:00Z"),
+            ("index-2-other", "fixture", target, 2, "2027-01-03T00:00:00Z"),
+            ("index-elsewhere", "elsewhere", target, 1,
+             "2027-01-01T00:00:00Z"),
+            ("index-other-target", "fixture", other_target, 3,
+             "2027-01-04T00:00:00Z")):
+        data = pf.Index(source, series, index_target, sequence,
+                        published).text().encode("ascii")
+        _, problems = pf.parse_index(data)
+        if problems:
+            fail("%s: %s" % (name, "; ".join(problems)))
+        r, s = pf.sign(key.private, data)
+        signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+        if pf.index_signature_problem(data, signature, [key]):
+            fail(name + ": its signature doesn't verify")
+        with open(os.path.join(directory, name), "wb") as f:
+            f.write(data)
+        with open(os.path.join(directory, name + ".signature"), "wb") as f:
+            f.write(signature)
 
 
 def main():
@@ -167,6 +233,8 @@ def main():
         check=True)
     shutil.copyfile(os.path.join(WORK, "major-2", major_2),
                     os.path.join(args.directory, major_2))
+
+    make_indexes(args.directory, args.key, args.target)
 
 
 if __name__ == "__main__":
