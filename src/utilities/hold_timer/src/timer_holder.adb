@@ -2,6 +2,7 @@ with Ada.Text_IO;
 
 with Rose.Server;
 with Rose.System_Calls;
+with Rose.Timer_Waits;
 
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Processes.Restorable.Server;
@@ -14,7 +15,13 @@ package body Timer_Holder is
    Interval : constant := 2_000;
    --  Milliseconds from one expiry to the next.
 
-   Timer_Bit : constant := 8;
+   Long_Wait : constant := 86_400_000;
+   --  A day, in milliseconds: longer than any test runs, so that a
+   --  checkpoint is taken while the wait goes on, and it ends only at a
+   --  restore (#2440).
+
+   Timer_Bit : constant := 9;
+   --  Rose.Timer_Waits has bit 8.
 
    Context : Rose.Server.Server_Context;
 
@@ -44,8 +51,9 @@ package body Timer_Holder is
    --  True from a restore until the next expiry.
 
    procedure On_Timer;
-   --  The timer fired: set it again, and if the process has been
-   --  restored since the last expiry, say so.
+   --  The timer fired: if the process has been restored since the last
+   --  expiry, say so. Then wait for a day in Rose.Timer_Waits, which a
+   --  restore ends, and say that it did.
 
    procedure Set_Timer;
    --  Set the timer for Interval milliseconds from now.
@@ -99,13 +107,22 @@ package body Timer_Holder is
          Handle := Rose.Capabilities.Null_Capability;
       end if;
 
-      Set_Timer;
-
       if Waiting then
          Waiting := False;
          Ada.Text_IO.Put_Line
            ("hold_timer: restored: the timer fired after the restore");
       end if;
+
+      --  Wait in Rose.Timer_Waits, on a receive on Signal's endpoint
+      --  alone, as usb-uhci waits in a transfer. The timer loses this
+      --  timer at a restore, and the restore notice can't reach this
+      --  receive, so only the kernel's Restored bit ends the wait
+      --  (#2440). Restored then sets the timer again, and On_Timer
+      --  comes back here.
+
+      Rose.Timer_Waits.Wait (Timer, Long_Wait);
+      Ada.Text_IO.Put_Line
+        ("hold_timer: restored: a wait for the timer ended at the restore");
    end On_Timer;
 
    --------------

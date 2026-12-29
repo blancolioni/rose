@@ -17,7 +17,10 @@ package Rose.Timer_Waits is
       Milliseconds : Rose.Words.Word);
    --  Set a timer of Milliseconds, and return when it fires. The timer
    --  signals a cap for Wait_Bit (ADR 0006, section 7), so the expiry
-   --  isn't lost even if it comes before Wait receives. Raises
+   --  isn't lost even if it comes before Wait receives. Return early if
+   --  the process is restored while it waits: the timer is a boot
+   --  module, which loses its timers at every restore (#1378), and the
+   --  kernel gives a restored process the Restored bit (#2440). Raises
    --  Program_Error if the program has no Create_Signal cap, or no
    --  Create_Endpoint cap.
 

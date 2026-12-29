@@ -1,5 +1,6 @@
 with Rose.Capabilities;
 with Rose.Invocation;
+with Rose.Signals;
 with Rose.System_Calls.Server;
 
 with Rose.Interfaces.Caps.Cap;
@@ -59,7 +60,9 @@ package body Rose.Timer_Waits is
             Rose.System_Calls.Invoke_Capability (Params);
             exit when not Params.Control.Flags (Rose.Invocation.Error)
               and then Params.Control.Flags (Rose.Invocation.Send_Words)
-              and then (Params.Data (0) and 2 ** Wait_Bit) /= 0;
+              and then (Params.Data (0)
+                          and (2 ** Wait_Bit
+                               or 2 ** Rose.Signals.Restored_Signal)) /= 0;
          end loop;
 
          --  The timer forgets a timer that has fired, so the cap for

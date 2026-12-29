@@ -3,7 +3,9 @@ with Rose.Capabilities;
 package Timer_Holder is
 
    --  Keep a timer set across a restore, and say each time the process
-   --  is restored whether the timer fires again (#1378).
+   --  is restored whether the timer fires again (#1378). Between
+   --  expiries, wait in Rose.Timer_Waits, which only a restore ends, and
+   --  say when it does (#2440).
 
    procedure Create_Server
      (Create_Signal : Rose.Capabilities.Capability;
