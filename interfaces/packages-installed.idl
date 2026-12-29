@@ -12,6 +12,24 @@
 
 interface Packages.Installed : Commands.Lookup is
 
+   procedure Check_Index
+     (Index     : interface Files.File;
+      Signature : interface Files.File);
+   --  Check Index, an index of one of the system's sources for the
+   --  running series and target, with Signature, its index.signature,
+   --  and record it (ADR 0077, section 7; #2390). The packages server
+   --  keeps, for each of the system's sources, series and target, the
+   --  sequence number and the SHA-256 of the newest index that anyone
+   --  has checked, so that no user is handed an index older than one
+   --  that anyone on the system has read. Index must be well formed and
+   --  from a source of the system's (in the settings below
+   --  //library/rose/core/florist/settings/sources), and Signature must
+   --  be by one of that source's keys, so that no one can record a
+   --  number that the source never published. It fails, and records
+   --  nothing, if any of that doesn't hold, if Index's sequence number
+   --  is lower than the one recorded, or if it is the same and Index's
+   --  bytes aren't. A user's own sources are florist's to check.
+
    function Installed_At
      (Position : Positive)
      return String;
