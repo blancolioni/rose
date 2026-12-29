@@ -1,0 +1,11 @@
+create-endpoint
+register-interrupt 35       # COM2, IRQ 3
+port-in-8          760 762  # COM2's data, IER and IIR
+port-out-8         761 764  # COM2's IER, FCR, LCR and MCR
+boot-tag           1        # the kernel's command line: serial-input
+# The installer gives the console after these caps (requires_console),
+# and the launch call input's Input_Sources (requires_input_sources).
+# serial-input is a command, so they come after its Process cap and its
+# own endpoint. The console writes COM2's data port and reads its line
+# status (serial-console, #904); init lets a port's reader and its writer
+# be different processes, so they share the data port (#2378).

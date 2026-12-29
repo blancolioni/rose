@@ -83,6 +83,7 @@ A boot tag capability reads that tag from what the boot loader reported, such as
 
 \code{init} gives each program the hardware it needs from its root capabilities, through \code{Init.Grants}.
 It records which program each port, interrupt and device page has gone to, and refuses it to any other.
+A port is recorded for reading and for writing apart, so one program can read a port that another writes: the persistent console writes COM2's data port for \code{serial-console}, and \code{serial-input} reads it (\issue{2378}).
 The framebuffer's pages are recorded as device pages, so a program that has the framebuffer has all of them.
 A boot server is recorded by its object id, and an installed program by a number \code{init} gives it.
 The boot console's screen and cursor ports are given to nobody, so they are not recorded, because the persistent console takes the screen over from the boot console (see Section~\ref{handing-over-the-console}).
@@ -253,7 +254,7 @@ pci-interrupt                # its interrupt
 \item \code{pci-interrupt} gives a capability for the device's interrupt.
 \end{itemize}
 
-The ports and the pages are granted as \code{port-in-8} and \code{framebuffer} are, so another program can't have them, and the ports, the pages and the interrupt are for the device that the last \code{pci-device} or \code{pci-class} request gave.
+The ports and the pages are granted as \code{port-in-8}, \code{port-out-8} and \code{framebuffer} are, so another program can't have them in the same direction, and the ports, the pages and the interrupt are for the device that the last \code{pci-device} or \code{pci-class} request gave.
 A device is given to one driver, however it is asked for: init records each device by its bus, slot and function, which \code{Location} on \code{Devices.PCI\_Device} gives.
 A driver for several devices of a kind repeats its requests for INDEX 0, 1 and so on; on a machine with fewer, init refuses the requests for the devices that aren't there, and their slots are empty.
 A memory BAR is mapped as the framebuffer is, at an address in the device window that the driver chooses, but uncached: a read of a register must reach the device every time, and a write must reach it at once and in order.
@@ -296,6 +297,11 @@ Escape sequences are left out, so the copy is plain text, and the kernel's log s
 The boot tests choose that entry, and read every result from QEMU's file for COM2 rather than from the screen, which scrolls past lines between two looks at it.
 The install media's test install that keeps the framebuffer has \code{serial-console} too, so \code{surface-console} copies in the same way, and \code{scripts/test-screen} adds it to the disk's entry when it boots the installed system (\issue{1830}).
 Without the argument, nothing is copied: a serial port takes about 11 KB a second, which would slow every redraw.
+
+\label{serial-input}%
+Every entry with \code{serial-console} has \code{serial-input} too, which has \code{serial-input} take keys from COM2 (\issue{2378}; see Section~\ref{_serial_input}).
+So a test sends its commands on COM2, and reads what they write there, and only the tests of the keyboard depend on keys not being lost.
+Without the argument, \code{serial-input} leaves the port alone, so an ordinary boot never takes keys from a serial line.
 
 \subsection{Writing the boot loader}
 \label{writing-the-boot-loader}

@@ -639,6 +639,15 @@ package body Init.Run is
               (Console_Stream_Cap, "init: dma test failed" & NL);
          end if;
 
+         --  Ports claimed for reading and for writing apart (#2378).
+
+         if not Init.Self_Tests.Ports_Test
+           (Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: ports test failed" & NL);
+         end if;
+
          --  The caps a process holds, for observing it (ADR 0054,
          --  section 3; #1266).
 

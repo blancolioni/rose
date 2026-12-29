@@ -133,6 +133,14 @@ usb                drivers  launch  provides_usb requires_console
 
 usb-hid            drivers  launch  requires_usb requires_input_sources is_command
 
+# Keys from the second serial port, COM2, for the boot tests (#2378):
+# serial-input reads it on a boot whose command line has serial-input,
+# and adds a source to input for what it reads. On any other boot it is
+# idle. Its install cap is the console (requires_console), and its launch
+# call gives it input's Input_Sources (requires_input_sources).
+
+serial-input       drivers  launch  requires_console requires_input_sources is_command
+
 # The USB sticks (ADR 0070, #1780): usb-storage registers with usb for
 # the bulk-only SCSI interface, and serves each stick it takes as a block
 # array, which it rescinds when the stick goes. Its install caps are the

@@ -335,12 +335,12 @@ It doesn't echo the keys; the console does.
 
 Every keyboard and mouse in one \code{Input\_Controller} (\issue{1777}, \adr{0070}, section 7).
 The screen and \code{vga-console} read \code{input}, not the processes that drive the keyboards, so that keys and the pointer's movement from each of them reach the same place.
-Its sources are \code{ps2}, which it listens to, and the USB keyboards and mice, which \code{usb-hid} adds through its \code{Input\_Sources} and releases when they go (\issue{1779}).
+Its sources are \code{ps2}, which it listens to, the USB keyboards and mice, which \code{usb-hid} adds through its \code{Input\_Sources} and releases when they go (\issue{1779}), and \code{serial-input}, on a boot whose command line has \code{serial-input} (\issue{2378}).
 
 \begin{description}
 \item[{Provides}] \code{Input\_Controller}, published, as \code{ps2} does: \code{Add\_Listener} and \code{Add\_Pointer\_Listener} each register one listener, the first, since a second would see every key typed; the \code{Event\_Listener} and \code{Pointer\_Listener} that it registers with \code{ps2}; \code{Input\_Sources}, its second result, whose \code{Add\_Source} returns an \code{Input\_Listener} for a new source; and its \code{Replaceable}.
 \item[{Requests}] \code{create-endpoint}; and, from \code{restore}, \code{ps2}'s \code{Input\_Controller} (the flag \code{requires\_input\_controller}).
-\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}; and \code{usb-hid}, whose launch call gives it the \code{Input\_Sources} (\code{provides\_input\_sources} and \code{requires\_input\_sources}).
+\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}; and \code{usb-hid} and \code{serial-input}, whose launch calls give them the \code{Input\_Sources} (\code{provides\_input\_sources} and \code{requires\_input\_sources}).
 \end{description}
 
 \code{input} passes each key and each movement on as it comes: the source has already turned it into a key with its modifiers, with its own keyboard's state, so Shift held on one keyboard doesn't change the keys of another.
@@ -440,6 +440,29 @@ It keeps up to eight devices, of either kind, at once; it declines a ninth.
 
 A restore resets every device, so \code{usb} tells \code{usb-hid} that each it held has gone, and offers it each one found again: each keyboard and mouse comes back as a new source, and no key is held (\adr{0070}, section 5). When it is restored, \code{usb-hid} stops every repeat at once, since \code{timer} has lost its timers, and takes \code{usb}'s events, in case a signal was lost.
 With \code{self-tests} on the kernel's command line, as at a test install, it says on the console when a keyboard's first key comes, and what a mouse's first six reports hold, for the boot test, which types on the USB keyboard and moves the USB mouse through QEMU's QMP (\code{scripts/qemu-usb-input.py}).
+
+\subsection{\code{serial-input}}
+\label{_serial_input}
+
+Keys from the second serial port, COM2, for the boot tests (\issue{2378}).
+It is a command, \code{Rose.Core.Serial\_Input}, which every install launches once, after \code{input} and the console.
+On a boot whose kernel command line has \code{serial-input} (see Section~\ref{serial-input}) it adds a source to \code{input}, turns on COM2's interrupt for a received byte, and says on the console that it is reading COM2; on any other boot it turns the interrupt off and is idle.
+
+\begin{description}
+\item[{Provides}] a source in \code{input}; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}; \code{register-interrupt 35}, IRQ 3; \code{port-in-8 760 762}, the received byte, IER and IIR; \code{port-out-8 761 764}, IER to MCR; and \code{boot-tag 1}, the kernel's command line. Its install cap then is the console (\code{requires\_console}), and \code{input}'s \code{Input\_Sources} comes in its launch call (\code{requires\_input\_sources}).
+\item[{Used by}] the restore, which calls its \code{Restorable}, and nothing else.
+\end{description}
+
+The persistent console writes COM2's data port and reads its line status, for \code{serial-console}; \code{serial-input} reads the data port, and IIR to know whether a byte is waiting, so the two never read the same register.
+IRQ 3 is edge-triggered, so at each interrupt it reads bytes until IIR says that none is waiting.
+QEMU takes no more from the host until the guest has read the byte it holds, so a byte that comes while \code{serial-input} can't run, as in a checkpoint, waits on the host instead of being lost, which the PS/2 keyboard's queue can't do (\issue{2113}).
+
+Each character is a key, its code point (\code{Rose.Keys}), with no modifiers; the text is UTF-8.
+Carriage return and line feed are Enter, and a line feed straight after a carriage return adds nothing.
+Delete and Backspace are Backspace, Tab and Escape are themselves, and the other control characters are their letters with Control, so \code{\^{}U} clears a line.
+A restore resets the port, and the boot has a command line of its own, so when it is restored \code{serial-input} reads the command line again, and starts or stops reading.
+\code{input} keeps its sources through a restore, so the source it added serves every boot; if a key can't be sent through it, it adds another.
 
 \subsection{\code{usb-storage}}
 \label{_usb_storage}

@@ -42,14 +42,20 @@ package body Init.Grants is
    --  interface cap, unless another owner has it or there is no room: then
    --  the null cap.
 
-   Max_Grants : constant := 64;
+   Max_Grants : constant := 96;
    --  The drivers' ports, interrupts and pages, and those of init's
-   --  tests. 32 was too few once virtio_net had its card (#295).
+   --  tests. 32 was too few once virtio_net had its card (#295), and a
+   --  driver that reads and writes a range of ports has had two since
+   --  they were claimed by direction (#2378).
 
    type Grant_Kind is
-     (Port_Grant, Interrupt_Grant, Shared_Interrupt_Grant, Page_Grant);
+     (Port_In_Grant, Port_Out_Grant,
+      Interrupt_Grant, Shared_Interrupt_Grant, Page_Grant);
    --  A shared interrupt grant is a PCI device's interrupt line, which
-   --  other PCI drivers may have too (#1965).
+   --  other PCI drivers may have too (#1965). Ports are claimed for
+   --  reading and for writing apart, so a port's reader and its writer
+   --  can be different processes: the console writes COM2's data port
+   --  for serial-console, and serial-input reads it (#2378).
 
    function Conflicts (Held, Wanted : Grant_Kind) return Boolean
    is (if Held in Interrupt_Grant | Shared_Interrupt_Grant
@@ -616,7 +622,12 @@ package body Init.Grants is
    is
    begin
       if First > Last
-        or else not Claim (Port_Grant, Owner, First, Last)
+        or else not Claim
+          ((if Endpoint in Rose.Init_Capabilities.Port_In_Endpoint
+                         | Rose.Init_Capabilities.Port_In_Range_Endpoint
+            then Port_In_Grant
+            else Port_Out_Grant),
+           Owner, First, Last)
       then
          return Rose.Capabilities.Null_Capability;
       end if;

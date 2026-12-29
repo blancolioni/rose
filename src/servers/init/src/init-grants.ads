@@ -30,8 +30,10 @@ package Init.Grants is
       Last     : Rose.Words.Word)
       return Rose.Capabilities.Capability;
    --  A port cap for First .. Last, or the null cap if another owner has
-   --  any of those ports, or the kernel refuses.  Endpoint and Size are
-   --  from Rose.Init_Capabilities.
+   --  any of those ports in the same direction, or the kernel refuses.
+   --  Endpoint and Size are from Rose.Init_Capabilities: an in endpoint
+   --  claims the ports for reading, and an out endpoint for writing, so
+   --  one owner can read a port that another writes (#2378).
 
    function Interrupt
      (Owner  : Owner_Id;
