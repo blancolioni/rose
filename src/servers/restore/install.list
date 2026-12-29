@@ -535,6 +535,21 @@ rose/core/tests/rose-core-package-needs-test-1.0.0.zip    library  copy  test_on
 rose/core/tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_only
 rose/core/tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
 
+# The indexes of the test source fixture, which init's packages test
+# checks against the packages server's records (#2390): an ordinary
+# build lists fixture among the system's sources, with the test key.
+
+rose/core/tests/index-1                          library  copy  test_only
+rose/core/tests/index-1.signature                library  copy  test_only
+rose/core/tests/index-2                          library  copy  test_only
+rose/core/tests/index-2.signature                library  copy  test_only
+rose/core/tests/index-2-other                    library  copy  test_only
+rose/core/tests/index-2-other.signature          library  copy  test_only
+rose/core/tests/index-elsewhere                  library  copy  test_only
+rose/core/tests/index-elsewhere.signature        library  copy  test_only
+rose/core/tests/index-other-target               library  copy  test_only
+rose/core/tests/index-other-target.signature     library  copy  test_only
+
 # The site that the boot test serves with serve, and reads back with
 # copy (#1441).
 

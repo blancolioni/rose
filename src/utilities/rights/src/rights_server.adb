@@ -358,6 +358,11 @@ package body Rights_Server is
       Major : String)
       return Rose.Interfaces.Files.Directory.Directory_Object'Class;
 
+   overriding procedure Check_Index
+     (Item      : in out Packages_Grant;
+      Index     : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Signature : in out Rose.Interfaces.Files.File.File_Object'Class);
+
    overriding procedure Install
      (Item    : in out Packages_Grant;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class);
@@ -528,6 +533,20 @@ package body Rights_Server is
          raise Constraint_Error with "rights: the grant was revoked";
       end if;
    end Check;
+
+   -----------------
+   -- Check_Index --
+   -----------------
+
+   overriding procedure Check_Index
+     (Item      : in out Packages_Grant;
+      Index     : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Signature : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+   begin
+      Check (Item.Number);
+      Real_Packages.Check_Index (Index, Signature);
+   end Check_Index;
 
    ---------------------
    -- Clock_Admin_Cap --

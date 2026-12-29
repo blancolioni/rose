@@ -16,12 +16,15 @@ package body IsoFS.Directories is
    --  Directory records: one for each entry, with "." and "..", of every
    --  directory that has been read (#651).
 
-   Max_Files       : constant := 256;
+   Max_Files       : constant := 512;
    --  Every file opened, which keeps its entry: the install opens each
-   --  program's image and its .caps, if it has one (#2117), and then the
-   --  boot loader's files.
+   --  program's image and its .caps, if it has one (#2117), each library
+   --  file, and then the boot loader's files.
    --  64 ran out once trellis (#583) and virtio_net (#295) were both
-   --  installed, and boot.fat couldn't be opened.
+   --  installed, and boot.fat couldn't be opened; 256 ran out once the
+   --  install list had the fixture source and its indexes (#2390), and
+   --  the last library files, the packages and the boot loader couldn't
+   --  be.
    Max_Readers     : constant := 20;
 
    Block_Device : Rose.Interfaces.Storage.Block_Array.Client

@@ -133,7 +133,11 @@ PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     package-test-other-key.zip package-test-other-target.zip \
     rose-core-package-needs-test-1.0.0.zip \
     rose-core-package-missing-test-1.0.0.zip \
-    rose-core-package-test-2.0.0.zip
+    rose-core-package-test-2.0.0.zip \
+    index-1 index-1.signature index-2 index-2.signature \
+    index-2-other index-2-other.signature \
+    index-elsewhere index-elsewhere.signature \
+    index-other-target index-other-target.signature
 PACKAGE_OTHER_KEY=build/package-keys/other
 # $(call idl_version,FILE) is the Version that the package in the IDL
 # file FILE gives. A package's archive has its package's version, so that
@@ -212,10 +216,14 @@ RELEASE_KEYS=$(sort $(wildcard keys/*.public))
 # that the build installs, GENERATED_INSTALL_LIST. A release lists
 # rose, with the release keys. A nightly build, make NIGHTLY=yes
 # NIGHTLY_KEY=PATH, lists rose-nightly, with the nightly key in the
-# public key file PATH (#2087), and then rose. Other builds list none.
+# public key file PATH (#2087), and then rose. Other builds list the
+# boot tests' source fixture alone, with the test key, whose indexes
+# init's packages test checks (#2390).
 NIGHTLY ?= no
 NIGHTLY_KEY ?=
 FLORIST_SOURCES_FILES=build/florist-sources.files
+# Each line of FLORIST_SOURCES_FILES is a library path, and then
+# " test_only" for a test source's: cut takes the path.
 GENERATED_INSTALL_LIST=build/$(ARCH)/install.list
 ifeq ($(RELEASE),yes)
 FLORIST_SOURCES=--release $(RELEASE_KEYS)
@@ -223,7 +231,8 @@ else ifeq ($(NIGHTLY),yes)
 FLORIST_SOURCES=--nightly $(NIGHTLY_KEY) \
     $(if $(RELEASE_KEYS),--release $(RELEASE_KEYS))
 else
-FLORIST_SOURCES=
+FLORIST_SOURCES=--test $(PACKAGE_TEST_KEY).public
+FLORIST_SOURCES_KEY=$(PACKAGE_TEST_KEY).key
 endif
 FOR_SIGNING=build/packages-for-signing/$(ARCH)
 RELEASE_PACKAGES=build/release-packages/$(ARCH)
@@ -445,7 +454,7 @@ check-install-list: florist-sources
 	    $(FLORIST_SOURCES_FILES) $(GENERATED_INSTALL_LIST)
 	python3 ./scripts/check-install-list $(GENERATED_INSTALL_LIST) \
 	    $(INSTALL_FLAGS) "$(DRIVERS)" "$(UTILITIES)" \
-	    "$(LIBRARY) $(LIBRARY_GENERATED) $$(cat $(FLORIST_SOURCES_FILES))" \
+	    "$(LIBRARY) $(LIBRARY_GENERATED) $$(cut -d' ' -f1 $(FLORIST_SOURCES_FILES))" \
 	    "$(MEDIA_PACKAGE_NAMES)"
 
 install-list: $(INSTALL_DIR)/list
@@ -458,7 +467,7 @@ $(INSTALL_DIR)/list: florist-sources $(INSTALL_LIST) $(INSTALL_FLAGS) \
 	mkdir -p $(INSTALL_DIR)
 	cp $(GENERATED_INSTALL_LIST) $@
 
-florist-sources:
+florist-sources: $(FLORIST_SOURCES_KEY)
 	python3 ./scripts/make-sources settings \
 	    --output $(GENERATED_LIBRARY_DIR) --files $(FLORIST_SOURCES_FILES) \
 	    $(FLORIST_SOURCES)
@@ -1034,7 +1043,7 @@ library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED)) \
 	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
 	    cp $$f $(INSTALL_DIR)/library/$$f || exit 1; \
 	done
-	for f in $(LIBRARY_GENERATED) $$(cat $(FLORIST_SOURCES_FILES)); do \
+	for f in $(LIBRARY_GENERATED) $$(cut -d' ' -f1 $(FLORIST_SOURCES_FILES)); do \
 	    mkdir -p $(INSTALL_DIR)/library/$$(dirname $$f) && \
 	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
@@ -1263,16 +1272,20 @@ $(PACKAGE_TEST_KEY).key:
 # package_probe, which petal binds the package's roles for (#2078), and
 # copies of it that are changed, signed by another key, and for the other
 # target; the two that florist's checks install (#2082); and the second
-# major, Rose.Core.Package_Test 2.0.0, with package_probe_2 (#2084).
+# major, Rose.Core.Package_Test 2.0.0, with package_probe_2 (#2084); and
+# the fixture source's indexes, whose records the test checks (#2390).
+# What the boot tests' HTTP fixture serves as that source, which florist
+# installs from, is in build/package-source/$(ARCH), and isn't on the
+# media.
 $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(PACKAGE_TESTS)) &: \
     echo package-probe package-probe-2 $(PACKAGE_TEST_KEY).key \
-    scripts/make-test-packages \
+    scripts/make-test-packages src/base/rose-version.ads \
     scripts/make-package scripts/package-format.py
 	python3 ./scripts/make-test-packages \
 	    $(GENERATED_LIBRARY_DIR)/rose/core/tests \
 	    --command $(INSTALL_DIR)/bin/echo --probe $(PACKAGE_PROBE) \
 	    --probe-2 $(PACKAGE_PROBE_2) \
-	    --target $(ARCH) \
+	    --target $(ARCH) --source build/package-source/$(ARCH) \
 	    --key $(PACKAGE_TEST_KEY).key --other-key $(PACKAGE_OTHER_KEY).key
 
 # The binding of Trellis.Host (ADR 0065, section 2), from the copy of
