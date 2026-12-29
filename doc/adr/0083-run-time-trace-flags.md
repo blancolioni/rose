@@ -1,6 +1,6 @@
 # 83. Run-time trace flags
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-29
 - **Related:** #1442 (this decision), #198 (where it was split from), #197 (trace events), [ADR 0054](0054-observing-the-system.md) (observing the system), [ADR 0021](0021-privilege.md) (privilege), [ADR 0081](0081-accounting-for-what-a-command-causes.md) (accounting, whose trace this isn't), [ADR 0015](0015-process-ownership.md) (process ownership)
 
