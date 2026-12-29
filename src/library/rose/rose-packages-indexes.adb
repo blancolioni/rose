@@ -33,9 +33,6 @@ package body Rose.Packages.Indexes is
       return Boolean;
    --  Archive is the name of that version's archive
 
-   function Is_Published (Text : String) return Boolean;
-   --  YYYY-MM-DDTHH:MM:SSZ, a real time from 1970
-
    function Is_Reason (Text : String) return Boolean;
    --  Printable ASCII, from 1 to Max_Reason_Length characters, not
    --  starting or ending with a space

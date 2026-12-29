@@ -335,6 +335,7 @@ all:
     test-command-help \
     test-configuration \
     test-package-sources \
+    test-package-fetch \
     test-qoi \
     test-time-zones \
     test-crypto \
@@ -558,6 +559,15 @@ test-package-sources:
 	cd src/library/rose/tests \
 	    && gprbuild -q -P package_sources_tests.gpr \
 	    && ./build/test_package_sources
+
+# The tests of what florist install is asked for, and of the checks of a
+# source's index against the last one read and its longest age (ADR
+# 0077, section 7; #2390), built and run on the host, in a few seconds.
+# CI runs them.
+test-package-fetch:
+	cd src/library/rose/tests \
+	    && gprbuild -q -P package_fetch_tests.gpr \
+	    && ./build/test_package_fetch
 
 # The tests of the QOI decoder (ADR 0051, #705), built and run on the
 # host, in a few seconds: small images written by hand, and GRUB's splash,

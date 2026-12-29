@@ -64,6 +64,10 @@ package Rose.Packages.Indexes is
      with Post => To_Index'Result.Length = Text'Length;
    --  The index whose text is Text, checked
 
+   function Is_Published (Text : String) return Boolean;
+   --  YYYY-MM-DDTHH:MM:SSZ, a real time from 1970, in UTC: an index's
+   --  time of publishing, which sorts as the times do
+
    function Problem (Item : Index) return Problem_Kind;
    --  The first problem that the check found, or No_Problem
 
