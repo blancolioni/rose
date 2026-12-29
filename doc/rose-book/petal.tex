@@ -102,7 +102,7 @@ Then:
 \begin{itemize}
 \item a line with an unquoted \code{|} is a pipeline;
 \item a last word that starts with \code{\&} runs the command in the background (see Section~\ref{_background_jobs});
-\item \code{time}, \code{sudo}, \code{toolbar}, \code{with}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
+\item \code{time}, \code{profile}, \code{sudo}, \code{toolbar}, \code{with}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
 \item any other first word is the name of a command.
 \end{itemize}
 
@@ -133,6 +133,40 @@ took 0.152729 s
 \end{verbatim}
 
 A petal with no \code{Processes.Accounting\_Service} role, such as a terminal window's, writes only how long the line took. A \code{time} inside another, as in \code{time run FILE} with \code{time} in FILE, does the same.
+\item[{\code{profile COMMAND [ARGUMENT]...}}] Runs the rest of the line as \code{time} does, and then writes where its time went as a tree (\adr{0081}, section 7; \issue{2414}).
+
+Petal makes one account for the whole line, with a trace, which the kernel writes as the line runs: the processes made into the account, each call or page fault that a server starts to serve for it and its end, and each time that one of those processes runs.
+When the line has ended, petal reads the trace and builds the tree from it alone.
+Each stage's process is a root, and so is petal, which is charged to the account while it launches the stages.
+A call that a server serves for the account is under what its caller was doing: the call that the caller was serving, or the caller itself.
+Calls to one endpoint under one node are folded into one line, with a count, and the lines under each node are largest first.
+Each line has two times: from each call to its end, and the time that the server ran for it, without the calls that it made.
+
+\begin{verbatim}
+petal> profile cat //system/version
+Rose Version 0.6.0-dev (gomez)
+1 cat: 20.0 ms, 4.4 ms own
+  page faults ×146: 14.6 ms, 12.8 ms own
+    storage.region_access.get ×27: 1.5 ms, 0.5 ms own
+      storage.block_array.read_blocks ×5: 0.6 ms, 0.2 ms own
+        storage.block_array.read_blocks ×5: 0.2 ms, 0.2 ms own
+  streams.writer.write: 0.7 ms, 0.7 ms own
+  streams.reader.read ×2: 0.2 ms, 0.2 ms own
+  ...
+petal, launching: 12.2 ms, 0.8 ms own
+  processes.launch.launch_command_with_interrupt: 11.2 ms, 1.0 ms own
+    processes.executable.launch_command: 9.2 ms, 1.8 ms own
+      storage.region_access.get ×9: 2.1 ms, 0.4 ms own
+      ...
+profile: 1790 trace records
+\end{verbatim}
+
+The trace names no processes, so a server shows only by what it serves, and a process that a stage made shows as one.
+A call under a call to the same endpoint, such as \code{storage.block\_array.read\_blocks} above, is a server passing the call on to another.
+The kernel keeps one trace at a time, of at most 64 pages, from its own memory.
+If another line is being profiled, or the kernel is short of memory, or petal has no \code{Processes.Accounting\_Service} role, petal says so and runs the line without a profile.
+A trace that fills drops the rest of the line's records, and petal says how many: the tree is then only the line's start.
+A \code{profile} inside \code{time}, or inside another \code{profile}, runs its line without one.
 \item[{\code{sudo CATEGORIES COMMAND [ARGUMENT]...}}] Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see Section~\ref{sudo}).
 \item[{\code{toolbar left|right WIDTH COMMAND [ARGUMENT]...}}] Runs COMMAND with its surface in the display server's toolbar, WIDTH pixels wide, at the left or right end, in place of a tile (see Section~\ref{_toolbar}).
 \item[{\code{with ROLE=SERVER... COMMAND [ARGUMENT]...}}] Runs COMMAND with each ROLE given by the capability that the command SERVER completes with, in place of the one that petal would give (see Section~\ref{_with}).
