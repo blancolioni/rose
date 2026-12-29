@@ -4,6 +4,8 @@ with System.Storage_Elements;
 
 with Ada_Text_IO;
 
+with Petal.Timing.Trees;
+
 with Rose.Account_Readings;
 with Rose.Clock;
 with Rose.Endpoint_Names;
@@ -14,7 +16,6 @@ with Rose.Invocation;
 with Rose.Lists.Renderers;
 with Rose.Lists.Typed;
 with Rose.System_Calls;
-with Rose.Words;
 
 package body Petal.Timing is
 
@@ -60,6 +61,12 @@ package body Petal.Timing is
    Charged        : Natural := 0;
    --  The stage whose account petal is charged to, or 0.
 
+   Tracing         : Boolean := False;
+   Profile_Caps    : Account_Caps := No_Caps;
+   Profile_Charged : Boolean := False;
+   --  While profiling, the caps of the one account with a trace, and
+   --  whether petal is charged to it; Stages holds each launch, in order.
+
    Reading : aliased Rose.Account_Readings.Account_Reading;
 
    Columns : constant String :=
@@ -95,18 +102,8 @@ package body Petal.Timing is
    function Count_Of (Value : Rose.Words.Word_64) return Natural;
    --  Value, or Natural'Last if it is more.
 
-   function Endpoint_Image (Endpoint : Rose.Words.Word_64) return String;
-   --  The interface and operation of Endpoint, such as
-   --  "processes.memory.page_fault", or "files.directory interface" for
-   --  an interface's own endpoint, or its id if it has no name.
-
    function Invoke (Cap : Rose.Capabilities.Capability) return Boolean;
    --  Invoke Cap with nothing; True if it didn't fail.
-
-   function Milliseconds_Image
-     (Nanoseconds : Rose.Words.Word_64)
-      return String;
-   --  Nanoseconds in milliseconds, to a tenth: "121.4 ms".
 
    function Read_Account (Caps : Account_Caps) return Boolean;
    --  Read the account of Caps into Reading; True if it didn't fail.
@@ -127,11 +124,33 @@ package body Petal.Timing is
    procedure Charge (Stage : Natural; Name : String) is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if not Timing or else Stage_Count = Max_Stages then
+      if not Timing
+        or else (not Tracing and then Stage_Count = Max_Stages)
+      then
          return;
       end if;
 
       Stop_Charging;
+
+      --  A profile's launches are all charged to its one account, and
+      --  each is kept for its name.
+
+      if Tracing then
+         if Stage_Count < Max_Stages then
+            Stage_Count := Stage_Count + 1;
+            declare
+               Item : Stage_Record renames Stages (Stage_Count);
+            begin
+               Item := (Stage  => Stage,
+                        Length => Natural'Min (Name'Length, Max_Name),
+                        others => <>);
+               Item.Name (1 .. Item.Length) :=
+                 Name (Name'First .. Name'First + Item.Length - 1);
+            end;
+         end if;
+         Profile_Charged := Invoke (Profile_Caps (Charge_Index));
+         return;
+      end if;
 
       Rose.System_Calls.Initialize_Send (Params, Accounting_Cap);
       Rose.System_Calls.Receive_Caps (Params, 4);
@@ -237,6 +256,19 @@ package body Petal.Timing is
       Timing := False;
       Now := Rose.Clock.Monotonic;
 
+      if Tracing then
+         declare
+            Item : Stage_Record := (Caps => Profile_Caps, others => <>);
+         begin
+            Tracing := False;
+            Trees.Report (Profile_Caps (Read_Index));
+            Release (Item);
+            Profile_Caps := No_Caps;
+            Stage_Count := 0;
+            return;
+         end;
+      end if;
+
       --  Stages are launched last first, and a pipeline's stages are
       --  shown in its order.
 
@@ -317,6 +349,33 @@ package body Petal.Timing is
       return Timing;
    end Is_Timing;
 
+   --------------------
+   -- Launched_Count --
+   --------------------
+
+   function Launched_Count return Natural is
+   begin
+      return Stage_Count;
+   end Launched_Count;
+
+   -------------------
+   -- Launched_Name --
+   -------------------
+
+   function Launched_Name (Index : Positive) return String is
+   begin
+      return Stages (Index).Name (1 .. Stages (Index).Length);
+   end Launched_Name;
+
+   --------------------
+   -- Launched_Stage --
+   --------------------
+
+   function Launched_Stage (Index : Positive) return Natural is
+   begin
+      return Stages (Index).Stage;
+   end Launched_Stage;
+
    ------------------------
    -- Milliseconds_Image --
    ------------------------
@@ -396,7 +455,47 @@ package body Petal.Timing is
       Timing := Accounting /= Rose.Capabilities.Null_Capability;
       Stage_Count := 0;
       Charged := 0;
+      Tracing := False;
+      Profile_Charged := False;
    end Start;
+
+   -------------------
+   -- Start_Profile --
+   -------------------
+
+   function Start_Profile
+     (Accounting : Rose.Capabilities.Capability)
+      return Profile_Start
+   is
+      use type Rose.Invocation.Invocation_Error;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Start (Rose.Capabilities.Null_Capability);
+      if Accounting = Rose.Capabilities.Null_Capability then
+         return Refused;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Accounting);
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word (Rose.Account_Readings.Max_Trace_Pages));
+      Rose.System_Calls.Receive_Caps (Params, 4);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         return (if Params.Control.Error = Rose.Invocation.Request_Would_Block
+                 then Busy else Refused);
+      elsif not Params.Control.Flags (Rose.Invocation.Send_Caps) then
+         return Refused;
+      end if;
+
+      for I in Profile_Caps'Range loop
+         Profile_Caps (I) :=
+           Params.Caps (Rose.Invocation.Capability_Index (I - 1));
+      end loop;
+      Accounting_Cap := Accounting;
+      Timing := True;
+      Tracing := True;
+      return Profiling;
+   end Start_Profile;
 
    -------------------
    -- Stop_Charging --
@@ -404,6 +503,13 @@ package body Petal.Timing is
 
    procedure Stop_Charging is
    begin
+      if Profile_Charged then
+         if Invoke (Profile_Caps (Stop_Index)) then
+            null;
+         end if;
+         Profile_Charged := False;
+      end if;
+
       if Charged > 0 then
          if Invoke (Stages (Charged).Caps (Stop_Index)) then
             null;

@@ -39,6 +39,11 @@ time cat //system/version
 time list //library | sort name
 time
 time echo in the background &
+echo == profile
+profile cat //system/version
+profile list //library | sort name
+profile
+profile echo in the background &
 echo == pipe-closed
 cat //library/stories/zork1.z3 | echo closed done
 echo after closed

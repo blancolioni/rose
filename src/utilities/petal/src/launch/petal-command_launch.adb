@@ -4742,6 +4742,7 @@ package body Petal.Command_Launch is
       Offer ("columns");
       Offer ("jobs");
       Offer ("logout");
+      Offer ("profile");
       Offer ("pwd");
       Offer ("run");
       Offer ("sign-out");
@@ -5480,6 +5481,61 @@ package body Petal.Command_Launch is
 
       if Background and then Count = 0 then
          Error ("missing command before &");
+         return;
+      end if;
+
+      --  profile COMMAND... runs the rest of the line as time does, with
+      --  one account for it that has a trace, and then writes where the
+      --  time went as a tree: the calls that servers served for it, and
+      --  the calls that they made, by endpoint (ADR 0081, section 7;
+      --  #2414). Without accounts, inside time or another profile, or
+      --  while the kernel can't keep a trace, petal says so and runs the
+      --  line without one.
+
+      if First_Word = "profile" then
+         if Count < 2 or else Word_Text (2) = "--help" then
+            Ada_Text_IO.Put_Line ("Usage: profile COMMAND [ARGUMENT]...");
+            Ada_Text_IO.Put_Line
+              ("Run COMMAND, or a pipeline, and then show where its time"
+               & " went, as a tree.");
+         elsif Background then
+            Error ("profile: a job in the background can't be profiled");
+         elsif Clock_Cap = Rose.Capabilities.Null_Capability then
+            Error ("profile: there is no clock");
+         else
+            if not Rose.Clock.Is_Open then
+               Rose.Clock.Open (Clock_Cap);
+            end if;
+
+            declare
+               Rest : constant String :=
+                 Line (Words (1).Last + 1 .. Line'Last);
+            begin
+               if not Can_Time then
+                  Warn ("profile: petal has no accounts here, so the line"
+                        & " runs without a profile");
+                  Run (Rest);
+               elsif Petal.Timing.Is_Timing then
+                  Warn ("profile: the line is already timed, so it runs"
+                        & " without a profile");
+                  Run (Rest);
+               else
+                  case Petal.Timing.Start_Profile (Accounting_Cap) is
+                     when Petal.Timing.Profiling =>
+                        Run (Rest);
+                        Petal.Timing.Finish;
+                     when Petal.Timing.Busy =>
+                        Warn ("profile: the kernel can't keep a trace now,"
+                              & " so the line runs without a profile");
+                        Run (Rest);
+                     when Petal.Timing.Refused =>
+                        Warn ("profile: petal has no account for a trace,"
+                              & " so the line runs without a profile");
+                        Run (Rest);
+                  end case;
+               end if;
+            end;
+         end if;
          return;
       end if;
 

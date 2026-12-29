@@ -1082,6 +1082,40 @@ in_section "^Usage: time COMMAND" \
 in_section "time: a job in the background can't be timed" \
     || { show_section; fail "time did not refuse a background job"; }
 
+# profile runs the line with one traced account and writes a tree of
+# where its time went (ADR 0081, section 7; #2414): each stage's process
+# as a root, and under it the calls served for it, by endpoint, with
+# page faults folded into one line with a count.
+echo "Profiling commands"
+check_section profile 60
+show_section | grep -a "^[^ ].*: [0-9]*\.[0-9] ms, [0-9]*\.[0-9] ms own$"
+in_section "^Rose Version " \
+    || { show_section; fail "profile cat //system/version did not run cat"; }
+in_section "^1 cat: [0-9]*\.[0-9] ms, [0-9]*\.[0-9] ms own$" \
+    || { show_section; fail "profile did not write a root for cat"; }
+in_section "^  page faults ×[0-9][0-9]*: [0-9]*\.[0-9] ms, [0-9]*\.[0-9] ms own$" \
+    || { show_section; fail "profile did not fold cat's page faults"; }
+in_section "^  streams\.writer\.write.*: " \
+    || { show_section; fail "profile did not show cat's writes"; }
+in_section "^petal, launching: " \
+    || { show_section; fail "profile did not show petal's launching"; }
+in_section "^  processes\.launch\.launch_command.*: " \
+    || { show_section; fail "profile did not show the launch under petal"; }
+in_section "^samples  *directory" \
+    || { show_section; fail "profile did not run a pipeline"; }
+in_section "^1 list: " \
+    || { show_section; fail "profile did not write a root for list"; }
+in_section "^2 sort: " \
+    || { show_section; fail "profile did not write a root for each stage"; }
+in_section "^profile: [0-9][0-9]* trace records$" \
+    || { show_section; fail "profile did not say how many records it read"; }
+in_section "dropped" \
+    && { show_section; fail "profile's trace was full"; }
+in_section "^Usage: profile COMMAND" \
+    || { show_section; fail "profile with no command did not say how to use it"; }
+in_section "profile: a job in the background can't be profiled" \
+    || { show_section; fail "profile did not refuse a background job"; }
+
 check_section pipe-closed 60
 in_section "^closed done" \
     || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }
