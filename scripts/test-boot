@@ -20,7 +20,8 @@
 #      parent (#691), that hold_pages found its pages intact (#975),
 #      that hold_cap_set found its cap set intact (#825, #1310), that
 #      hold_caps found its 2,000 caps intact (#1924), and
-#      that hold_timer's timer fired after the restore (#1378), and
+#      that hold_timer's wait for the timer ended at the restore (#2440)
+#      and its timer fired after it (#1378), and
 #      that hold_open_calls's open calls to a persistent server went on
 #      after the restore, one with a buffer (#2120), and the one to a
 #      transient server ended with Restarted (#1068), that hold_threads's three threads carried
@@ -432,10 +433,15 @@ grep -q "hold_caps: restore 1: 2000 capabilities, and each names its endpoint: o
 # Hold_timer keeps a two-second timer set. The timer is a boot module,
 # and loses its timers at every boot, so hold_timer sets its timer again
 # when it is restored, as every persistent client of the timer has to
-# (#1378, #1379), and says when it fires.
-wait_for_console "hold_timer: restored" 60 \
+# (#1378, #1379), and says when it fires. Between expiries it waits a day
+# in Rose.Timer_Waits, which the checkpoint catches, and which only the
+# kernel's Restored bit ends: without it, the wait went on for good, and
+# hold_timer never heard of the restore (#2440).
+wait_for_console "hold_timer: restored: a wait for the timer ended" 60 \
+    || fail "hold_timer's wait for the timer did not end at the restore"
+wait_for_console "hold_timer: restored: the timer fired" 60 \
     || fail "hold_timer's timer did not fire after the restore"
-grep "hold_timer:" "$CONSOLE" | tail -1
+grep "hold_timer:" "$CONSOLE" | tail -2
 
 # Hold_open_calls's open call to hold_open_server, which is persistent,
 # goes on after the restore, and hold_open_server answers it. The one to

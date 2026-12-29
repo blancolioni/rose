@@ -3,7 +3,9 @@ with Rose.Boot.Console;
 with Rose.Checkpoints;
 with Rose.Interface_Level;
 with Rose.Interfaces.Processes.Restorable;
+with Rose.Interfaces.Processes.Signalled;
 with Rose.Limits;
+with Rose.Signals;
 
 with Rose.Kernel.Accounts;
 with Rose.Kernel.Cap_Tables;
@@ -1464,6 +1466,24 @@ package body Rose.Kernel.Processes.Snapshot is
               Find_Endpoint
                 (Pid, Rose.Interfaces.Processes.Restorable
                   .Restored_Endpoint) /= 0;
+
+            --  The notice reaches only a receive on any endpoint or on
+            --  Restored's. A process that was waiting for the timer, on
+            --  a receive on Signal's alone, would wait for good, since
+            --  the timer is a boot module and has lost every timer
+            --  (#1378). So it gets the Restored bit too, which such a
+            --  receive takes, and its wait ends (#2440). Rose.Server
+            --  ignores the bit, and the notice still comes at the next
+            --  receive that can take it. This is the first part of
+            --  Restored as a signal (ADR 0006, section 7; #1077).
+
+            if P.Flags (Restore_Notice)
+              and then Find_Endpoint
+                (Pid, Rose.Interfaces.Processes.Signalled.Signal_Endpoint)
+                /= 0
+            then
+               P.Signals := P.Signals or 2 ** Rose.Signals.Restored_Signal;
+            end if;
 
             if Waiting then
 

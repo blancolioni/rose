@@ -4,6 +4,7 @@ with System.Storage_Elements;
 with Rose.Capabilities;
 with Rose.Devices.Port_IO;
 with Rose.Invocation;
+with Rose.Signals;
 with Rose.System_Calls.Server;
 
 with Rose.Interfaces.Caps.Cap;
@@ -149,6 +150,9 @@ package body USB_UHCI.Host is
    Wait_Bit : constant := 8;
    --  The signal bit of Wait's timer. The server's poll timer has
    --  another, which can fire while Wait waits (#2186).
+
+   Restored_Bit : constant Word := 2 ** Rose.Signals.Restored_Signal;
+   --  The kernel's Restored bit, which ends a wait (#2440)
 
    Wait_Signal  : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
@@ -350,6 +354,17 @@ package body USB_UHCI.Host is
 
       for Poll in 1 .. Bulk_Polls loop
          Controller.Wait (Poll_Interval);
+
+         --  A restore ends the wait (#2440), and leaves the controller
+         --  reset and its DMA pages gone: the transfer fails without
+         --  touching them, and Restored starts the controller again.
+
+         if not Controller.Is_Started then
+            Length := 0;
+            Status := Failed;
+            return;
+         end if;
+
          Barrier;
 
          declare
@@ -533,6 +548,16 @@ package body USB_UHCI.Host is
 
       for Poll in 1 .. Transfer_Polls loop
          Controller.Wait (Poll_Interval);
+
+         --  As in Bulk_Transfer: after a restore, fail without touching
+         --  the DMA pages (#2440).
+
+         if not Controller.Is_Started then
+            Length := 0;
+            Status := Failed;
+            return;
+         end if;
+
          Barrier;
 
          declare
@@ -1144,8 +1169,17 @@ package body USB_UHCI.Host is
                      Hook (Params.Identifier);
                   end if;
                elsif Params.Control.Flags (Rose.Invocation.Send_Words) then
-                  Kept := Kept or (Params.Data (0) and not (2 ** Wait_Bit));
-                  exit when (Params.Data (0) and 2 ** Wait_Bit) /= 0;
+                  Kept := Kept
+                    or (Params.Data (0)
+                        and not (2 ** Wait_Bit or Restored_Bit));
+
+                  --  The kernel gives a restored process the Restored
+                  --  bit, which ends the wait: the timer is a boot
+                  --  module, and lost the timer that this wait set when
+                  --  the checkpoint was taken (#1378, #2440).
+
+                  exit when (Params.Data (0)
+                             and (2 ** Wait_Bit or Restored_Bit)) /= 0;
                end if;
             end if;
          end loop;
