@@ -1274,6 +1274,9 @@ $(PACKAGE_TEST_KEY).key:
 # target; the two that florist's checks install (#2082); and the second
 # major, Rose.Core.Package_Test 2.0.0, with package_probe_2 (#2084); and
 # the fixture source's indexes, whose records the test checks (#2390).
+# What the boot tests' HTTP fixture serves as that source, which florist
+# installs from, is in build/package-source/$(ARCH), and isn't on the
+# media.
 $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(PACKAGE_TESTS)) &: \
     echo package-probe package-probe-2 $(PACKAGE_TEST_KEY).key \
     scripts/make-test-packages src/base/rose-version.ads \
@@ -1282,7 +1285,7 @@ $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(PACKAGE_TESTS)) &: \
 	    $(GENERATED_LIBRARY_DIR)/rose/core/tests \
 	    --command $(INSTALL_DIR)/bin/echo --probe $(PACKAGE_PROBE) \
 	    --probe-2 $(PACKAGE_PROBE_2) \
-	    --target $(ARCH) \
+	    --target $(ARCH) --source build/package-source/$(ARCH) \
 	    --key $(PACKAGE_TEST_KEY).key --other-key $(PACKAGE_OTHER_KEY).key
 
 # The binding of Trellis.Host (ADR 0065, section 2), from the copy of
