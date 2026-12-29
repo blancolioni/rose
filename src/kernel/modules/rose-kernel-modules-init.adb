@@ -163,8 +163,10 @@ package body Rose.Kernel.Modules.Init is
    is
       Success : Boolean;
       Base : constant Physical_Address := Physical_Address (Mod_Start);
-      Bound : constant Physical_Address :=
-        Physical_Address (Mod_End) + 1;
+      Bound : constant Physical_Address := Physical_Address (Mod_End);
+      --  GRUB's end address is the byte after the module, as for the
+      --  install image. A bound one past it overlapped the next module
+      --  whenever a module's size was a whole number of pages.
    begin
       Rose.Boot.Console.Put ("Module: ");
       Rose.Boot.Console.Put (Mod_Start);
