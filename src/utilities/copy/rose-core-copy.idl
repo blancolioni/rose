@@ -6,11 +6,13 @@ Command Rose.Core.Copy : Streams.Standard_Error
           it doesn't. Copy commits TARGET only once the copy is complete
           (ADR 0026), so a copy that fails leaves TARGET as it was, or
           empty if it was made. If TARGET is a directory, the file in it
-          is named after the last part of SOURCE.
+          is named after the last part of SOURCE. TARGET is anything
+          that is rewritten and then committed (ADR 0057, section 7), so
+          copy doesn't know what it is.
           """
 is
    Source : in Streams.Reader
      with Help => "what to copy";
-   Target : in Files.Transactional_Writable_File
+   Target : in Streams.Transactional_Rewritable
      with Help => "the file to write, or the directory to write it in";
 end Rose.Core.Copy;

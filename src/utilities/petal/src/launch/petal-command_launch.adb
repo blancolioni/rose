@@ -659,7 +659,8 @@ package body Petal.Command_Launch is
 
    function Is_Version_Name (Name : String) return Boolean
    is (Name = "Files.Transactional_Writable_File"
-       or else Name = "Text.Transactional_Lines");
+       or else Name = "Text.Transactional_Lines"
+       or else Name = "Streams.Transactional_Rewritable");
 
    function Is_In_File
      (Item     : Signature;

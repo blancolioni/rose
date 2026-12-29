@@ -1081,6 +1081,15 @@ package body Rose.Host.Files is
       return Rose.Capabilities.Capability
    is (Cap_Of (Item.Path));
 
+   --------------------
+   -- Rewritable_Cap --
+   --------------------
+
+   overriding function Rewritable_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability
+   is (Cap_Of (Item.Path));
+
    -------------
    -- Rewrite --
    -------------
@@ -1218,6 +1227,15 @@ package body Rose.Host.Files is
    -----------------------------
 
    overriding function Transactional_Lines_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability
+   is (Cap_Of (Item.Path));
+
+   ----------------------------------
+   -- Transactional_Rewritable_Cap --
+   ----------------------------------
+
+   overriding function Transactional_Rewritable_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
    is (Cap_Of (Item.Path));

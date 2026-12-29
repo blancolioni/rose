@@ -1,15 +1,13 @@
 --  A file that can be written. It is not a stream: writers are opened
---  from it, as readers are from a file (ADR 0009, section 4).
+--  from it, as readers are from a file (ADR 0009, section 4). Rewrite,
+--  which empties it and opens a writer, is Streams.Rewritable's (ADR
+--  0057, section 7); a reader past a file's new end moves back to it.
 
-interface Files.Writable_File : Files.File
+interface Files.Writable_File : Files.File, Streams.Rewritable
 is
 
    function Append return interface Streams.Releasable_Writer;
    --  A writer that adds to the end of the file.
-
-   function Rewrite return interface Streams.Releasable_Writer;
-   --  Empty the file, then a writer that adds to its end. A reader past
-   --  the new end moves back to it.
 
    function New_Version return interface Files.Transactional_Writable_File;
    --  A version of the file, which starts as a copy of it (ADR 0026). It

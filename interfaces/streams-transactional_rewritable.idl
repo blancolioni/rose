@@ -1,0 +1,10 @@
+--  Something rewritten whose new content takes effect only when it is
+--  committed (ADR 0026; ADR 0057, section 7; #1431). A version of a file
+--  is one, and so is the target that petal opens on a URL. A command that
+--  replaces all of what it writes to, such as copy, takes one, and
+--  doesn't care which it is.
+
+interface Streams.Transactional_Rewritable
+  : Streams.Rewritable, Common.Transactional, Common.Resource
+is
+end Streams.Transactional_Rewritable;

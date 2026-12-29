@@ -1,0 +1,10 @@
+--  Something whose whole content a writer replaces (ADR 0057, section 7;
+--  #1431). A writable file is one, and so is a URL's target. It is not
+--  a stream itself.
+
+interface Streams.Rewritable is
+
+   function Rewrite return interface Streams.Releasable_Writer;
+   --  Empty it, then a writer that adds to its end.
+
+end Streams.Rewritable;

@@ -102,6 +102,12 @@ package body Zip_Server is
       return Rose.Capabilities.Capability
    is (Archive_Server.Cap_Of (Context, Item));
 
+   overriding function Rewritable_Cap
+     (Item : in out File_Object)
+      return Rose.Capabilities.Capability
+   is (Archive_Server.Cap_Of
+         (Context, Item, Archives.Rewritable_Interface));
+
    overriding function Tree_Cap
      (Item : in out File_Object)
       return Rose.Capabilities.Capability
@@ -285,6 +291,12 @@ package body Zip_Server is
    is (Version_Server.Cap_Of
          (Context, Item, Versions.Writable_File_Interface));
 
+   overriding function Rewritable_Cap
+     (Item : in out Version_Object)
+      return Rose.Capabilities.Capability
+   is (Version_Server.Cap_Of
+         (Context, Item, Versions.Rewritable_Interface));
+
    overriding function Transactional_Cap
      (Item : in out Version_Object)
       return Rose.Capabilities.Capability
@@ -300,6 +312,12 @@ package body Zip_Server is
      (Item : in out Version_Object)
       return Rose.Capabilities.Capability
    is (Version_Server.Cap_Of (Context, Item));
+
+   overriding function Transactional_Rewritable_Cap
+     (Item : in out Version_Object)
+      return Rose.Capabilities.Capability
+   is (Version_Server.Cap_Of
+         (Context, Item, Versions.Transactional_Rewritable_Interface));
 
    overriding function Timestamped_Cap
      (Item : in out Version_Object)

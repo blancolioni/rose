@@ -22,6 +22,7 @@ with Rose.Interfaces.Streams.Readable.Client;
 with Rose.Interfaces.Streams.Readable.Server;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
+with Rose.Interfaces.Streams.Writable;
 
 with Http.URLs;
 
@@ -114,6 +115,13 @@ package body Http_Server is
    --  this scheme is asked for it. Raises if Reference isn't a URL of
    --  this scheme, http or https, if its host doesn't resolve or isn't in
    --  the scheme's Remote_Hosts, or if there is no network.
+
+   overriding function Get_Writable
+     (Item      : in out Scheme_Object;
+      Reference : String)
+      return Rose.Interfaces.Streams.Writable.Writable_Object'Class;
+   --  Raises: writing to a URL (ADR 0057, section 7) is not served yet
+   --  (#1431).
 
    type Scheme_Access is access all Scheme_Object;
 
@@ -401,6 +409,22 @@ package body Http_Server is
            (Scheme.Scheme_Cap);
       end;
    end Get_Secure_Scheme;
+
+   ------------------
+   -- Get_Writable --
+   ------------------
+
+   overriding function Get_Writable
+     (Item      : in out Scheme_Object;
+      Reference : String)
+      return Rose.Interfaces.Streams.Writable.Writable_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      return (raise Constraint_Error with
+                "http: '" & Reference & "': writing to a URL is not served"
+              & " yet");
+   end Get_Writable;
 
    -----------------
    -- Open_Reader --

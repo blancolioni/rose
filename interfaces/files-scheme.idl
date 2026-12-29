@@ -13,4 +13,10 @@ interface Files.Scheme is
    --  host doesn't resolve or is outside what the scheme may reach, or if
    --  its port is out of range.
 
+   function Get_Writable
+     (Reference : String)
+      return interface Streams.Writable;
+   --  What Reference names, to be written: targets are opened on it (ADR
+   --  0057, section 7). Fails for the words that Get_Readable fails for.
+
 end Files.Scheme;
