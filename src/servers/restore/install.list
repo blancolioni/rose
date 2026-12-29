@@ -414,7 +414,9 @@ tail               bin      save
 petal              bin      save    requires_input_stream
 
 # The library (ADR 0050): Zork I, for aragain (#1039), which stays in the
-# base library though aragain is a package (#2079).
+# base library though aragain is installed from a source now (#2243),
+# until it moves to aragain's package (#2333). The tests also read it,
+# as a file bigger than a pipe holds.
 
 stories/zork1.z3   library  copy
 
@@ -613,10 +615,10 @@ language/leander/modules/Trellis/Host.skix   library  copy
 # The packages (ADR 0077, section 8; #2079), last, after the base commands
 # and the library: init gives each archive, NAME.zip in
 # /rose/install/packages, to the packages server for the system's layer.
-# Game.Aragain has the aragain command, and Game.Delve the commands
-# delve and delve_map (#2239), and Editor.Kilo the command kilo (#2247),
-# which have no lines of their own.
+# Game.Delve has the commands delve and delve_map (#2239), and
+# Editor.Kilo the command kilo (#2247), which have no lines of their own.
+# aragain, the first, has left the core and the media for its own
+# repository, and is installed from a source (#2243, #2390).
 
-game-aragain      package  install
 game-delve        package  install
 editor-kilo       package  install

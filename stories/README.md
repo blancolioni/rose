@@ -1,7 +1,10 @@
 # Stories
 
 Z-machine story files that Rose ships, for `aragain`, the Z-code
-interpreter (#1039).
+interpreter (#1039), which is in its own repository,
+[blancolioni/aragain](https://github.com/blancolioni/aragain), and is
+installed from a package source (#2243, #2390). The tests also read
+them.
 
 ## zork1.z3
 

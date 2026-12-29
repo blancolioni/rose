@@ -12,6 +12,5 @@
 # A program joins the list when it passes the check, and stays where it
 # is: nothing moves.
 
-src/packages/game-aragain
 src/packages/game-delve
 src/packages/editor-kilo
