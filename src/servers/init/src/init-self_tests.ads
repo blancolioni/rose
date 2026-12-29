@@ -112,6 +112,16 @@ package Init.Self_Tests is
    --  above init's own image. It reports each check on Standard_Output,
    --  and is True if they all passed.
 
+   function Ports_Test
+     (Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Check that ports are claimed for reading and for writing apart
+   --  (#2378): one owner can read a port that another writes, but not
+   --  one that another reads, nor write one that another writes, and an
+   --  owner can have its own ports again. The ports are COM4's, 2E8 and
+   --  2E9, which nothing in Rose uses. It reports each check on
+   --  Standard_Output, and is True if they all passed.
+
    function Process_Caps_Test
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean;

@@ -645,6 +645,11 @@ check_install () {
     grep -q "dma test: mapped pages hold what was written: ok" "$CONSOLE" \
         || { echo "FAIL: init's DMA test did not check its pages"; exit 1; }
 
+    # Init's ports test (#2378): a port's reader and its writer can be
+    # different programs, as the console and serial-input are for COM2.
+    grep -q "ports test: write of the same port granted to another owner: ok" "$CONSOLE" \
+        || { echo "FAIL: init's ports test did not share a port by direction"; exit 1; }
+
     # Init's PCI test (#292) must have found the IDE controller's BARs.
     grep -q "pci test: BAR 4 is 16 I/O ports: ok" "$CONSOLE" \
         || { echo "FAIL: init's PCI test did not decode a BAR"; exit 1; }

@@ -3042,6 +3042,67 @@ package body Init.Self_Tests is
       return Passed;
    end PCI_Test;
 
+   ----------------
+   -- Ports_Test --
+   ----------------
+
+   function Ports_Test
+     (Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+
+      Data : constant := 16#2E8#;
+
+      Reader : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
+      Writer : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
+
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Granted
+        (Owner       : Init.Grants.Owner_Id;
+         Endpoint    : Rose.Words.Word;
+         First, Last : Rose.Words.Word)
+         return Boolean
+      is (Init.Grants.Ports
+            (Owner, Endpoint, Rose.Init_Capabilities.Port_Size_8,
+             First, Last)
+          /= Rose.Capabilities.Null_Capability);
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Report_Check (Standard_Output, "ports", Name, Ok);
+         Passed := Passed and then Ok;
+      end Check;
+
+   begin
+      Check ("read granted",
+             Granted (Reader, Rose.Init_Capabilities.Port_In_Endpoint,
+                      Data, Data));
+      Check ("write of the same port granted to another owner",
+             Granted (Writer, Rose.Init_Capabilities.Port_Out_Endpoint,
+                      Data, Data));
+      Check ("overlapping read refused to another owner",
+             not Granted
+               (Writer, Rose.Init_Capabilities.Port_In_Range_Endpoint,
+                Data, Data + 1));
+      Check ("overlapping write refused to another owner",
+             not Granted
+               (Reader, Rose.Init_Capabilities.Port_Out_Range_Endpoint,
+                Data, Data + 1));
+      Check ("read granted to its owner again",
+             Granted (Reader, Rose.Init_Capabilities.Port_In_Endpoint,
+                      Data, Data));
+      return Passed;
+   end Ports_Test;
+
    -----------------------
    -- Process_Caps_Test --
    -----------------------

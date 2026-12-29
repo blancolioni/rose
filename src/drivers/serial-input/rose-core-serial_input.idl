@@ -1,0 +1,32 @@
+command Rose.Core.Serial_Input : Devices.Input_Sources_Service
+  with Summary     => "Takes keys from the second serial port, for tests.",
+       Description => """
+          Serial_Input reads the second serial port, COM2, when the
+          kernel's command line has serial-input, and sends each
+          character that it reads as a key, through a source of its own
+          in input (#2378). The boot tests use it to send commands
+          without the keyboard, so that a test that is not about keys
+          doesn't fail when a key is lost. Its keys go the way of every
+          other keyboard's: through input to the console, its line
+          discipline and the program reading it.
+
+          A character is its own key, as Rose.Keys has it. Carriage
+          return and line feed are Enter, and a line feed straight after
+          a carriage return adds nothing. Delete is Backspace, and the
+          other control characters are their letters typed with Control,
+          so ^U clears a line. The text is UTF-8.
+
+          The install launches it once, as a persistent process, which
+          is idle on a boot without serial-input. At each restore it
+          reads the new boot's command line, and starts or stops
+          reading, so an ordinary boot never takes keys from a serial
+          line. On a boot with serial-input it says on the console when
+          it starts reading, for the tests to wait for.
+
+          Its install caps are in fixed slots (src/drivers/serial-input/
+          src/serial_input.ads): the caps of serial-input.driver, then
+          the console (requires_console).
+          """,
+       Server      => Serial_Input_Server.Start_Server
+is
+end Rose.Core.Serial_Input;
