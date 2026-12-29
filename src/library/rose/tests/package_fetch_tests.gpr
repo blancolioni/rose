@@ -1,0 +1,52 @@
+project Package_Fetch_Tests is
+
+   --  The tests of Rose.Packages.Requests and Rose.Packages.Index_Checks,
+   --  what florist install is asked for and the checks of a source's
+   --  index against the last one read (ADR 0077, section 7; #2390),
+   --  built and run on the host with its own GNAT and run-time system:
+   --
+   --     gprbuild -P package_fetch_tests.gpr \
+   --        && ./build/test_package_fetch
+   --
+   --  or "make test-package-fetch" at the top.
+
+   for Source_Dirs use (".", "..", "../../../base");
+   for Source_Files use
+     ("test_package_fetch.adb",
+      "rose.ads",
+      "rose-crypto.ads",
+      "rose-crypto.adb",
+      "rose-crypto-big_numbers.ads",
+      "rose-crypto-big_numbers.adb",
+      "rose-crypto-ecdsa.ads",
+      "rose-crypto-ecdsa.adb",
+      "rose-crypto-sha_256.ads",
+      "rose-crypto-sha_256.adb",
+      "rose-packages.ads",
+      "rose-packages-index_checks.ads",
+      "rose-packages-index_checks.adb",
+      "rose-packages-indexes.ads",
+      "rose-packages-indexes.adb",
+      "rose-packages-lines.ads",
+      "rose-packages-lines.adb",
+      "rose-packages-names.ads",
+      "rose-packages-names.adb",
+      "rose-packages-requests.ads",
+      "rose-packages-requests.adb",
+      "rose-packages-signatures.ads",
+      "rose-packages-signatures.adb",
+      "rose-packages-sources.ads",
+      "rose-packages-sources.adb",
+      "rose-packages-versions.ads",
+      "rose-packages-versions.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_package_fetch.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Package_Fetch_Tests;
