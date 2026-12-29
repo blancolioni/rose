@@ -14,9 +14,10 @@ own, rose, signed by each release key KEY (keys/*.public). With
 --nightly, they are rose-nightly, signed by the nightly key KEY, with a
 longest age of seven days, and then rose, if --release names keys as
 well. With --test, which neither may be given with, it is fixture,
-signed by the test key KEY, at the boot tests' HTTP fixture: an ordinary
-build lists it, for its tests alone (#2390), and its lines in the
-install list are test_only. With none, there are none.
+signed by the test key KEY, at the boot tests' HTTP fixture, with a
+longest age of ten years, so that only the fixture's stale index is too
+old: an ordinary build lists it, for its tests alone (#2390), and its
+lines in the install list are test_only. With none, there are none.
 
     make-sources list INSTALL_LIST FILE OUTPUT
 
@@ -50,6 +51,7 @@ ROSE_URL = "http://rose-os.org/packages/"
 NIGHTLY_URL = "http://rose-os.org/nightly/packages/"
 NIGHTLY_LONGEST_AGE = "7"
 FIXTURE_URL = "http://10.0.2.100/source/"
+FIXTURE_LONGEST_AGE = "3650"
 
 KEY_USES = ("test", "release", "nightly")
 NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*\Z")
@@ -171,7 +173,8 @@ def settings(args):
     elif release:
         add_source("rose", ROSE_URL, release, "release")
     elif test is not None:
-        add_source("fixture", FIXTURE_URL, [test], "test")
+        add_source("fixture", FIXTURE_URL, [test], "test",
+                   FIXTURE_LONGEST_AGE)
 
     if order:
         leaves["order"] = " ".join(order)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """make-test-packages DIRECTORY --command PATH --probe PATH --probe-2 PATH
---key KEY --other-key KEY --target TARGET: make, in DIRECTORY, the
-packages that init's packages test installs (ADR 0077, section 2; #2193),
-and the three that test-boot gives florist (#2082, #2084):
+--key KEY --other-key KEY --target TARGET --source SOURCE: make, in
+DIRECTORY, the packages that init's packages test installs (ADR 0077,
+section 2; #2193), and the three that test-boot gives florist (#2082,
+#2084):
 
     rose-core-package-test-1.0.0.zip
         Rose.Core.Package_Test 1.0.0, for TARGET, signed by the key KEY,
@@ -40,11 +41,26 @@ and the three that test-boot gives florist (#2082, #2084):
         the source elsewhere, which isn't the system's; and of fixture
         for the other target
 
+and, in SOURCE, what the boot tests' HTTP fixture serves as the source
+fixture (scripts/http-fixture.sh; #2390), which florist install reads:
+SOURCE/MODE/SERIES/TARGET/ for each MODE, which the fixture serves one
+at a time, with index, index.signature and the archive of
+Rose.Core.Package_Source_Test 1.0.0, which has only the file
+library/hello.txt:
+
+    good     sequence 3, which lists the archive
+    changed  sequence 3 again, with other bytes
+    older    sequence 1
+    hash     sequence 4, whose hash for the archive is wrong
+    stale    sequence 5, published in 2001, more than the fixture's
+             longest age ago
+
 The other key is made, as a test key, if it isn't there. KEY and the
 other key are private keys, as make-package-key makes them. Run it from
 the top of the tree, as make-package is."""
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -63,6 +79,7 @@ pf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pf)
 
 PACKAGE = "Rose.Core.Package_Test"
+SOURCE_PACKAGE = "Rose.Core.Package_Source_Test"
 VERSION = "1.0.0"
 ARCHIVE = "rose-core-package-test-1.0.0.zip"
 HELLO = b"hello from a package\n"
@@ -116,6 +133,55 @@ def tree_series():
     return ".".join(parts)
 
 
+def write_index(directory, name, index, key):
+    """Write INDEX, with its signature by KEY, as NAME and
+    NAME.signature in DIRECTORY."""
+    data = index.text().encode("ascii")
+    _, problems = pf.parse_index(data)
+    if problems:
+        fail("%s: %s" % (name, "; ".join(problems)))
+    r, s = pf.sign(key.private, data)
+    signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    if pf.index_signature_problem(data, signature, [key]):
+        fail(name + ": its signature doesn't verify")
+    with open(os.path.join(directory, name), "wb") as f:
+        f.write(data)
+    with open(os.path.join(directory, name + ".signature"), "wb") as f:
+        f.write(signature)
+
+
+def make_source(source, key_path, target, hello):
+    """The source fixture's modes, below SOURCE (#2390)."""
+    key = pf.read_key(key_path)
+    series = tree_series()
+    archive = pf.archive_name(SOURCE_PACKAGE, VERSION)
+    made = os.path.join(WORK, "source", archive)
+    os.makedirs(os.path.dirname(made))
+    subprocess.run(
+        [sys.executable, "./scripts/make-package", made,
+         "--package", SOURCE_PACKAGE, "--version", VERSION,
+         "--key", key_path, "--target", target,
+         "--file", "hello.txt=" + hello],
+        check=True)
+    with open(made, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+
+    shutil.rmtree(source, ignore_errors=True)
+    for mode, sequence, published, listed in (
+            ("good", 3, "2027-01-10T00:00:00Z", digest),
+            ("changed", 3, "2027-01-11T00:00:00Z", digest),
+            ("older", 1, "2027-01-12T00:00:00Z", digest),
+            ("hash", 4, "2027-01-13T00:00:00Z", "0" * 64),
+            ("stale", 5, "2001-01-01T00:00:00Z", digest)):
+        directory = os.path.join(source, mode, series, target)
+        os.makedirs(directory)
+        index = pf.Index("fixture", series, target, sequence, published)
+        index.releases[(SOURCE_PACKAGE, VERSION)] = pf.Release(
+            archive, listed)
+        write_index(directory, "index", index, key)
+        shutil.copyfile(made, os.path.join(directory, archive))
+
+
 def make_indexes(directory, key_path, target):
     """The fixture source's indexes (#2390). An index is signed by a
     release or nightly key, and make-index and sign_index refuse a test
@@ -133,19 +199,10 @@ def make_indexes(directory, key_path, target):
              "2027-01-01T00:00:00Z"),
             ("index-other-target", "fixture", other_target, 3,
              "2027-01-04T00:00:00Z")):
-        data = pf.Index(source, series, index_target, sequence,
-                        published).text().encode("ascii")
-        _, problems = pf.parse_index(data)
-        if problems:
-            fail("%s: %s" % (name, "; ".join(problems)))
-        r, s = pf.sign(key.private, data)
-        signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
-        if pf.index_signature_problem(data, signature, [key]):
-            fail(name + ": its signature doesn't verify")
-        with open(os.path.join(directory, name), "wb") as f:
-            f.write(data)
-        with open(os.path.join(directory, name + ".signature"), "wb") as f:
-            f.write(signature)
+        write_index(directory, name,
+                    pf.Index(source, series, index_target, sequence,
+                             published),
+                    key)
 
 
 def main():
@@ -157,6 +214,7 @@ def main():
     parser.add_argument("--key", required=True)
     parser.add_argument("--other-key", required=True)
     parser.add_argument("--target", required=True, choices=TARGETS)
+    parser.add_argument("--source", required=True)
     args = parser.parse_args()
 
     if not args.other_key.endswith(".key"):
@@ -235,6 +293,7 @@ def main():
                     os.path.join(args.directory, major_2))
 
     make_indexes(args.directory, args.key, args.target)
+    make_source(args.source, args.key, args.target, hello)
 
 
 if __name__ == "__main__":

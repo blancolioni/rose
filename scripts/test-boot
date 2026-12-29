@@ -2077,6 +2077,59 @@ if [ "$NETWORK_CARD" != none ]; then
     check_https_refused https-unknown-issuer "the certificate's i" \
         "a certificate from an untrusted CA"
 
+    # florist installs a version from a source (ADR 0077, section 7;
+    # #2390). An ordinary build lists the source fixture (make-sources
+    # --test), which QEMU's fixture serves (scripts/http-fixture.sh), as
+    # the mode that a copy of http://10.0.2.100/source-mode/MODE chooses
+    # (make-test-packages makes them). A good index is read, shown, and
+    # its version installed; a version that it doesn't list is refused.
+    # The packages server keeps the record of the system's sources, and
+    # refuses the same sequence number with other bytes and an older
+    # index. An error reply carries 32 bytes on i686 and 64 on x86_64
+    # (#2184), and the name of the call comes first, so the server's
+    # reason is matched only on x86_64, where 30 bytes of it are left:
+    # on i686 nothing of it is. An archive whose hash isn't the index's is
+    # refused, and so is an index published longer ago than the source's
+    # longest age, since the clock was set above. A release or nightly
+    # build has no fixture source.
+    if [ -d build/library-generated/rose/core/florist/settings/sources/fixture ]; then
+        echo "Installing from a source with florist"
+        check_section florist-source-good 180
+        in_section "^fixture: index 3, published 2027-01-10T00:00:00Z" \
+            || { show_section; fail "florist did not read the source's index"; }
+        in_section "^installed Rose.Core.Package_Source_Test 1.0.0" \
+            || { show_section; fail "florist did not install from the source"; }
+        in_section "^Rose.Core.Package_Source_Test 1 1.0.0" \
+            || { show_section; fail "florist list did not list the package from the source"; }
+        check_section florist-source-missing 120
+        in_section "fixture doesn't have package_source_test 9.9.9" \
+            || { show_section; fail "florist did not say the source lacks a version"; }
+        in_section "no source has package_source_test 9.9.9" \
+            || { show_section; fail "florist did not refuse a version that no source has"; }
+        if [ "$ARCH" = x86_64 ]; then
+            changed_reason="fixture's index 3 ha"
+            older_reason="an older index of fi"
+        else
+            changed_reason=
+            older_reason=
+        fi
+        check_section florist-source-changed 120
+        in_section "refused the index of fixture: .*$changed_reason" \
+            || { show_section; fail "an index changed under its sequence number was not refused"; }
+        check_section florist-source-older 120
+        in_section "refused the index of fixture: .*$older_reason" \
+            || { show_section; fail "an older index was not refused"; }
+        check_section florist-source-hash 120
+        in_section "its hash differs" \
+            || { show_section; fail "an archive with the wrong hash was not refused"; }
+        check_section florist-source-stale 120
+        in_section "the index of fixture is older than its longest age" \
+            || { show_section; fail "an index older than the longest age was not refused"; }
+        check_section florist-source-remove 120
+        in_section "^removed Rose.Core.Package_Source_Test 1" \
+            || { show_section; fail "florist did not remove the package from the source"; }
+    fi
+
     # serve (#1441) is the first command that listens. It runs as a job
     # under sudo network, which the rights broker grants with net's
     # Local_Ports, and serves a directory of the library on 127.0.0.1,
