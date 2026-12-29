@@ -536,17 +536,15 @@ if [ "$NETWORK_CARD" != none ]; then
     grep "media:" "$CONSOLE"
     echo "Listing //media after the restore"
     mark=$(console_mark)
-    type_text "list //media
-echo media listed
-"
+    send_line "list //media"
+    send_line "echo media listed"
     wait_for_console "^media listed" 60 "$mark" \
         || { console_since "$mark" | tail; fail "list //media did not end"; }
     console_since "$mark" | grep -q "stick-1" \
         || { console_since "$mark" | tail; fail "//media did not list stick-1 after the restore"; }
     mark=$(console_mark)
-    type_text "list //media/stick-1
-echo stick listed
-"
+    send_line "list //media/stick-1"
+    send_line "echo stick listed"
     wait_for_console "^stick listed" 60 "$mark" \
         || { console_since "$mark" | tail; fail "list //media/stick-1 did not end"; }
     console_since "$mark" | tail
@@ -611,8 +609,7 @@ echo stick listed
         || fail "block_probe did not leave the FAT stick alone"
     console_since "$mark" | grep "usb-storage:\|block_probe:\|media:"
     mark=$(console_mark)
-    type_text "tree_contract //media/rose-test
-"
+    send_line "tree_contract //media/rose-test"
     wait_for_console "^tree contract" 600 "$mark" \
         || { console_since "$mark" | tail; fail "tree_contract did not end"; }
     sleep 1
@@ -620,9 +617,8 @@ echo stick listed
     console_since "$mark" | grep -q "^tree contract: passed" \
         || fail "the FAT stick's tree in //media is not a directory in full"
     mark=$(console_mark)
-    type_text "cd //media/rose-test
-cat hello.txt
-"
+    send_line "cd //media/rose-test"
+    send_line "cat hello.txt"
     wait_for_console "^hello, world" 60 "$mark" \
         || { console_since "$mark" | tail; fail "cat in the FAT stick's tree failed"; }
 
@@ -637,10 +633,9 @@ cat hello.txt
     # directory, a file in it or the directory itself, is refused with
     # media's reason; one that needs nothing of it still runs (#2185).
     mark=$(console_mark)
-    type_text "cat hello.txt
-list
-echo after the stick went
-"
+    send_line "cat hello.txt"
+    send_line "list"
+    send_line "echo after the stick went"
     wait_for_console "^after the stick went" 60 "$mark" \
         || { console_since "$mark" | tail; fail "no prompt after the FAT stick went"; }
     console_since "$mark" | tail -6
@@ -656,25 +651,22 @@ echo after the stick went
     wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \
         || fail "media did not serve the FAT stick plugged in again"
     mark=$(console_mark)
-    type_text "cat hello.txt
-echo old directory tried
-"
+    send_line "cat hello.txt"
+    send_line "echo old directory tried"
     wait_for_console "^old directory tried" 60 "$mark" \
         || { console_since "$mark" | tail; fail "no prompt after the FAT stick came back"; }
     console_since "$mark" | grep -q "^hello, world" \
         && fail "the old current directory worked once the FAT stick was back"
     mark=$(console_mark)
-    type_text "cd //media/rose-test
-cat hello.txt
-"
+    send_line "cd //media/rose-test"
+    send_line "cat hello.txt"
     wait_for_console "^hello, world" 60 "$mark" \
         || { console_since "$mark" | tail; fail "the FAT stick plugged in again did not work"; }
 
     # Unplugged at the end, so that later restores see only the pattern
     # stick.
     mark=$(console_mark)
-    type_text "cd //home
-"
+    send_line "cd //home"
     monitor "device_del mediausb"
     wait_for_console "media: stick [0-9]*: gone: rose-test" 120 "$mark" \
         || fail "media did not drop the FAT stick at the end"
@@ -744,11 +736,10 @@ fi
 checks_mark=0
 
 run_checks () {
-    # run_checks FILE: type the one line that runs boot-checks/FILE, and
+    # run_checks FILE: send the one line that runs boot-checks/FILE, and
     # count CONSOLE's lines for check_section
     checks_mark=$(console_mark)
-    type_text "run //library/rose/core/tests/boot-checks/$1
-"
+    send_line "run //library/rose/core/tests/boot-checks/$1"
 }
 
 check_section () {
@@ -1995,8 +1986,7 @@ if [ "$NETWORK_CARD" != none ]; then
     # TLS refuses every certificate while the clock isn't trusted, as it
     # isn't after a restore until ntp's first round (ADR 0071, section 5),
     # so the https checks below set it first, from the host's.
-    type_text "sudo time set_date $(date -u +%Y-%m-%dT%H:%M:%SZ)
-"
+    send_line "sudo time set_date $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "Pinging from the prompt"
     run_checks network
     check_section ping-remote 120
@@ -2229,8 +2219,7 @@ wait_for_console "interrupted" 60 "$mark" \
 wait_for_prompt 60 "$mark" \
     || { console_since "$mark" | tail; fail "no prompt after Ctrl-C"; }
 mark=$(console_mark)
-type_text "echo after the interrupt
-"
+send_line "echo after the interrupt"
 wait_for_console "^after the interrupt" 60 "$mark" \
     || { console_since "$mark" | tail; fail "the line after Ctrl-C was lost"; }
 
@@ -2242,8 +2231,7 @@ check_keytest
 # the console fails the key read that it left.
 echo "Interrupting keytest with Ctrl-C"
 mark=$(console_mark)
-type_text "keytest
-"
+send_line "keytest"
 wait_for "keytest [0-9]" 30 || fail "keytest did not start for Ctrl-C"
 press ctrl-c
 wait_for_console "interrupted" 60 "$mark" \
@@ -2251,8 +2239,7 @@ wait_for_console "interrupted" 60 "$mark" \
 wait_for_prompt 60 "$mark" \
     || { console_since "$mark" | tail; fail "no prompt after Ctrl-C in keytest"; }
 mark=$(console_mark)
-type_text "echo after keytest
-"
+send_line "echo after keytest"
 wait_for_console "^after keytest" 60 "$mark" \
     || { console_since "$mark" | tail; fail "the line after keytest's Ctrl-C was lost"; }
 
@@ -2262,8 +2249,7 @@ wait_for_console "^after keytest" 60 "$mark" \
 # it has no glyph for.
 echo "Writing UTF-8 to the console"
 mark=$(console_mark)
-type_text "cat //library/rose/core/tests/boot-checks/utf8
-"
+send_line "cat //library/rose/core/tests/boot-checks/utf8"
 wait_for_console "^utf8: " 30 "$mark" \
     || { console_since "$mark" | tail; fail "cat of the UTF-8 file did not finish"; }
 console_since "$mark" | grep -q "^utf8: é € ł Ω" \
@@ -2276,8 +2262,7 @@ cat_line=$(console_since "$mark" | tr -d '\r' | grep "^utf8: ")
 # sends the console the same bytes, which it draws the same way.
 echo "Writing a stream of Code_Point to the console"
 mark=$(console_mark)
-type_text "code_point_test
-"
+send_line "code_point_test"
 wait_for_console "^utf8: " 30 "$mark" \
     || { console_since "$mark" | tail; fail "code_point_test did not finish"; }
 [ "$(console_since "$mark" | tr -d '\r' | grep "^utf8: ")" = "$cat_line" ] \
@@ -2312,9 +2297,8 @@ wait_for_console "^ello" 30 "$mark" \
 # last, and Ctrl-R finds a line by what it has in it.
 echo "Going back through the history"
 mark=$(console_mark)
-type_text "echo first in history
-echo second
-"
+send_line "echo first in history"
+send_line "echo second"
 wait_for_console "^second" 30 "$mark" \
     || { console_since "$mark" | tail; fail "the lines for the history did not run"; }
 mark=$(console_mark)
@@ -2396,16 +2380,14 @@ wait_for_checkpoint 180 \
 type_text "$(echo "$first_password" | cut -c7-)
 "
 wait_for "petal>" 60 || fail "could not log in a second time"
-type_text "echo second session
-"
+send_line "echo second session"
 wait_for "^second session" 20 || fail "the second session does not run commands"
 
 # logout ends a session as an end of file does: petal's interpreter says
 # the session is finished, prompt's call completes, and the supervisor
 # ends the session's bank, petal's with it (#1576).
 echo "Logging out with logout"
-type_text "logout
-"
+send_line "logout"
 wait_for "login:" 60 || fail "logout did not bring back the login prompt"
 
 echo "Waiting for a checkpoint, then stopping the machine"

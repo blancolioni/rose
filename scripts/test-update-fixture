@@ -135,14 +135,12 @@ wait_for_console "restore: restored processes are running" 200 \
 # update wrote to the console may have scrolled its prompt away: an
 # empty name brings the prompt back. The old login's deferred read is
 # forgotten when the console is told it was restored (#1114).
-type_text "
-"
+send_line ""
 log_in
 mark=$(console_mark)
 # The first checkpoint after the update can be long (33 s on a slow CI
 # runner), and cat starts only once it has ended.
-type_text "cat notes
-"
+send_line "cat notes"
 wait_for_console "hello from kilo" 120 "$mark" \
     || fail "the file that the fixture's user left is gone"
 echo "notes is still there"

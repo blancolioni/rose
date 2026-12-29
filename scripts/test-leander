@@ -33,8 +33,7 @@ petal_says () {
     # fail with WHAT unless a line that the console writes after it
     # matches PATTERN within ten minutes, and wait for the prompt again
     mark=$(console_mark)
-    type_text "$1
-"
+    send_line "$1"
     wait_for_console "$2" 600 "$mark" \
         || { console_since "$mark" | tail -20; fail "$3"; }
     wait_for_prompt 120 "$mark" || fail "petal did not prompt after: $1"
@@ -82,13 +81,11 @@ petal_says "leander --main Hello.hs" "^55" \
 
 echo "The read-eval-print loop"
 mark=$(console_mark)
-type_text "leander
-"
+send_line "leander"
 wait_for_console "Prelude> " 600 "$mark" \
     || { console_since "$mark" | tail; fail "leander did not prompt"; }
 mark=$(console_mark)
-type_text "map (* 2) [1, 2, 3]
-"
+send_line "map (* 2) [1, 2, 3]"
 wait_for_console "^\[2,4,6\]" 300 "$mark" \
     || { console_since "$mark" | tail; fail "the loop did not evaluate"; }
 mark=$(console_mark)

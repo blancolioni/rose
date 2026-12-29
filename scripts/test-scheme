@@ -47,8 +47,7 @@ scheme_says () {
     # fail with WHAT unless a line that the console writes after it
     # matches PATTERN within five minutes
     mark=$(console_mark)
-    type_text "$1
-"
+    send_line "$1"
     wait_for_console "$2" 300 "$mark" \
         || { console_since "$mark"; fail "$3"; }
 }
@@ -62,8 +61,7 @@ log_in
 
 echo "Running Raven's Scheme test suite in scheme"
 mark=$(console_mark)
-type_text "cat //library/rose/core/tests/raven/test-suite.scm | scheme -q -s 0
-"
+send_line "cat //library/rose/core/tests/raven/test-suite.scm | scheme -q -s 0"
 wait_for_console "^Tests: [0-9]*, Passed: [0-9]*, Failed: [0-9]*" 3600 \
     "$mark" || {
     console_since "$mark" | tail -20
@@ -90,8 +88,7 @@ wait_for_prompt 60 "$mark" \
 no_scheme_left () {
     # no_scheme_left WHEN: fail unless ps lists no scheme
     mark=$(console_mark)
-    type_text "ps | cat
-"
+    send_line "ps | cat"
     wait_for_console '"name": *"ps"' 30 "$mark" \
         || { console_since "$mark"; fail "ps did not list itself"; }
     if console_since "$mark" | grep -a -q '"name": *"scheme"'; then
@@ -105,12 +102,10 @@ no_scheme_left () {
 # petal launches for it, and ends with it (#1632).
 echo "Running a file through scheme with script"
 mark=$(console_mark)
-type_text "echo (define (twice x) (+ x x)) (twice 21) > //home/twice.scm
-"
+send_line "echo (define (twice x) (+ x x)) (twice 21) > //home/twice.scm"
 wait_for_prompt 30 "$mark" || fail "the file to run was not written"
 mark=$(console_mark)
-type_text "script --interpreter scheme //home/twice.scm
-"
+send_line "script --interpreter scheme //home/twice.scm"
 wait_for_console "^42" 120 "$mark" \
     || { console_since "$mark"; fail "script did not run the file"; }
 wait_for_prompt 60 "$mark" || fail "petal did not prompt after script"
@@ -120,8 +115,7 @@ if console_since "$mark" | grep -a -q "^petal: \|^script: "; then
 fi
 
 mark=$(console_mark)
-type_text "script --interpreter scheme //home/twice.scm > //home/twice.out
-"
+send_line "script --interpreter scheme //home/twice.scm > //home/twice.out"
 wait_for_prompt 120 "$mark" \
     || fail "petal did not prompt after script to a file"
 if console_since "$mark" | grep -a -q "^42"; then
@@ -129,25 +123,21 @@ if console_since "$mark" | grep -a -q "^42"; then
     fail "script wrote to the console, not to the file"
 fi
 mark=$(console_mark)
-type_text "cat //home/twice.out
-"
+send_line "cat //home/twice.out"
 wait_for_console "^42" 30 "$mark" \
     || { console_since "$mark"; fail "script did not write to the file"; }
 
 mark=$(console_mark)
-type_text "script -e --interpreter scheme //home/twice.scm
-"
+send_line "script -e --interpreter scheme //home/twice.scm"
 wait_for_console "^> (define (twice x)" 120 "$mark" \
     || { console_since "$mark"; fail "script -e wrote no transcript"; }
 wait_for_prompt 60 "$mark" || fail "petal did not prompt after script -e"
 
 mark=$(console_mark)
-type_text "echo (+ 1 1) undefined-name > //home/bad.scm
-"
+send_line "echo (+ 1 1) undefined-name > //home/bad.scm"
 wait_for_prompt 30 "$mark" || fail "the file that fails was not written"
 mark=$(console_mark)
-type_text "script --interpreter scheme //home/bad.scm
-"
+send_line "script --interpreter scheme //home/bad.scm"
 wait_for_console "line 1 failed" 120 "$mark" \
     || { console_since "$mark"; fail "script did not report the line"; }
 console_since "$mark" | grep -a -q "^error: undefined: " \
@@ -158,8 +148,7 @@ no_scheme_left "after script"
 
 echo "Running scheme with prompt --interpreter"
 mark=$(console_mark)
-type_text "prompt --interpreter scheme
-"
+send_line "prompt --interpreter scheme"
 wait_for_console "^raven-" 120 "$mark" \
     || { console_since "$mark"; fail "prompt did not start scheme"; }
 scheme_says "(+ 1 2)" "^3" "scheme did not evaluate (+ 1 2) under prompt"
@@ -253,8 +242,7 @@ mark=$(console_mark)
 press ctrl-d
 wait_for_prompt 60 "$mark" || fail "an end of file did not end scheme"
 no_scheme_left "after an end of file"
-type_text "echo after scheme
-"
+send_line "echo after scheme"
 wait_for "^after scheme" 30 || fail "petal did not run a command after scheme"
 stop_qemu
 

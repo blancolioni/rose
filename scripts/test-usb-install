@@ -97,8 +97,7 @@ log_in
 # echo there, can't be used either.
 monitor "sendkey ctrl-alt-d"
 sleep 5
-type_text "echo usb install
-"
+send_line "echo usb install"
 wait_for "^usb install" 20 || fail "the session does not run commands"
 stop_qemu
 

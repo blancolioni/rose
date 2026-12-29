@@ -55,8 +55,7 @@ echo "Boot 1: log in, and wait for a checkpoint"
 start_qemu
 choose_last_entry
 log_in
-type_text "echo first boot
-"
+send_line "echo first boot"
 wait_for "^first boot" 20 || fail "the session does not run commands"
 wait_for_checkpoint "with the session"
 stop_qemu
@@ -71,15 +70,12 @@ wait_for "password:" 20 || fail "the lock did not ask for a password"
 if screen | grep -q "^first boot"; then
     fail "the locked console shows the session's screen"
 fi
-type_text "not the password
-"
+send_line "not the password"
 wait_for "Wrong password" 30 || fail "the lock took a wrong password"
-type_text "$first_password
-"
+send_line "$first_password"
 wait_for "^first boot" 30 \
     || fail "the unlock did not show the session's screen"
-type_text "echo second boot
-"
+send_line "echo second boot"
 wait_for "^second boot" 60 || fail "the restored session does not run commands"
 [ "$(count_serial "create process [0-9]*/petal")" -eq 0 ] \
     || fail "petal was launched again, not restored"
@@ -111,8 +107,7 @@ fi
 [ "$(count_serial "create process [0-9]*/login")" -ge 1 ] \
     || fail "the supervisor did not launch a new login"
 log_in
-type_text "echo third boot
-"
+send_line "echo third boot"
 wait_for "^third boot" 20 || fail "the new session does not run commands"
 stop_qemu
 

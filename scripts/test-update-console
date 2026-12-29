@@ -89,8 +89,7 @@ log_in
 
 # The clock's monotonic time before the checkpoint, which the update
 # has to carry on from.
-type_text "uptime -s
-"
+send_line "uptime -s"
 sleep 5
 up_before=$(read_uptime)
 [ -n "$up_before" ] || fail "uptime wrote no time"
@@ -98,19 +97,16 @@ echo "uptime says $up_before seconds before the checkpoint"
 
 # A lookup opens dns's endpoints on net, one for each name server, which
 # the new version of dns takes over.
-type_text "ping nothing.invalid
-"
+send_line "ping nothing.invalid"
 wait_for "no host 'nothing.invalid'" 60 \
     || fail "dns didn't answer for nothing.invalid"
 
 # A URL from QEMU's http fixture (scripts/http-fixture.sh) makes http's
 # scheme for the session and the URL's object, which the new version of
 # http takes over, with the URL's service.
-type_text "copy http://10.0.2.100/hello.txt .
-"
+send_line "copy http://10.0.2.100/hello.txt ."
 sleep 5
-type_text "cat hello.txt
-"
+send_line "cat hello.txt"
 wait_for "^Hello from the http fixture\." 60 \
     || fail "copy did not copy the fixture's URL"
 
@@ -118,8 +114,7 @@ wait_for "^Hello from the http fixture\." 60 \
 # and the update, so that the update has to move the call and its buffer
 # to the new version (#878).
 echo "Starting cat on the console"
-type_text "cat
-"
+send_line "cat"
 sleep 3
 wait_for_checkpoint 180 || fail "no checkpoint after logging in"
 # "Leaving checkpoint" comes before the log commits the checkpoint, which
@@ -171,8 +166,7 @@ wait_for "console is locked" 200 \
 unlock
 
 # The line is drawn twice: as it is typed, and as cat writes it back.
-type_text "moved read
-"
+send_line "moved read"
 waited=0
 while [ "$(screen | grep -c "^moved read")" -lt 2 ]; do
     [ $waited -lt 30 ] || fail "cat's Read didn't move to the new version"
@@ -190,8 +184,7 @@ wait_for "^updated" 30 || fail "the new vga-console did not draw a command"
 # than it did before the checkpoint: a clock that started afresh in the
 # update would count from that boot alone. The real time isn't checked:
 # the restore reads the RTC again, whichever version it restores.
-type_text "uptime -s
-"
+send_line "uptime -s"
 sleep 5
 up_after=$(read_uptime)
 [ -n "$up_after" ] || fail "uptime wrote no time"
@@ -201,8 +194,7 @@ echo "uptime says $up_after seconds, and said $up_before before"
 
 # The new virtio_net carries the frames, and the new net keeps its
 # address: QEMU's gateway answers echoes.
-type_text "ping -c 2 10.0.2.2
-"
+send_line "ping -c 2 10.0.2.2"
 wait_for "^2 sent, 2 received" 60 \
     || fail "the gateway didn't answer pings through the new virtio_net and net"
 
@@ -211,11 +203,9 @@ wait_for "^2 sent, 2 received" 60 \
 # answers echoes through QEMU depends on the machine that runs it, so
 # only the lookup is required, as in test-boot: ping runs, and counts
 # what it sent.
-type_text "ping -c 1 rose-os.org
-"
+send_line "ping -c 1 rose-os.org"
 wait_for "^1 sent, " 60 || fail "the new dns didn't resolve rose-os.org"
-type_text "ping nowhere.invalid
-"
+send_line "ping nowhere.invalid"
 wait_for "no host 'nowhere.invalid'" 60 \
     || fail "the new dns found a host for nowhere.invalid"
 
@@ -223,28 +213,22 @@ wait_for "no host 'nowhere.invalid'" 60 \
 # which petal gives stats, and petal's observer of the session, which ps
 # reads. Through cat, each comes out as JSON, the totals in one object
 # and each process in one of its own.
-type_text "clear
-"
+send_line "clear"
 sleep 2
-type_text "stats | cat
-"
+send_line "stats | cat"
 wait_for '"processes": *[1-9]' 30 \
     || fail "the new observe didn't give the system's totals"
-type_text "ps | cat
-"
+send_line "ps | cat"
 wait_for '"name": *"ps"' 30 \
     || fail "the new observe didn't list the session's processes"
 
 # The new null_stream serves //system/null: a write is discarded, and a
 # read gives end of file, so cat ends, and petal runs the next line.
-type_text "clear
-"
+send_line "clear"
 sleep 2
-type_text "echo discarded > //system/null
-"
+send_line "echo discarded > //system/null"
 sleep 2
-type_text "cat //system/null
-"
+send_line "cat //system/null"
 sleep 2
 type_text "echo null""-read
 "
@@ -258,11 +242,9 @@ fi
 # The new http copies the URL again: the scheme gives the URL's object
 # that it took over, which launches a transfer on the service that it
 # took over.
-type_text "copy http://10.0.2.100/hello.txt fetched.txt
-"
+send_line "copy http://10.0.2.100/hello.txt fetched.txt"
 sleep 5
-type_text "cat fetched.txt
-"
+send_line "cat fetched.txt"
 wait_for "^Hello from the http fixture\." 60 \
     || fail "the new http didn't copy the URL"
 

@@ -108,18 +108,14 @@ if grep -a -q "restored process [0-9]*/hold_" "$WORK/serial"; then
     fail "a holder was restored"
 fi
 sleep 45
-type_text "$first_user
-"
+send_line "$first_user"
 wait_for "password:" 20 || fail "no password prompt"
-type_text "$first_password
-"
+send_line "$first_password"
 wait_for "petal>" 60 || fail "could not log in"
-type_text "echo plain install
-"
+send_line "echo plain install"
 wait_for "^plain install" 20 || fail "the session does not run commands"
 if [ "$NETWORK_CARD" != none ]; then
-    type_text "ping -c 2 10.0.2.2
-"
+    send_line "ping -c 2 10.0.2.2"
     wait_for "^2 sent, 2 received" 30 || fail "no address from DHCP"
 fi
 stop_qemu

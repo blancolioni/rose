@@ -45,8 +45,7 @@ read_date () {
 
 check_date () {
     # check_date NOT_BEFORE: run date -I, and check what it says
-    type_text "date -I
-"
+    send_line "date -I"
     host=$(($(date -u +%s) + offset))
     sleep 5
     shown=$(read_date) || fail "date wrote no time"
@@ -67,14 +66,12 @@ check_set_date () {
     target=$(($(date -u +%s) + 120))
     time=$(date -u -d "@$target" +%Y-%m-%dT%H:%M:%SZ)
 
-    type_text "set_date $time
-"
+    send_line "set_date $time"
     sleep 6
     screen | grep -q "needs elevation (time)" \
         || fail "set_date was not refused without sudo"
 
-    type_text "sudo time,network set_date $time
-"
+    send_line "sudo time,network set_date $time"
     # The clock was set a moment after the Return, so this is how far
     # ahead of the host's clock it is, to within a second or two.
     offset=$((target - $(date -u +%s)))
@@ -93,8 +90,7 @@ read_uptime () {
 check_uptime () {
     # check_uptime SECONDS HOST: run uptime, which has to say at least
     # SECONDS, and at most the real time since HOST (0 for any) later.
-    type_text "uptime -s
-"
+    send_line "uptime -s"
     host=$(date -u +%s)
     sleep 5
     now=$(read_uptime)

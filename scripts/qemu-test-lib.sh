@@ -8,11 +8,30 @@
 # It sets WORK, a new directory for the test's files, DISK, the test's
 # disk image, MONITOR, QEMU's monitor, QMP, its QMP socket, which the
 # USB keyboard and mouse are driven through (#1779), CONSOLE, the copy of
-# the console
-# that the menu's serial-console entries write to COM2 (#904), and the
-# first user's name and password.  The tests need $QEMU_SYSTEM, the
+# the console that the menu's serial-console entries write to COM2
+# (#904), COM2_IN, the pipe that send_line writes to COM2 through, and
+# the first user's name and password.  The tests need $QEMU_SYSTEM, the
 # QEMU for ARCH (scripts/arch.sh: qemu-system-i386 for i686 and
 # qemu-system-x86_64 for x86_64), qemu-img and python3.
+#
+# A test sends its commands with send_line. The menu's serial-console
+# entries have serial-input too, which gives what comes in on COM2 to
+# input as keys (#2378). QEMU holds those bytes until Rose reads them, so
+# none are lost while Rose is busy, as in a checkpoint, where the PS/2
+# keyboard drops keys after 16 bytes (#2113). On a boot where
+# serial-input doesn't read COM2, send_line types the line instead.
+# type_text and press type on the PS/2 keyboard, for:
+#
+#   - the checks of keys themselves: typing during a checkpoint and
+#     ahead of a command, line editing, completion, Ctrl-C, and input
+#     discarded at a restore;
+#   - keys that have no character, such as Tab, the arrows and Ctrl-C;
+#   - the install's confirmation, which restore reads from the PS/2
+#     keyboard itself (test-refuse, #836).
+#
+# A line is sent whole one way or the other. A key pressed straight after
+# a send_line can arrive before the line, which can still be waiting on
+# COM2, so a test waits for the line's effect first.
 #
 # The machine has QEMU_MEMORY megabytes, MIN_MEMORY (scripts/arch.sh: 96
 # on i686, 128 on x86_64) unless the test sets it before sourcing this.
@@ -43,6 +62,7 @@ DISK=$WORK/disk.img
 MONITOR=$WORK/monitor
 QMP=$WORK/qmp
 CONSOLE=$WORK/console
+COM2_IN=$WORK/com2-in
 QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
 install_seconds=${ROSE_TEST_INSTALL_SECONDS:-1200}
 # How long an install may take, on the host's clock. On CI one takes 8 to
@@ -72,7 +92,7 @@ first_password=rose
 fail () {
     echo "FAIL: $1"
     echo "The screen:"
-    screen 2> /dev/null | tail -12
+    screen 2> /dev/null
     stop_qemu
     exit 1
 }
@@ -131,7 +151,12 @@ start_qemu () {
     # mmio_probe, which reads its registers through its memory BAR
     # (#1776). usb-uhci asks only for UHCI controllers, so it leaves this
     # one alone.
-    rm -f "$MONITOR" "$QMP"
+    #
+    # COM2 is a socket that QEMU listens on, which logs what the guest
+    # writes to CONSOLE whether or not a client is connected.
+    # qemu-serial.py connects to it for the whole run, and passes on what
+    # send_line writes to the pipe COM2_IN (#2378).
+    rm -f "$MONITOR" "$QMP" "$WORK/com2" "$COM2_IN"
     if [ ! -f "$WORK/usb-stick" ]; then
         qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
         python3 "$HERE/usb-stick-pattern" write "$WORK/usb-stick"
@@ -147,7 +172,8 @@ start_qemu () {
     fi
     "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
         -vga none -device VGA,id=vga,addr=2 \
-        -serial file:"$CONSOLE" \
+        -chardev socket,id=com2,path="$WORK/com2",server=on,wait=off,logfile="$CONSOLE" \
+        -serial chardev:com2 \
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh,guestfwd=tcp:10.0.2.100:443-cmd:python3 $HERE/https-fixture.py" \
         -device "${card_device:-virtio-net-pci}",netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
@@ -163,6 +189,10 @@ start_qemu () {
         -drive file="$DISK",index=0,if=ide,format=raw \
         ${ROSE_TEST_CPU:+-cpu "$ROSE_TEST_CPU"} "$@" \
         > "$WORK/qemu.log" 2>&1 &
+    mkfifo "$COM2_IN"
+    python3 "$HERE/qemu-serial.py" "$WORK/com2" "$COM2_IN" \
+        > "$WORK/qemu-serial.log" 2>&1 &
+    echo $! > "$WORK/serial-pid"
     sleep 2
     if [ -n "${PS2_TRACE:-}" ]; then
         ps2_boot=$(( ${ps2_boot:-0} + 1 ))
@@ -304,7 +334,8 @@ choose_entry () {
 
 stop_qemu () {
     [ -f "$WORK/pid" ] && kill "$(cat "$WORK/pid")" 2> /dev/null
-    rm -f "$WORK/pid"
+    [ -f "$WORK/serial-pid" ] && kill "$(cat "$WORK/serial-pid")" 2> /dev/null
+    rm -f "$WORK/pid" "$WORK/serial-pid"
     sleep 2
 }
 
@@ -323,8 +354,33 @@ press () {
     python3 "$HERE/qemu-keys.py" "$MONITOR" --key "$@"
 }
 
+serial_input_reading () {
+    # serial_input_reading: true if serial-input reads COM2 on this boot,
+    # as it says in CONSOLE when it starts and at each restore, and the
+    # qemu-serial.py that start_qemu started still runs
+    [ -f "$WORK/serial-pid" ] \
+        && kill -0 "$(cat "$WORK/serial-pid")" 2> /dev/null \
+        && grep -a -q "serial-input: reading COM2" "$CONSOLE" 2> /dev/null
+}
+
+send_line () {
+    # send_line TEXT: send TEXT and Return to the console through COM2
+    # and serial-input (#2378), or type them with type_text on a boot
+    # where serial-input doesn't read COM2. It returns once the line is
+    # on its way, so a test waits for the line's effect.
+    if serial_input_reading; then
+        timeout 10 sh -c 'printf "%s\r" "$1" > "$2"' sh "$1" "$COM2_IN" \
+            || fail "could not send \"$1\" to COM2"
+    else
+        type_text "$1
+"
+    fi
+}
+
 type_line () {
-    # type_line TEXT: type TEXT at the console, and press Enter once the
+    # type_line TEXT: send TEXT and Return with send_line on a boot where
+    # serial-input reads COM2, which loses nothing. On any other boot,
+    # type TEXT at the console, and press Enter once the
     # console has echoed all of it, as its copy in CONSOLE shows. QEMU's
     # keyboard drops keys when Rose doesn't read them for a second or so,
     # as in a checkpoint or while trellis starts, and the test would go
@@ -332,6 +388,10 @@ type_line () {
     # So a line that isn't echoed whole is cleared with Ctrl+U and typed
     # again, twice at most, and the output says so. The checks of key
     # delivery itself use type_text, which never retypes.
+    if serial_input_reading; then
+        send_line "$1"
+        return 0
+    fi
     attempt=1
     while :; do
         line_mark=$(console_mark)
@@ -495,7 +555,7 @@ wait_for_prompt () {
 }
 
 run_to_prompt () {
-    # run_to_prompt COMMAND SECONDS: at petal's prompt, type COMMAND, and
+    # run_to_prompt COMMAND SECONDS: at petal's prompt, send COMMAND, and
     # wait until petal prompts again. Text typed while a command runs is
     # echoed at once, but its output comes after the next prompt, on the
     # prompt's own line, where a pattern anchored with ^ doesn't find it.
@@ -503,8 +563,7 @@ run_to_prompt () {
     # The prompt is the line after the last one ended; the command's
     # echo ends it, so the next prompt comes after it.
     prompt_line=$(( $(console_mark) + 1 ))
-    type_text "$1
-"
+    send_line "$1"
     wait_for_prompt "$2" "$prompt_line"
 }
 
@@ -523,24 +582,19 @@ answer_install () {
     last=$(grep -v -e '^ *$' -e '^ *? *$' -e '^checkpoint: ' "$1" | tail -1)
     case "$answered:$last" in
         :*"User name:"*)
-            type_text "$first_user
-"
+            send_line "$first_user"
             answered=name ;;
         name:*"Password:"*)
-            type_text "$first_password
-"
+            send_line "$first_password"
             answered=password ;;
         password:*"Password again:"*)
-            type_text "$first_password
-"
+            send_line "$first_password"
             answered=again ;;
         again:*"Time zone [UTC]:"*)
-            type_text "
-"
+            send_line ""
             answered=zone ;;
         again:*"Press enter to reboot."*|zone:*"Press enter to reboot."*)
-            type_text "
-"
+            send_line ""
             answered=reboot ;;
     esac
 }
@@ -996,8 +1050,7 @@ unlock () {
         sleep 1
     done
     wait_for "password:" 20 || fail "no password prompt at the lock"
-    type_text "$first_password
-"
+    send_line "$first_password"
     deadline=$(( $(date +%s) + 60 ))
     while screen | grep -q "console is locked"; do
         [ "$(date +%s)" -lt "$deadline" ] \
@@ -1038,11 +1091,9 @@ log_in () {
         wait_for "petal>" 60 || fail "the unlocked session has no prompt"
         return
     fi
-    type_text "$first_user
-"
+    send_line "$first_user"
     wait_for "password:" 20 || fail "no password prompt"
-    type_text "$first_password
-"
+    send_line "$first_password"
     wait_for "petal>" 60 || fail "could not log in"
 }
 

@@ -94,11 +94,9 @@ grep -e "restore:" -e "refus" "$WORK/restored-screen.txt"
 log_in
 
 echo "Running the self tests"
-type_text "clear
-"
+send_line "clear"
 sleep 5
-type_text "run_self_tests
-"
+send_line "run_self_tests"
 wait_for "Test result:" 120 || fail "the self tests did not finish"
 result=$(screen | grep "Test result:" | tail -1)
 echo "$result"
@@ -108,11 +106,9 @@ set -- $(echo "$result" \
     || fail "not every self test passed"
 
 echo "Reading the file that the fixture's user left"
-type_text "clear
-"
+send_line "clear"
 sleep 3
-type_text "cat notes
-"
+send_line "cat notes"
 wait_for "^hello from kilo" 20 || fail "the fixture's file is gone"
 
 echo "Waiting for a checkpoint, then stopping the machine"
