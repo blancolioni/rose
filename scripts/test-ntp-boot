@@ -68,13 +68,12 @@ servers="10.0.2.2:$port1 10.0.2.2:$port2"
 echo "NTP servers on the host's ports $port1 and $port2"
 
 run_command () {
-    # run_command COMMAND: type COMMAND at petal's prompt, and wait until
+    # run_command COMMAND: send COMMAND at petal's prompt, and wait until
     # petal prompts again after it, for up to a minute. Unlike
     # run_to_prompt, this doesn't need the prompt to end the console: a
     # line from a server, such as the checkpoint's, can follow it.
     command_mark=$(console_mark)
-    type_text "$1
-"
+    send_line "$1"
     deadline=$(( $(date +%s) + 60 ))
     while :; do
         console_since "$command_mark" | tr -d '\r' \
