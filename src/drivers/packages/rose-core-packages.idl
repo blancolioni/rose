@@ -35,6 +35,14 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
           deleted (section 6). An install that a restore interrupts
           before the package reached the table is undone.
 
+          Check_Index records, for each of the system's sources, series
+          and target, the sequence number and SHA-256 of the newest index
+          that any user's florist has checked (section 7; #2390). It reads
+          a source's keys from florist's settings below
+          rose/core/florist/settings/sources in the library, and records
+          only an index signed by one of them, refusing an older one and
+          one with the same number and other bytes.
+
           A lookup finds a command in the base system's registry first,
           and then in the system's packages, so that no package hides a
           base command. A package's command is also found by its
@@ -46,7 +54,8 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
 
           A new version of the program can take over from a running one
           (ADR 0032). Its state is the system's table of packages, with
-          the identifier that holders' caps name.
+          the identifier that holders' caps name, and the records of the
+          system's sources' indexes.
           """,
        Server      => Packages_Server.Start_Server,
        Replaceable => Packages_Server

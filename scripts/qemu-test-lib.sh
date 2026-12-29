@@ -174,7 +174,7 @@ start_qemu () {
         -vga none -device VGA,id=vga,addr=2 \
         -chardev socket,id=com2,path="$WORK/com2",server=on,wait=off,logfile="$CONSOLE" \
         -serial chardev:com2 \
-        -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh,guestfwd=tcp:10.0.2.100:443-cmd:python3 $HERE/https-fixture.py" \
+        -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh $WORK $HERE/../build/package-source/$ARCH,guestfwd=tcp:10.0.2.100:443-cmd:python3 $HERE/https-fixture.py" \
         -device "${card_device:-virtio-net-pci}",netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
         -device piix3-usb-uhci,addr=7,id=uhci1 \

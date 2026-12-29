@@ -2207,6 +2207,13 @@ package body Init.Self_Tests is
       function Installs (Name : String) return Boolean;
       --  Whether the layer installs the archive Name, from Tests.
 
+      function Checks_Index
+        (Index_Name     : String;
+         Signature_Name : String)
+         return Boolean;
+      --  Whether the layer accepts the index Index_Name, from Tests, with
+      --  the signature Signature_Name (#2390).
+
       function Test_Package_Listed return Boolean;
       --  Whether the layer lists the test package, in any major.
 
@@ -2275,6 +2282,57 @@ package body Init.Self_Tests is
          Report_Check (Standard_Output, "packages", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
+
+      ------------------
+      -- Checks_Index --
+      ------------------
+
+      function Checks_Index
+        (Index_Name     : String;
+         Signature_Name : String)
+         return Boolean
+      is
+         Directory : Directories.Directory_Client;
+         Index     : Rose.Interfaces.Files.File.Client.File_Client;
+         Signature : Rose.Interfaces.Files.File.Client.File_Client;
+         Ok        : Boolean := False;
+      begin
+         Directories.Open (Directory, Tests);
+         declare
+            Index_At     : constant Natural :=
+              Directories.Find_Entry (Directory, Index_Name);
+            Signature_At : constant Natural :=
+              Directories.Find_Entry (Directory, Signature_Name);
+         begin
+            if not Directories.Has_Error
+              and then Index_At /= 0 and then Signature_At /= 0
+            then
+               Index := Directories.Get_Ordinary_File (Directory, Index_At);
+               if not Directories.Has_Error then
+                  Signature :=
+                    Directories.Get_Ordinary_File (Directory, Signature_At);
+                  if not Directories.Has_Error then
+                     Layers.Check_Index (Layer, Index, Signature);
+                     Ok := not Layers.Has_Error;
+                     Rose.Interfaces.Files.File.Client.Close (Signature);
+                  end if;
+                  Rose.Interfaces.Files.File.Client.Close (Index);
+               end if;
+            end if;
+         end;
+
+         --  Tests stays init's, so only the caps for the operations go.
+
+         for Cap of Rose.Capabilities.Capability_Array'
+           (Directories.Get_Find_Entry_Cap (Directory),
+            Directories.Get_Get_Ordinary_File_Cap (Directory))
+         loop
+            if Cap /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Cap);
+            end if;
+         end loop;
+         return Ok;
+      end Checks_Index;
 
       -----------
       -- Finds --
@@ -2575,6 +2633,29 @@ package body Init.Self_Tests is
                 not Installs ("package-test-other-target.zip"));
          Check ("still hasn't installed it", Test_Package_Gone);
 
+         --  The indexes of the system's sources (ADR 0077, section 7;
+         --  #2390): an ordinary build lists the source fixture, with the
+         --  test key, whose indexes make-test-packages makes.
+
+         Check ("accepts a system source's index",
+                Checks_Index ("index-1", "index-1.signature"));
+         Check ("accepts a newer index",
+                Checks_Index ("index-2", "index-2.signature"));
+         Check ("accepts the same index again",
+                Checks_Index ("index-2", "index-2.signature"));
+         Check ("refuses an older index",
+                not Checks_Index ("index-1", "index-1.signature"));
+         Check ("refuses the same number with other bytes",
+                not Checks_Index ("index-2-other", "index-2-other.signature"));
+         Check ("refuses another index's signature",
+                not Checks_Index ("index-2", "index-1.signature"));
+         Check ("refuses a source that isn't the system's",
+                not Checks_Index
+                  ("index-elsewhere", "index-elsewhere.signature"));
+         Check ("refuses the other target's index",
+                not Checks_Index
+                  ("index-other-target", "index-other-target.signature"));
+
          --  An install and a remove, and the refusals, again: the first
          --  time, the server's clients make the caps for their operations,
          --  which they keep, so the caps are counted from the second.
@@ -2600,6 +2681,17 @@ package body Init.Self_Tests is
                   Init.Calls.Send_String (Standard_Output, (1 => NL));
                end if;
                Check ("keeps no cap for an install, a refusal or a remove",
+                      Before = After);
+            end;
+            declare
+               Before : constant Natural := Cap_Count;
+               Again  : constant Boolean :=
+                 Checks_Index ("index-2", "index-2.signature")
+                 and then not Checks_Index ("index-1", "index-1.signature");
+               After  : constant Natural := Cap_Count;
+            begin
+               Check ("checks indexes again", Again);
+               Check ("keeps no cap for an index check or a refusal",
                       Before = After);
             end;
             Observers.Release (View);
@@ -2643,7 +2735,8 @@ package body Init.Self_Tests is
         (Layers.Get_Find_Cap (Layer), Layers.Get_First_Position_Cap (Layer),
          Layers.Get_Name_At_Cap (Layer), Layers.Get_Installed_At_Cap (Layer),
          Layers.Get_Library_Cap (Layer), Layers.Get_Install_Cap (Layer),
-         Layers.Get_Remove_Cap (Layer), Registries.Get_Find_Cap (Registry),
+         Layers.Get_Remove_Cap (Layer), Layers.Get_Check_Index_Cap (Layer),
+         Registries.Get_Find_Cap (Registry),
          Registries.Get_First_Position_Cap (Registry),
          Registries.Get_Name_At_Cap (Registry))
       loop
