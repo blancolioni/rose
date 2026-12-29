@@ -1,6 +1,5 @@
---  kilo, the editor (#735): the third package that the install media
---  installs from its archive (ADR 0077, section 8; #2247), after
---  Game.Aragain and Game.Delve. The package keeps its IDL here, in its
+--  kilo, the editor (#735): a package that the install media installs
+--  from its archive (ADR 0077, section 8; #2247), after Game.Delve. The package keeps its IDL here, in its
 --  own directory, with its command, rather than in interfaces/, so that
 --  the user library never generates it, and the package can leave the
 --  core without changing it (ADR 0076). The command is kilo, and its

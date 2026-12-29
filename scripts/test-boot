@@ -216,8 +216,8 @@ grep -q "restore: copying: stories/zork1.z3: done" "$CONSOLE" \
 # The packages that the install media installs (ADR 0077, section 8;
 # #2079): restore gives init each archive from /rose/install/packages, and
 # init gives it to the packages server, which installs it for the system's
-# layer. aragain's package isn't tested here, since aragain is leaving the
-# core (#2243). delve's package, Game.Delve (#2239), has two commands, and
+# layer. aragain, the first, has left the core and the media (#2243).
+# delve's package, Game.Delve (#2239), has two commands, and
 # its major, 0.1, is below 1.0.0.
 grep -q "restore: installing package: game-delve: done" "$CONSOLE" \
     || { grep "installing package\|install package\|installed package" \

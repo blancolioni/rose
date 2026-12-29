@@ -162,19 +162,14 @@ PACKAGE_COMMAND_DIRS := $(sort $(patsubst %/Makefile,%,\
     $(wildcard src/packages/*/*/Makefile)))
 PACKAGE_COMMANDS := $(notdir $(PACKAGE_COMMAND_DIRS))
 package_command_dir = $(filter %/$(1),$(PACKAGE_COMMAND_DIRS))
-# aragain's package, Game.Aragain (ADR 0077, section 8; #2079, #2271):
-# the first that the install media installs, with the command aragain
-# alone. Zork I stays in the base library (stories/zork1.z3).
-ARAGAIN_DIR=src/packages/game-aragain
-ARAGAIN_VERSION := $(call package_version,$(ARAGAIN_DIR)/game-aragain.idl)
-ARAGAIN_PACKAGE=build/packages/$(ARCH)/game-aragain-$(ARAGAIN_VERSION).zip
-# delve's package, Game.Delve (ADR 0077, section 8; #2239): the second
-# that the install media installs, and the first with two commands, delve
-# and delve_map.
+# delve's package, Game.Delve (ADR 0077, section 8; #2239): the first
+# that the install media installs, since aragain's left the core for its
+# own repository (#2243), and the first with two commands, delve and
+# delve_map.
 DELVE_DIR=src/packages/game-delve
 DELVE_VERSION := $(call package_version,$(DELVE_DIR)/game-delve.idl)
 DELVE_PACKAGE=build/packages/$(ARCH)/game-delve-$(DELVE_VERSION).zip
-# kilo's package, Editor.Kilo (ADR 0077, section 8; #2247): the third
+# kilo's package, Editor.Kilo (ADR 0077, section 8; #2247): the second
 # that the install media installs, with the command kilo alone.
 KILO_DIR=src/packages/editor-kilo
 KILO_VERSION := $(call package_version,$(KILO_DIR)/editor-kilo.idl)
@@ -193,10 +188,9 @@ PREVIOUS_RELEASE=$(if $(PREVIOUS_PACKAGES),--previous-from $(PREVIOUS_PACKAGES))
 # build/ARCH/install/packages/NAME.zip, which the install list's line
 # "NAME package install" installs. MEDIA_PACKAGE_TARGETS are the targets
 # that make the archives.
-MEDIA_PACKAGES=game-aragain=$(ARAGAIN_PACKAGE) \
-    game-delve=$(DELVE_PACKAGE) \
+MEDIA_PACKAGES=game-delve=$(DELVE_PACKAGE) \
     editor-kilo=$(KILO_PACKAGE)
-MEDIA_PACKAGE_TARGETS=aragain-package delve-package kilo-package
+MEDIA_PACKAGE_TARGETS=delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
 # A release build (ADR 0077, section 7; #2242): make RELEASE=yes. Its
 # packages server trusts only the release keys in keys/, so every package
@@ -308,7 +302,6 @@ all:
     check-install-list \
     install-list \
     install-packages \
-    aragain-package \
     delve-package \
     kilo-package \
     user-library \
@@ -358,7 +351,6 @@ all:
     test-dns \
     test-ntp \
     test-http \
-    test-aragain \
     test-scheme-forms \
     test-line-editor \
     test-usb \
@@ -807,15 +799,6 @@ test-http:
 	cd src/utilities/serve/tests && gprbuild -q -P serve_tests.gpr \
 	    && ./build/test_serve
 
-# The tests of aragain's core, the Z-machine (#1287): Zork I runs on the
-# host with a script of commands, and what it prints is compared with a
-# transcript, in a few seconds.  CI runs them.
-test-aragain:
-	cd src/packages/game-aragain/aragain/tests \
-	    && gprbuild -q -P aragain_tests.gpr \
-	    && ./build/test_aragain ../../../../../stories/zork1.z3 \
-	        zork1.commands | diff -u zork1.expected -
-
 # The tests of where the scheme command finds the end of each form that
 # is typed (#1037), on the host. CI runs them.
 test-scheme-forms:
@@ -1239,17 +1222,6 @@ packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
 	python3 ./scripts/release-packages collect --output $(FOR_SIGNING) \
 	    $(RELEASE_SIGNED_ARCHIVES)
 
-aragain-package: aragain $(PACKAGE_TEST_KEY).key
-	test -n "$(ARAGAIN_VERSION)" || { \
-	    echo "aragain-package: $(ARAGAIN_DIR)/game-aragain.idl has no" \
-	        "Version"; exit 1; }
-	python3 ./scripts/make-package $(ARAGAIN_PACKAGE) \
-	    --package Game.Aragain --version $(ARAGAIN_VERSION) \
-	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
-	    --command aragain=$(PACKAGED_DIR)/aragain
-	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
-	    $(ARAGAIN_PACKAGE)
-
 delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	test -n "$(DELVE_VERSION)" || { \
 	    echo "delve-package: $(DELVE_DIR)/game-delve.idl has no" \
@@ -1371,9 +1343,15 @@ publish-iso:
 # NIGHTLY_SIGNING_KEY=PRIVATE nightly-packages" makes the next index from
 # the media's packages in NIGHTLY_STAGED, and "make NIGHTLY=yes
 # NIGHTLY_KEY=PUBLIC publish-packages" publishes it.
+#
+# NIGHTLY_OUTSIDE_PACKAGES are the archives of programs that left the
+# core for repositories of their own (ADR 0076), as aragain has (#2243),
+# which the nightly build makes against the night's SDK, with the
+# night's versions: nightly-packages publishes them with the media's.
 PACKAGES_PUBLISH_DIR ?= $(ISO_PUBLISH_DIR)/packages
 NIGHTLY_PUBLISH_DIR ?= $(ISO_PUBLISH_DIR)/nightly/packages
 NIGHTLY_SIGNING_KEY ?=
+NIGHTLY_OUTSIDE_PACKAGES ?=
 NIGHTLY_STAGED=build/nightly-packages/$(ARCH)
 PACKAGES ?=
 ifeq ($(NIGHTLY),yes)
@@ -1393,7 +1371,8 @@ nightly-packages: $(MEDIA_PACKAGE_TARGETS)
 	        "key's private file"; exit 1; }
 	python3 ./scripts/nightly-packages --key $(NIGHTLY_SIGNING_KEY) \
 	    --published $(NIGHTLY_PUBLISH_DIR) --output $(NIGHTLY_STAGED) \
-	    $(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p))))
+	    $(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
+	    $(NIGHTLY_OUTSIDE_PACKAGES)
 
 publish-packages:
 	test -n "$(PACKAGES)$(filter yes,$(NIGHTLY))" || { \
