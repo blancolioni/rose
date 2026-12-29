@@ -28,6 +28,24 @@ package body Http.Messages is
    --  Text without the spaces and tabs at either end (RFC 9110, section
    --  5.6.3).
 
+   ----------------
+   -- Chunk_Head --
+   ----------------
+
+   function Chunk_Head (Length : Stream_Element_Count) return String is
+      Hex    : constant String := "0123456789ABCDEF";
+      Text   : String (1 .. 16);
+      First  : Positive := Text'Last + 1;
+      Rest   : Stream_Element_Count := Length;
+   begin
+      while Rest > 0 loop
+         First := First - 1;
+         Text (First) := Hex (Natural (Rest mod 16) + 1);
+         Rest := Rest / 16;
+      end loop;
+      return Text (First .. Text'Last) & CR & LF;
+   end Chunk_Head;
+
    -------------------------
    -- Equal_Ignoring_Case --
    -------------------------
@@ -243,6 +261,21 @@ package body Http.Messages is
 
       return Result;
    end Parse_Head;
+
+   -----------------
+   -- Put_Request --
+   -----------------
+
+   function Put_Request (Host : String; Target : String) return String is
+      CRLF : constant String := CR & LF;
+   begin
+      return "PUT " & Target & " HTTP/1.1" & CRLF
+        & "Host: " & Host & CRLF
+        & "Transfer-Encoding: chunked" & CRLF
+        & "Content-Type: application/octet-stream" & CRLF
+        & "Connection: close" & CRLF
+        & CRLF;
+   end Put_Request;
 
    -------------
    -- Request --

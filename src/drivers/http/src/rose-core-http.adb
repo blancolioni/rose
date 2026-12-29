@@ -10,6 +10,8 @@ procedure Rose.Core.Http
    Clock_Service   : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Reader_Launch   : in out Rose.Interfaces.Processes.Launch
      .Launch_Object'Class;
+   Writer_Launch   : in out Rose.Interfaces.Processes.Launch
+     .Launch_Object'Class;
    Service         : out Rose.Capabilities.Capability;
    Control         : out Rose.Capabilities.Capability)
 is
@@ -24,6 +26,7 @@ begin
       Random          => Random_Service.Random_Cap,
       Clock           => Clock_Service.Clock_Cap,
       Reader_Launch   => Reader_Launch.Launch_Cap,
+      Writer_Launch   => Writer_Launch.Launch_Cap,
       Service         => Service,
       Control         => Control);
 end Rose.Core.Http;

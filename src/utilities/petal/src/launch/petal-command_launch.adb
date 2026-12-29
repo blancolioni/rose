@@ -662,6 +662,17 @@ package body Petal.Command_Launch is
        or else Name = "Text.Transactional_Lines"
        or else Name = "Streams.Transactional_Rewritable");
 
+   function Is_URL_Target
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Value (Item, Argument.Interface_Name)
+         = "Streams.Transactional_Rewritable");
+   --  True if Argument, an in version argument, can be given a URL's
+   --  target (ADR 0057, section 7): only Streams.Transactional_Rewritable
+   --  is no more than a target is. A version of a file or of lines has a
+   --  size, readers and more, which a URL hasn't.
+
    function Is_In_File
      (Item     : Signature;
       Argument : Argument_Record)
@@ -2519,6 +2530,32 @@ package body Petal.Command_Launch is
                            Fail (Petal.Session.Path_Error);
                      end case;
                   end;
+               elsif Is_Transactional_File (Item, Argument)
+                 and then Petal.Session.Has_Scheme (Text)
+               then
+
+                  --  A URL as the target (ADR 0057, section 7): a target
+                  --  opened on what the scheme resolves it to. A URL that
+                  --  ends in "/" names a file in it, after the source, once
+                  --  every word is bound, as a directory does (#1384).
+
+                  if Text (Text'Last) = '/' and then From_Line then
+                     Value.Into_Directory := True;
+                     Value.Path := Where;
+                  elsif not Is_URL_Target (Item, Argument) then
+                     Fail ("'" & Text & "': names something to read, not a"
+                           & " file");
+                  else
+                     declare
+                        use all type Petal.Session.Version_Lookup;
+                        Result : Petal.Session.Version_Lookup;
+                     begin
+                        Petal.Session.Open_Target (Text, Value.Cap, Result);
+                        if Result /= Version_Made then
+                           Fail (Petal.Session.Path_Error);
+                        end if;
+                     end;
+                  end if;
                elsif Is_Transactional_File (Item, Argument) then
                   declare
                      use all type Petal.Session.Version_Lookup;
@@ -2938,6 +2975,18 @@ package body Petal.Command_Launch is
                      if Name = "" then
                         Fail ("'" & Word & "' has no name for a file in '"
                               & Directory & "': name the file");
+                     elsif Petal.Session.Has_Scheme (Path) then
+                        if not Is_URL_Target (Item, Item.Arguments (Index))
+                        then
+                           Fail ("'" & Directory & "': names something to"
+                                 & " read, not a file");
+                        else
+                           Petal.Session.Open_Target
+                             (Path, Values (Index).Cap, Result);
+                           if Result /= Version_Made then
+                              Fail (Petal.Session.Path_Error);
+                           end if;
+                        end if;
                      else
                         Petal.Session.New_Version
                           (Path, Values (Index).Cap, Result);

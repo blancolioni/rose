@@ -1,0 +1,51 @@
+with "../../../projects/sdk.gpr";
+
+project Http_Writer is
+
+   --  The user-mode IDL target's packages for its own IDL files are
+   --  generated in build/generated (#554). The interface packages and
+   --  Rose's userland packages (src/library/rose) come from
+   --  user_library.gpr (#1067), and the RTS's own units from rose_rts.gpr
+   --  (#1080). The HTTP code and the connection, with TLS, are
+   --  http_reader's (ADR 0057, section 7).
+
+   for Source_Dirs use
+      ("src",
+       "build/generated",
+       "../http_reader/src");
+   for Source_Files use
+     ("http.ads",
+      "http-messages.ads", "http-messages.adb",
+      "http-secure.ads", "http-secure.adb",
+      "http_transfer.ads", "http_transfer.adb",
+      "http_writer_server.ads", "http_writer_server.adb",
+      "rose-core-http_writer.ads", "rose-core-http_writer.adb",
+      "rose-core-http_writer_main.adb",
+      "rose-core-http_writer_metadata.ads");
+   for Object_Dir use "build/" & Sdk.Arch_Name & "/obj";
+   for Exec_Dir use "build/" & Sdk.Arch_Name & "/bin";
+   for Main use ("rose-core-http_writer_main.adb");
+
+   package Builder is
+      for Global_Configuration_Pragmas use "http_writer-pragmas.config";
+      for Executable ("rose-core-http_writer_main.adb") use "http_writer-driver";
+      for Default_Switches ("ada") use Sdk.Builder_Switches;
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use Sdk.Compiler_Switches;
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use Sdk.Binder_Switches;
+   end Binder;
+
+   package Linker is
+      for Default_Switches ("ada") use Sdk.Command_Linker_Switches;
+   end Linker;
+
+   package Pretty_Printer is
+      for Default_Switches ("ada") use ("-M72");
+   end Pretty_Printer;
+
+end Http_Writer;

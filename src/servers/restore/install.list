@@ -227,9 +227,9 @@ kinds              drivers  save
 
 zip_view           drivers  save
 
-# Saved, not launched: init launches it once, with http_reader's launch
-# interface, and gives its Network.HTTP out for the HTTP_Service role
-# (ADR 0057, section 3, #1382).
+# Saved, not launched: init launches it once, with http_reader's and
+# http_writer's launch interfaces, and gives its Network.HTTP out for
+# the HTTP_Service role (ADR 0057, sections 3 and 7, #1382, #1431).
 
 http               drivers  save
 
@@ -404,6 +404,11 @@ names              bin      save
 # The http process launches it for each reader opened on a URL.
 
 http_reader        bin      save
+
+# One PUT for the http scheme (ADR 0057, section 7, #1431). The http
+# process launches it for each target opened on a URL.
+
+http_writer        bin      save
 
 # A small HTTP server of a directory, with a status page (#1441). It
 # listens, so it runs under "sudo network".

@@ -28,6 +28,7 @@ procedure Test_Http is
 
    procedure Test_Head_End;
    procedure Test_Parse;
+   procedure Test_Put;
    procedure Test_Request;
 
    -----------
@@ -211,6 +212,25 @@ procedure Test_Http is
              (for all F in Failure_Kind => Image (F)'Length > 0));
    end Test_Parse;
 
+   --------------
+   -- Test_Put --
+   --------------
+
+   procedure Test_Put is
+   begin
+      Check ("the put request",
+             Put_Request ("example.org", "/upload/notes.txt") =
+               "PUT /upload/notes.txt HTTP/1.1" & CRLF
+             & "Host: example.org" & CRLF
+             & "Transfer-Encoding: chunked" & CRLF
+             & "Content-Type: application/octet-stream" & CRLF
+             & "Connection: close" & CRLF & CRLF);
+      Check ("a chunk of 1", Chunk_Head (1) = "1" & CRLF);
+      Check ("a chunk of 26", Chunk_Head (26) = "1A" & CRLF);
+      Check ("a chunk of 4096", Chunk_Head (4096) = "1000" & CRLF);
+      Check ("a chunk of 65535", Chunk_Head (65535) = "FFFF" & CRLF);
+   end Test_Put;
+
    ------------------
    -- Test_Request --
    ------------------
@@ -239,6 +259,7 @@ procedure Test_Http is
 
 begin
    Test_Request;
+   Test_Put;
    Test_Head_End;
    Test_Parse;
 
@@ -249,4 +270,5 @@ begin
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (1);
    end if;
+
 end Test_Http;

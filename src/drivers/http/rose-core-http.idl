@@ -12,6 +12,10 @@ command Rose.Core.Http
           it was made from. An https scheme is made with trust anchors
           as well, a Streams.Readable of PEM certificates, which http
           never reads: each transfer reads them, and trusts only them.
+          A scheme also resolves a URL to a Streams.Writable (ADR 0057,
+          section 7), whose targets are each one PUT, in a process of the
+          http_writer command, which http launches with Writer_Launch,
+          with the same caps.
           A scheme resolves a URL to a Streams.Readable at once: it looks
           the host up, and asks it for a Network.Service on the URL's
           port. Each reader opened on it is one transfer, in a process of
@@ -28,12 +32,13 @@ command Rose.Core.Http
           A new version of the program can take over from a running one
           (ADR 0032, #1094). Its state is every scheme, with the caps of
           its Remote_Hosts and Resolver, and of an https scheme's anchors,
-          and every URL, with its scheme,
+          and every URL and writable URL, with its scheme,
           the cap of its service, its host field and its target, each
           with the identifier that holders' caps name, and the reader
-          cap of the last transfer. The transfers that are running are
-          http_reader processes of their own, which carry on. Its roles
-          and Reader_Launch are handed over (#901), with Cap_Set_Service,
+          cap of the last transfer and the target cap of the last PUT.
+          The transfers that are running are http_reader and http_writer
+          processes of their own, which carry on. Its roles, Reader_Launch
+          and Writer_Launch are handed over (#901), with Cap_Set_Service,
           so a new version is launched with Previous alone.
           """,
        Server      => Http_Server.Start_Server,
@@ -41,6 +46,8 @@ command Rose.Core.Http
 is
    Reader_Launch : in Processes.Launch
      with Help => "the launch interface of the http_reader command";
+   Writer_Launch : in Processes.Launch
+     with Help => "the launch interface of the http_writer command";
    Service : out Network.HTTP
      with Help => "the interface that schemes are made with";
    Control : out Processes.Replaceable

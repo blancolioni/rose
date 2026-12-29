@@ -206,7 +206,7 @@ These are errors, and petal says which:
 \end{itemize}
 
 Petal's table of schemes (\adr{0057}) has \code{http}, which petal makes at start from \code{http}'s \code{Network.HTTP}, its own \code{Remote\_Hosts} and its own \code{Resolver}, when there is a network.
-A word with a scheme in the table is a URL, which is accepted only for an \code{in Streams.Reader} argument: petal asks the scheme's cap for it, opens a reader on what it gives, and releases the reader when the command ends.
+A word with a scheme in the table is a URL, which is accepted only for an \code{in Streams.Reader} argument, where petal asks the scheme's cap for it, opens a reader on what it gives, and releases the reader when the command ends, and for an \code{in Streams.Transactional\_Rewritable} argument, where petal opens a target on it in the same way, a PUT (\issue{1431}).
 Anywhere a path is wanted, a URL is refused with \code{names something to read, not a file} (see the files chapter).
 
 \subsection{Completion}

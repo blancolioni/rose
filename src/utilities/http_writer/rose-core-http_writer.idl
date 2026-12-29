@@ -1,0 +1,36 @@
+command Rose.Core.Http_Writer
+  : Caps.Create_Endpoint, Caps.Create_Signal, Entropy.Random_Service,
+    Time.Clock_Service
+  with Summary     => "Write one HTTP PUT.",
+       Description => """
+          Http_Writer writes a URL for the http scheme (ADR 0057, section
+          7; #1431). The http process launches it for each target opened
+          on a URL, with a service for the URL's host and port, and gives
+          the target it serves to whoever opened it, as Http_Reader's
+          reader.
+          Rewrite connects to Service and sends PUT PATH with the fields
+          Host, Transfer-Encoding: chunked, Content-Type:
+          application/octet-stream and Connection: close, and returns a
+          writer; each write is sent as one chunk. Commit sends the final
+          empty chunk, and fails unless the status is 2xx. Rollback, or
+          Release before a commit, closes the connection without the
+          final chunk, so the server never has the end of the body. A
+          committed target can be rewritten: that is another PUT.
+          Releasing the target ends Http_Writer.
+          Given Anchors, it speaks https (ADR 0071), as Http_Reader does,
+          with the same code.
+          """,
+       Server      => Http_Writer_Server.Start_Server
+is
+   Service : in Network.Service
+     with Help => "the server's address and port";
+   Host : in String
+     with Help => "the Host field: the URL's host, and its port if it"
+                  & " isn't 80";
+   Path : in String
+     with Help => "the request target: the URL's path and query";
+   Anchors : in Streams.Readable := null
+     with Help => "the PEM certificates that https trusts; null for http";
+   Target : out Streams.Transactional_Rewritable
+     with Help => "the target; releasing it ends the transfer";
+end Rose.Core.Http_Writer;

@@ -13,17 +13,33 @@
 #               so that the body ends when the connection closes
 #   anything    else 404, with a short body
 #
+# A PUT (#1431) goes to http-put-fixture.py, which reads its body, saves
+# it for /upload/NAME, and answers. The shell's read takes a byte at a
+# time from the connection, so the body is still there for it.
+#
 # The self tests' Network http test checks what it reads against these.
 
 CR=$(printf '\r')
 
 read -r method target version || exit 0
 
-# The fields, up to the blank line that ends the head.
+# The fields, up to the blank line that ends the head, with the two that
+# say how a PUT's body ends.
+encoding=
+length=
 while read -r line; do
     line=${line%"$CR"}
     [ -z "$line" ] && break
+    case "$line" in
+        [Tt]ransfer-[Ee]ncoding:*) encoding=$(echo "${line#*:}" | tr -d ' ') ;;
+        [Cc]ontent-[Ll]ength:*) length=$(echo "${line#*:}" | tr -d ' ') ;;
+    esac
 done
+
+if [ "$method" = PUT ]; then
+    exec python3 "$(dirname "$0")/http-put-fixture.py" \
+        "$target" "$encoding" "$length"
+fi
 
 case "$target" in
     /hello.txt | /split)

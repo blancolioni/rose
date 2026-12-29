@@ -900,6 +900,8 @@ package body Init.Users is
         Init.Calls.Find_In_Map (Find_Cap, "http");
       Reader_Launch : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "http_reader");
+      Writer_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "http_writer");
       Launcher      : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Endpoint      : Rose.Capabilities.Capability;
       Params        : aliased Rose.Invocation.Invocation_Record;
@@ -908,6 +910,7 @@ package body Init.Users is
 
       if Http_Launch = Rose.Capabilities.Null_Capability
         or else Reader_Launch = Rose.Capabilities.Null_Capability
+        or else Writer_Launch = Rose.Capabilities.Null_Capability
       then
          return;
       end if;
@@ -924,7 +927,8 @@ package body Init.Users is
       --  them, each named (ADR 0052): Create_Endpoint and Create_Signal,
       --  which it gives each http_reader, with Random and Clock, which
       --  https needs (#1865), and Cap_Set_Service, for its handover to a
-      --  new version (#1094); its argument Reader_Launch;
+      --  new version (#1094); its arguments Reader_Launch and
+      --  Writer_Launch, http_writer's (ADR 0057, section 7);
       --  and its results Service and Control. Control is its Replaceable
       --  interface, which an update finds for itself, so init doesn't
       --  keep it. There are more than four caps, so they are named first
@@ -938,6 +942,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Entropy.Random_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Reader_Launch");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Writer_Launch");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint,
@@ -945,7 +950,8 @@ package body Init.Users is
           Cap_Sets,
           Random,
           Clock,
-          Reader_Launch));
+          Reader_Launch,
+          Writer_Launch));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);

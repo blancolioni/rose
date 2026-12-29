@@ -2043,6 +2043,27 @@ if [ "$NETWORK_CARD" != none ]; then
     in_section "http_reader: https needs a host" \
         || { show_section; fail "an https transfer did not get as far as its host"; }
 
+    # copy writes to a URL with a PUT (ADR 0057, section 7; #1431). The
+    # fixture saves the body of a PUT to /upload/NAME in $WORK/put, once
+    # all of it has come, and answers 201: so a file there means that
+    # http_writer sent the whole body and its last chunk. A URL that ends
+    # in / is a directory, as it is for a file, so the target is named
+    # after the source. The fixture answers a PUT to /forbidden/ with a
+    # 403, which fails the commit; the message, 32 bytes of it on i686
+    # (#2184), names the status only on x86_64.
+    echo "Writing to a URL"
+    check_section url-put 60
+    grep -q "^Hello from the http fixture\.$" "$WORK/put/notes.txt" \
+        2>/dev/null \
+        || { show_section; fail "copy did not write to a URL"; }
+    check_section url-put-into 60
+    grep -q "^Hello from the http fixture\.$" "$WORK/put/hello.txt" \
+        2>/dev/null \
+        || { show_section; fail "copy into a URL's directory did not name the target after the source"; }
+    check_section url-put-refused 60
+    in_section "http_writer: the server answered" \
+        || { show_section; fail "a 403 to a PUT did not fail the copy"; }
+
     # A transfer over https (ADR 0071; #1867). QEMU's fixture at
     # 10.0.2.100 port 443 (scripts/https-fixture.py) speaks TLS 1.3, and
     # gives a certificate for the name the client asks for: good.test's,

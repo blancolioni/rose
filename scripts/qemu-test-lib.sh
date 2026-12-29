@@ -63,6 +63,8 @@ MONITOR=$WORK/monitor
 QMP=$WORK/qmp
 CONSOLE=$WORK/console
 COM2_IN=$WORK/com2-in
+# Where the HTTP fixture saves the body of a PUT to /upload/NAME (#1431).
+export ROSE_PUT_DIR=$WORK/put
 QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
 install_seconds=${ROSE_TEST_INSTALL_SECONDS:-1200}
 # How long an install may take, on the host's clock. On CI one takes 8 to
