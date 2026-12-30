@@ -207,6 +207,7 @@
 16#9E18_A0C8_B2C5_F251#  rose.interfaces.files.rekinding_directory.change_kind(in string; in endpoint)
 16#1847_6075_CAE6_D342#  interface rose.interfaces.files.scheme
 16#DA10_4EBD_0F0E_2BD6#  rose.interfaces.files.scheme.get_readable(in string) return interface rose.interfaces.streams.readable
+16#341F_69F0_71D6_5379#  rose.interfaces.files.scheme.get_writable(in string) return interface rose.interfaces.streams.writable
 16#0020_432D_A175_040C#  interface rose.interfaces.files.timestamped
 16#25EB_C4A2_3822_C89E#  rose.interfaces.files.timestamped.created return rose.interfaces.core.units.time
 16#4C64_2357_E40B_5E43#  rose.interfaces.files.timestamped.modified return rose.interfaces.core.units.time
@@ -225,7 +226,6 @@
 16#74F6_8DA2_3D7A_E0E1#  rose.interfaces.files.writable_directory.add_special_file(in string; in interface rose.interfaces.streams.stream)
 16#4ACC_E8F3_FBF5_47EF#  interface rose.interfaces.files.writable_file
 16#0E8F_C5A1_CD83_6C0D#  rose.interfaces.files.writable_file.append return interface rose.interfaces.streams.releasable_writer
-16#002F_05A1_84F7_BB94#  rose.interfaces.files.writable_file.rewrite return interface rose.interfaces.streams.releasable_writer
 16#1C9B_98C6_87F7_C407#  rose.interfaces.files.writable_file.new_version return interface rose.interfaces.files.transactional_writable_file
 16#5756_6F69_EC7C_354F#  interface rose.interfaces.network.configuration
 16#9969_0B15_4224_DDED#  rose.interfaces.network.configuration.set_static(in string; in natural; in string)
@@ -547,10 +547,15 @@
 16#1012_B11D_3499_153D#  rose.interfaces.streams.reader.read(out stream_element_array; out stream_element_offset)
 16#13C2_EBB8_F40F_BE3C#  interface rose.interfaces.streams.releasable_reader
 16#095F_2001_E7A3_D8C2#  interface rose.interfaces.streams.releasable_writer
+16#6850_94BF_845F_B157#  interface rose.interfaces.streams.rewritable
+16#2098_CAE5_BAC2_D432#  rose.interfaces.streams.rewritable.rewrite return interface rose.interfaces.streams.releasable_writer
 16#9983_6225_738E_7402#  interface rose.interfaces.streams.seekable
 16#40F4_194B_8FBD_D083#  rose.interfaces.streams.seekable.seek(in word_64)
 16#1D93_C6CA_4765_18F0#  interface rose.interfaces.streams.seekable_reader
 16#3B6F_3C83_8AC4_99FB#  interface rose.interfaces.streams.stream
+16#AC19_4D49_44FD_C8EA#  interface rose.interfaces.streams.transactional_rewritable
+16#DC65_C0BA_0BD9_B9D3#  interface rose.interfaces.streams.writable
+16#B41A_C040_A7A2_FEE7#  rose.interfaces.streams.writable.open_target return interface rose.interfaces.streams.transactional_rewritable
 16#3536_5BAF_5C33_A1FE#  interface rose.interfaces.streams.writer
 16#7075_68FC_1ED2_D74D#  rose.interfaces.streams.writer.write(in stream_element_array)
 16#E3CD_B12A_ACF4_61C3#  interface rose.interfaces.text.lines

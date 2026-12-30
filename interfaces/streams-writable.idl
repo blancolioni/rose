@@ -1,0 +1,12 @@
+--  Something that targets can be opened on, each a new transaction
+--  (ADR 0057, section 7; #1431), as readers are opened on a
+--  Streams.Readable. A URL that a scheme gives for writing is one. It is
+--  not a stream itself.
+
+interface Streams.Writable is
+
+   function Open_Target
+     return interface Streams.Transactional_Rewritable;
+   --  A new target. Nothing changes until it is rewritten and committed.
+
+end Streams.Writable;

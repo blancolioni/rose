@@ -278,6 +278,10 @@ package Rose.Host.Files is
      (Item : in out File)
       return Rose.Capabilities.Capability;
 
+   overriding function Rewritable_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability;
+
    overriding function Append
      (Item : in out File)
       return
@@ -311,6 +315,10 @@ package Rose.Host.Files is
    overriding procedure Release (Item : in out File);
 
    overriding function Transactional_Writable_File_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability;
+
+   overriding function Transactional_Rewritable_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability;
 

@@ -3,9 +3,10 @@
 --  is, but the file changes only when the version is committed. Releasing
 --  the version drops what wasn't committed, and the file can then have
 --  another version. A version has no versions of its own: its New_Version
---  fails.
+--  fails. A version is a Streams.Transactional_Rewritable, which is what
+--  copy takes (ADR 0057, section 7).
 
 interface Files.Transactional_Writable_File
-  : Files.Writable_File, Common.Transactional, Common.Resource
+  : Files.Writable_File, Streams.Transactional_Rewritable
 is
 end Files.Transactional_Writable_File;

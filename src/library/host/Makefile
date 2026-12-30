@@ -12,6 +12,7 @@ HOST_INTERFACES= \
 	streams-readable streams-reader streams-writer \
 	streams-releasable_reader streams-releasable_writer \
 	streams-seekable streams-seekable_reader streams-stream \
+	streams-rewritable streams-transactional_rewritable \
 	time-clock core-units core-files files-timestamped \
 	text-lines text-writable_lines text-transactional_lines \
 	files-kinded_directory files-kinded_writable_directory
