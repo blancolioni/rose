@@ -16,10 +16,17 @@ command Rose.Core.Florist
           checks everything again, since florist isn't trusted with the
           system's packages.
 
-          florist install fixture:package_source_test@1.0.0 installs
-          that version from a source (ADR 0077, section 7; #2390), and
-          florist install leander@1.6.0 from the first source, in the
-          order of florist sources, whose index has it. Florist reads
+          florist install leander installs the newest version of the
+          newest major of Leander, from the first source, in the order
+          of florist sources, whose index has one (ADR 0077, sections 7,
+          9 and 10; #2390, #2085). florist install leander@1 installs
+          the newest version of major 1, florist install leander@1.6.0
+          that version, and florist install rose:leander takes it from
+          the source rose alone. A withdrawn version is never chosen, and
+          florist says that it was passed over, with its reason; a
+          release candidate is chosen only from a source whose entry
+          offers them, and installed when it is named, as
+          leander@1.6.0-rc1. Florist reads
           the source's index for the running series and its target over
           http into //cache, verifies it with the source's keys, and
           shows its sequence number and when it was published. An index
@@ -31,8 +38,22 @@ command Rose.Core.Florist
           florist keeps a user's own in //state/florist/sources. The
           archive is downloaded into //cache, checked against the index's
           hash, and installed as an archive given with --archive is. A
-          withdrawn version is refused, with its reason. A package that
-          it needs and that isn't installed is named, not chosen.
+          withdrawn version that is named is refused, with its reason and
+          what replaces it.
+
+          For each package that a version needs, in the major that it
+          names, florist installs the newest version that isn't
+          withdrawn, unless the version installed is at least the one
+          needed, and what that needs in turn: two majors of one package
+          are installed side by side. A major that is installed keeps
+          its version: replacing it, as a package or as what one needs,
+          is refused, and comes with florist update (#2086). It writes
+          what it chose and why,
+          asks once, and installs what is needed first. A need that no
+          source's version meets is refused before anything is
+          installed, naming the package, the version and what needs it.
+          An archive given with --archive is installed only if what it
+          needs is installed.
 
           florist remove NAME removes a package, where NAME is its name,
           Editor.Kilo, or the last part of it, kilo, and NAME@MAJOR
@@ -54,14 +75,12 @@ command Rose.Core.Florist
 
           Without sudo packages, florist has no packages to install,
           remove or list: each user's own packages come with #2083.
-          Choosing a version, as florist install leander, comes with
-          #2085.
           """
 is
    Action : String
      with Help => "install, remove, list or sources";
    Name : String := ""
-     with Help => "the package to remove, as kilo, or to install, as kilo@0.1.0";
+     with Help => "the package to remove, as kilo, or to install, as kilo, kilo@0.1 or kilo@0.1.0";
    Archive : in Files.File := null
      with Short_Name => 'a',
           Help       => "the archive of the package to install";
