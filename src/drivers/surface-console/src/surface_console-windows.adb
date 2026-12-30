@@ -6,8 +6,7 @@ with Rose.Core.Window_Terminal_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Common.Tree.Client;
-with Rose.Interfaces.Files.Writable_Directory;
-with Rose.Interfaces.Files.Writable_Directory.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
@@ -277,13 +276,14 @@ package body Surface_Console.Windows is
       --  that its client fetched are deleted.
 
       declare
-         Home : Rose.Interfaces.Files.Writable_Directory
-           .Writable_Directory_Object'Class := User.Home_Directory;
+         Home : Rose.Interfaces.Files.Kinded_Writable_Directory
+           .Kinded_Writable_Directory_Object'Class :=
+             User.Home_Directory;
       begin
          Step (Home, "package-state", State);
-         Rose.Interfaces.Files.Writable_Directory.Client.Close
-           (Rose.Interfaces.Files.Writable_Directory.Client
-              .Writable_Directory_Client (Home));
+         Rose.Interfaces.Files.Kinded_Writable_Directory.Client.Close
+           (Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+              .Kinded_Writable_Directory_Client (Home));
       end;
       Rose.System_Calls.Delete_Cap (User_Client.Get_Name_Cap (User));
       Rose.System_Calls.Delete_Cap

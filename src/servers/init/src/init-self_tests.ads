@@ -600,4 +600,23 @@ package Init.Self_Tests is
    --  and Auth_Admin caps that init and login hold reach it. True if the
    --  replacement committed.
 
+   function User_Packages_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      User_Layers     : Rose.Capabilities.Capability;
+      User            : Rose.Capabilities.Capability;
+      Tests           : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Check the layer of User's own packages that User_Layers, the
+   --  packages server's Packages.User_Layers, gives (ADR 0077, section
+   --  3; #2083): it finds a base command, and lists none of the user's
+   --  packages; it installs the test package from Tests, the Directory
+   --  of the library's rose/core/tests, beside the system's copy that
+   --  Packages_Test left, from the same key, keeps its archive in the
+   --  user's home/packages and charges it to the user's packages bank;
+   --  the layer that User_Layers gives the user again lists it, finds
+   --  its command and gives its library; it refuses a package from an
+   --  untrusted key, and then removes the test package, leaving the
+   --  user's layer empty. It reports each check on Standard_Output, and
+   --  is True if they all passed.
+
 end Init.Self_Tests;

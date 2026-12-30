@@ -22,6 +22,7 @@ with Rose.Interfaces.Users.Rights_Admin.Client;
 with Rose.Interfaces.Screens.Supervisor.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Stream.Client;
@@ -66,6 +67,12 @@ package body Init.Users is
    --  Start_Packages keeps: Find_Commands gives the first, and
    --  Start_Supervisor gives the second to petal as its
    --  Packages.Installed_Service role. Null if packages didn't start.
+
+   Packages_Layers : Rose.Capabilities.Capability :=
+                       Rose.Capabilities.Null_Capability;
+   --  The packages server's Packages.User_Layers, which gives each
+   --  user's own packages (ADR 0077, section 3; #2083), which
+   --  Start_Packages keeps, or null if packages didn't start.
 
    procedure Read_Line
      (Console : Rose.Interfaces.Screens.Terminal.Client.Terminal_Client;
@@ -371,13 +378,13 @@ package body Init.Users is
       User     : out Rose.Capabilities.Capability;
       Home     : out Rose.Capabilities.Capability)
    is
-      use Rose.Interfaces.Files.Writable_Directory.Client;
+      use Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
       package Files renames Rose.Interfaces.Files.Writable_File.Client;
       package Writers renames Rose.Interfaces.Streams.Releasable_Writer.Client;
 
       Admin_Client : Rose.Interfaces.Users.Auth_Admin.Client.Auth_Admin_Client;
       User_Client  : Rose.Interfaces.Users.User.Client.User_Client;
-      Directory    : Writable_Directory_Client;
+      Directory    : Kinded_Writable_Directory_Client;
       Rc_File      : Files.Writable_File_Client;
       Rc_Writer    : Writers.Releasable_Writer_Client;
       Rc_Text      : Storage_Array (1 .. Petal_Rc'Length);
@@ -715,6 +722,15 @@ package body Init.Users is
          end if;
       end loop;
    end Forget;
+
+   --------------------
+   -- Package_Layers --
+   --------------------
+
+   function Package_Layers return Rose.Capabilities.Capability is
+   begin
+      return Packages_Layers;
+   end Package_Layers;
 
    ---------------
    -- Read_Line --
@@ -1528,7 +1544,8 @@ package body Init.Users is
       --  declares them, each named (ADR 0052): Create_Endpoint, and
       --  Cap_Set_Service, for its handover to a new version; its
       --  arguments Exec, Commands, Archives and Library; and its results
-      --  System, Library_Admin and Control. Six caps are more than an
+      --  System, Library_Admin, User_Layers and Control. Six caps are
+      --  more than an
       --  invocation
       --  carries, so they are named first and sent with Send_Caps (#234).
       --  Control is
@@ -1553,7 +1570,7 @@ package body Init.Users is
          (Create_Endpoint, Cap_Sets, Exec, Commands, Directory, Library));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 3);
+      Rose.System_Calls.Receive_Caps (Params, 4);
       Rose.System_Calls.Invoke_Capability (Params);
 
       if Params.Control.Flags (Rose.Invocation.Error)
@@ -1568,8 +1585,9 @@ package body Init.Users is
       Archives := Directory;
       Packages := Params.Caps (0);
       Library_Admin := Params.Caps (1);
-      if Params.Caps (2) /= Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Delete_Cap (Params.Caps (2));
+      Packages_Layers := Params.Caps (2);
+      if Params.Caps (3) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Params.Caps (3));
       end if;
 
       --  Its Commands.Lookup and Packages.Installed views (#2078), which

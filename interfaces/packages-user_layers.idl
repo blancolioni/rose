@@ -1,0 +1,29 @@
+--  The users' layers of packages (ADR 0077, sections 2 and 3; #2083).
+--  The packages server holds a layer for each user who has asked for one:
+--  the user's own packages, which only that user sees, kept in the
+--  user's home, as home/packages, and charged to the user's packages
+--  bank. Whoever starts a user's sessions holds this, the console
+--  supervisor and the windows' consoles, and gives each session its
+--  user's layer, as its Packages.User_Packages and as the lookup that
+--  finds its commands. Holding a User is being the user (ADR 0003), so a
+--  layer is given only to whoever holds its user.
+
+interface Packages.User_Layers is
+
+   function For_User
+     (User : interface Users.User)
+     return interface Packages.Maintenance;
+   --  The layer of User's packages: made the first time that the user is
+   --  asked for, and the same layer from then on. It looks a name up in
+   --  the base system's registry, then in the system's packages, then in
+   --  the user's own, and a later one never takes over a name that an
+   --  earlier one has, except that the user's copy of a major that the
+   --  system has, signed by the same key, is found in place of the
+   --  system's. Its Library answers from the user's packages, then from
+   --  the system's, and its Installed_At and Need_At list the user's own.
+   --  Install keeps the archive in home/packages, which the packages
+   --  server makes the first time that it needs it, and refuses a package
+   --  of a name that the system has from another key. The user is known
+   --  by name.
+
+end Packages.User_Layers;

@@ -6,7 +6,7 @@ with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Users.User.Server;
-with Rose.Interfaces.Files.Writable_Directory.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 
 package body User_Server is
 
@@ -44,12 +44,13 @@ package body User_Server is
 
    overriding function Name (Item : in out User_Object) return String;
 
-   subtype Writable_Directory_Class is
-     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
+   subtype Kinded_Writable_Directory_Class is
+     Rose.Interfaces.Files.Kinded_Writable_Directory
+       .Kinded_Writable_Directory_Object'Class;
 
    overriding function Home_Directory
      (Item : in out User_Object)
-      return Writable_Directory_Class;
+      return Kinded_Writable_Directory_Class;
 
    subtype Bank_Class is Rose.Interfaces.Storage.Bank.Bank_Object'Class;
 
@@ -147,11 +148,11 @@ package body User_Server is
 
    overriding function Home_Directory
      (Item : in out User_Object)
-      return Writable_Directory_Class
+      return Kinded_Writable_Directory_Class
    is
       pragma Unreferenced (Item);
    begin
-      return Rose.Interfaces.Files.Writable_Directory.Client
+      return Rose.Interfaces.Files.Kinded_Writable_Directory.Client
         .From_Cap (Home_Cap);
    end Home_Directory;
 

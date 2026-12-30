@@ -25,6 +25,9 @@ with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Packages.Maintenance.Client;
+with Rose.Interfaces.Packages.User_Layers.Client;
+with Rose.Interfaces.Users.User.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Store.Client;
@@ -5031,6 +5034,283 @@ package body Init.Self_Tests is
 
    function Test_Bank return Rose.Capabilities.Capability
    is (Init.Grants.Bank (Test_Page_Limit, Test_Region_Limit));
+
+   ------------------------
+   -- User_Packages_Test --
+   ------------------------
+
+   function User_Packages_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      User_Layers     : Rose.Capabilities.Capability;
+      User            : Rose.Capabilities.Capability;
+      Tests           : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      package Layers renames Rose.Interfaces.Packages.Maintenance.Client;
+      package Makers renames Rose.Interfaces.Packages.User_Layers.Client;
+      package Users renames Rose.Interfaces.Users.User.Client;
+      package Banks renames Rose.Interfaces.Storage.Bank.Client;
+      package Homes renames
+        Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
+      package Launches renames Rose.Interfaces.Processes.Launch.Client;
+      package Directories renames Rose.Interfaces.Files.Directory.Client;
+
+      use type Rose.Words.Word_64;
+
+      Test_Package : constant String := "Rose.Core.Package_Test";
+      Test_Archive : constant String := "rose-core-package-test-1.0.0.zip";
+      Test_Command : constant String := "package-echo";
+      --  The test package, as scripts/make-test-packages makes it, which
+      --  Packages_Test leaves installed for everyone.
+
+      Passed : Boolean := True;
+      Maker  : Makers.User_Layers_Client;
+      Owner  : Users.User_Client;
+      Layer  : Layers.Maintenance_Client;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Bank_Pages return Rose.Words.Word_64;
+      --  The pages that the user's packages bank has reserved, or 0 if it
+      --  can't be asked.
+
+      function Finds
+        (Item : Layers.Maintenance_Client;
+         Name : String)
+         return Boolean;
+      --  Whether Item finds the command Name, and gives its launch cap,
+      --  which is then deleted.
+
+      function Has_Packages_Folder return Boolean;
+      --  Whether the user's home has packages, as the packages server
+      --  makes it for the user's archives.
+
+      function Installs (Name : String) return Boolean;
+      --  Whether Layer installs the archive Name, from Tests.
+
+      function Lists_Test_Package
+        (Item : Layers.Maintenance_Client)
+         return Boolean;
+      --  Whether the first package that Item lists is the test package.
+
+      function Lists_None (Item : Layers.Maintenance_Client) return Boolean;
+      --  Whether Item lists no package.
+
+      ----------------
+      -- Bank_Pages --
+      ----------------
+
+      function Bank_Pages return Rose.Words.Word_64 is
+         Bank         : Banks.Bank_Client := Users.Packages_Bank (Owner);
+         Pages        : Rose.Words.Word_64 := 0;
+         Regions      : Rose.Words.Word;
+         Page_Limit   : Rose.Words.Word_64;
+         Region_Limit : Rose.Words.Word;
+      begin
+         if Users.Has_Error then
+            return 0;
+         end if;
+         Banks.Get_Usage (Bank, Pages, Regions, Page_Limit, Region_Limit);
+         if Banks.Has_Error then
+            Pages := 0;
+         end if;
+         Banks.Close (Bank);
+         return Pages;
+      end Bank_Pages;
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Report_Check (Standard_Output, "user packages", Name, Ok);
+         Passed := Passed and then Ok;
+      end Check;
+
+      -----------
+      -- Finds --
+      -----------
+
+      function Finds
+        (Item : Layers.Maintenance_Client;
+         Name : String)
+         return Boolean
+      is
+         Launch : constant Launches.Launch_Client :=
+           Layers.Find (Item, Name);
+      begin
+         if Layers.Has_Error then
+            return False;
+         end if;
+         declare
+            Cap : constant Rose.Capabilities.Capability :=
+              Launches.Get_Interface_Cap (Launch);
+         begin
+            if Cap = Rose.Capabilities.Null_Capability then
+               return False;
+            end if;
+            Rose.System_Calls.Delete_Cap (Cap);
+            return True;
+         end;
+      end Finds;
+
+      -------------------------
+      -- Has_Packages_Folder --
+      -------------------------
+
+      function Has_Packages_Folder return Boolean is
+         Home : Homes.Kinded_Writable_Directory_Client :=
+           Users.Home_Directory (Owner);
+         Ok   : Boolean;
+      begin
+         if Users.Has_Error then
+            return False;
+         end if;
+         Ok := Homes.Find_Entry (Home, "packages") /= 0
+           and then not Homes.Has_Error;
+         Homes.Close (Home);
+         return Ok;
+      end Has_Packages_Folder;
+
+      --------------
+      -- Installs --
+      --------------
+
+      function Installs (Name : String) return Boolean is
+         Directory : Directories.Directory_Client;
+         Index     : Natural;
+         Archive   : Rose.Interfaces.Files.File.Client.File_Client;
+         Ok        : Boolean;
+      begin
+         Directories.Open (Directory, Tests);
+         Index := Directories.Find_Entry (Directory, Name);
+         if Directories.Has_Error or else Index = 0 then
+            return False;
+         end if;
+         Archive := Directories.Get_Ordinary_File (Directory, Index);
+         if Directories.Has_Error then
+            return False;
+         end if;
+         Layers.Install (Layer, Archive);
+         Ok := not Layers.Has_Error;
+         Rose.Interfaces.Files.File.Client.Close (Archive);
+
+         --  Tests stays init's, so only the caps for the operations go.
+
+         for Cap of Rose.Capabilities.Capability_Array'
+           (Directories.Get_Find_Entry_Cap (Directory),
+            Directories.Get_Get_Ordinary_File_Cap (Directory))
+         loop
+            if Cap /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Cap);
+            end if;
+         end loop;
+         return Ok;
+      end Installs;
+
+      ----------------
+      -- Lists_None --
+      ----------------
+
+      function Lists_None (Item : Layers.Maintenance_Client) return Boolean
+      is
+         Text : String (1 .. 64);
+         Last : Natural;
+      begin
+         Layers.Installed_At (Item, 1, Text, Last);
+         return not Layers.Has_Error and then Last = 0;
+      end Lists_None;
+
+      ------------------------
+      -- Lists_Test_Package --
+      ------------------------
+
+      function Lists_Test_Package
+        (Item : Layers.Maintenance_Client)
+         return Boolean
+      is
+         Text : String (1 .. 64);
+         Last : Natural;
+         Size : constant Natural := Test_Package'Length;
+      begin
+         Layers.Installed_At (Item, 1, Text, Last);
+         return not Layers.Has_Error
+           and then Last > Size
+           and then Text (1 .. Size) = Test_Package
+           and then Text (Size + 1) = ' ';
+      end Lists_Test_Package;
+
+   begin
+      if User_Layers = Rose.Capabilities.Null_Capability
+        or else User = Rose.Capabilities.Null_Capability
+        or else Tests = Rose.Capabilities.Null_Capability
+      then
+         Check ("has the users' layers, the user and the test packages",
+                False);
+         return False;
+      end if;
+
+      Makers.Open (Maker, User_Layers);
+      Users.Open (Owner, User);
+
+      Layer := Makers.For_User (Maker, Owner);
+      if Makers.Has_Error
+        or else Layers.Get_Interface_Cap (Layer)
+          = Rose.Capabilities.Null_Capability
+      then
+         Check ("gives the user's layer", False);
+         return False;
+      end if;
+      Check ("gives the user's layer", True);
+
+      Check ("finds a base command", Finds (Layer, "echo"));
+      Check ("lists none of the user's packages", Lists_None (Layer));
+
+      declare
+         Before : constant Rose.Words.Word_64 := Bank_Pages;
+      begin
+         Check ("refuses an untrusted key",
+                not Installs ("package-test-other-key.zip"));
+         Check ("installs the system's package, from the same key",
+                Installs (Test_Archive));
+         Check ("charges it to the user's packages bank",
+                Bank_Pages > Before);
+      end;
+
+      Check ("keeps its archive in home/packages", Has_Packages_Folder);
+      Check ("lists it", Lists_Test_Package (Layer));
+      Check ("refuses the same major again", not Installs (Test_Archive));
+
+      --  The user's layer is the same layer the next time that it is
+      --  asked for.
+
+      declare
+         Again : Layers.Maintenance_Client := Makers.For_User (Maker, Owner);
+      begin
+         Check ("gives the same layer again",
+                not Makers.Has_Error and then Lists_Test_Package (Again));
+         Check ("finds its command", Finds (Again, Test_Command));
+         declare
+            Library : Directories.Directory_Client :=
+              Layers.Library (Again, Test_Package, "1");
+         begin
+            Check ("gives its library", not Layers.Has_Error);
+            if not Layers.Has_Error then
+               Directories.Close (Library);
+            end if;
+         end;
+         Layers.Close (Again);
+      end;
+
+      Layers.Remove (Layer, Test_Package, "1");
+      Check ("removes it", not Layers.Has_Error and then Lists_None (Layer));
+      Check ("still finds the system's command", Finds (Layer, Test_Command));
+
+      Layers.Close (Layer);
+      return Passed;
+   end User_Packages_Test;
 
    -----------
    -- Works --

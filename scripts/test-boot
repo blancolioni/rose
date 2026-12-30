@@ -154,13 +154,24 @@ grep -q "accounting test: a released account can't be charged: ok" \
 # Init checks the system's packages against the registry during the
 # install (ADR 0077, section 2; #2192), and installs the test package, and
 # refuses broken copies of it (#2193).
-grep "packages test:" "$CONSOLE" | tail -1
-if grep -q "packages test: .*: FAIL" "$CONSOLE"; then
-    grep "packages test: .*: FAIL" "$CONSOLE"
+grep -v "user packages test:" "$CONSOLE" | grep "packages test:" | tail -1
+if grep -v "user packages test:" "$CONSOLE" \
+        | grep -q "packages test: .*: FAIL"; then
+    grep -v "user packages test:" "$CONSOLE" | grep "packages test: .*: FAIL"
     fail "init's packages test failed"
 fi
 grep -q "packages test: done: ok" "$CONSOLE" \
     || fail "init's packages test did not finish"
+
+# Init installs the test package for the first user, into the user's own
+# packages, after the user is made (#2083).
+grep "user packages test:" "$CONSOLE" | tail -1
+if grep -q "user packages test: .*: FAIL" "$CONSOLE"; then
+    grep "user packages test: .*: FAIL" "$CONSOLE"
+    fail "init's user packages test failed"
+fi
+grep -q "user packages test: still finds the system's command: ok" \
+    "$CONSOLE" || fail "init's user packages test did not finish"
 
 # Hold_pages fills one and a half times MIN_MEMORY, more than the
 # machine has, during the install (#975).

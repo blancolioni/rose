@@ -48,14 +48,28 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
           base command. A package's command is also found by its
           qualified name, such as language.leander.leander.
 
+          User_Layers gives each user's own packages, a layer of the
+          user's that is made the first time that it is asked for (ADR
+          0077, section 3; #2083). Its lookups find the system's
+          packages before the user's, so that no user's package hides a
+          system's command, except that the user's copy of a major that
+          the system has, from the same key, is found in place of the
+          system's. Its archives are kept in the user's home, as
+          home/packages, which packages makes the first time that it
+          installs a package for the user, and its programs are
+          reserved from the user's packages bank. A user's package's
+          library isn't linked into the library: the user's layer's
+          Library gives it. A package of a name that the system has
+          from another key is refused.
+
           The library's Linking_Directory lets packages delete any entry
           of the library, not only the directories that it linked in; it
           deletes only those, and the folders that it made.
 
           A new version of the program can take over from a running one
           (ADR 0032). Its state is the system's table of packages, with
-          the identifier that holders' caps name, and the records of the
-          system's sources' indexes.
+          the identifier that holders' caps name, the records of the
+          system's sources' indexes, and each user's layer.
           """,
        Server      => Packages_Server.Start_Server,
        Replaceable => Packages_Server
@@ -72,6 +86,8 @@ is
      with Help => "the packages installed for everyone";
    Library_Admin : out Packages.Library_Admin
      with Help => "for init, to give the library's folders that it made";
+   User_Layers : out Packages.User_Layers
+     with Help => "each user's own packages, for the users' sessions";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface";
 end Rose.Core.Packages;
