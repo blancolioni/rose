@@ -1346,6 +1346,16 @@ GOOD_INDEX = "".join(line + "\n" for line in [
     "package Rose.Test_Tools 0.1.0-dev.20270102 "
     "rose-test-tools-0.1.0-dev.20270102.zip " + "d" * 64])
 
+# GOOD_INDEX as an index made since #2421 has it, with each package's
+# about and keywords lines after its versions.
+GOOD_DESCRIBED = GOOD_INDEX.replace(
+    "c" * 64 + " withdrawn - no fix yet\n",
+    "c" * 64 + " withdrawn - no fix yet\n"
+    "about Language.Leander A lazy  functional language: see #1481!\n"
+    "keywords Language.Leander functional haskell language\n") + (
+        "about Rose.Test_Tools Tools for the tests\n"
+        "keywords Rose.Test_Tools test tools\n")
+
 
 def bad_index(text, what):
     INDEXES.append(text.encode("latin-1"))
@@ -1436,6 +1446,98 @@ def test_indexes():
                          .encode())[0] is not None,
           "a reason of %d characters" % pf.REASON_LENGTH)
 
+    # The about and keywords lines (#2421).
+    INDEXES.append(GOOD_DESCRIBED.encode())
+    index, problems = pf.parse_index(GOOD_DESCRIBED.encode())
+    check(index is not None and index.text() == GOOD_DESCRIBED,
+          "an index with about and keywords lines parses"
+          + ("" if not problems else ": " + "; ".join(problems)))
+    if index is None:
+        return
+    check(index.about == {
+        "Language.Leander": ("A lazy  functional language: see #1481!",
+                             ("functional", "haskell", "language")),
+        "Rose.Test_Tools": ("Tools for the tests", ("test", "tools"))},
+          "with each package's summary and keywords")
+    check(index.describing_version("Language.Leander") == "1.5.1"
+          and index.describing_version("Rose.Test_Tools")
+          == "0.1.0-dev.20270102",
+          "which come from its newest version that isn't withdrawn")
+    lines = GOOD_DESCRIBED.split("\n")[:-1]
+    head, leander, tools = lines[:6], lines[6:11], lines[11:]
+    bad_index(joined(head + leander[:2] + leander[3:5] + leander[2:3]
+                     + tools), "about lines before the last version")
+    bad_index(joined(head + leander[:3] + [leander[4], leander[3]] + tools),
+              "a keywords line before the about line")
+    bad_index(joined(head + leander[:4] + tools),
+              "an about line with no keywords line")
+    bad_index(joined(head + leander[:4]), "and at the end")
+    bad_index(joined(head + leander[:3] + leander[4:] + tools),
+              "a keywords line with no about line")
+    bad_index(joined(head + leander + tools[:1]),
+              "a package without about lines when another has them")
+    bad_index(joined(head + leander[:3] + tools),
+              "and the other way round")
+    bad_index(joined(head + leander + leander[3:5] + tools),
+              "about lines twice")
+    bad_index(joined(head + leander[:3] + tools[:1] + leander[3:5]
+                     + tools[1:]), "about lines after another package")
+    bad_index(joined(head + leander[3:5] + leander[:3] + tools),
+              "about lines before any version")
+    bad_index(GOOD_DESCRIBED.replace("about Rose.Test_Tools",
+                                     "about Rose.Test_Tool"),
+              "an about line naming another package")
+    bad_index(GOOD_DESCRIBED.replace("keywords Rose.Test_Tools",
+                                     "keywords Rose.Test_Tool"),
+              "a keywords line naming another package")
+    bad_index(GOOD_DESCRIBED.replace("about Rose.Test_Tools",
+                                     "about rose.test-tools"),
+              "an about line with a bad name")
+    bad_index(GOOD_DESCRIBED.replace("for the tests\n", "for the tests \n"),
+              "a summary ending with a space")
+    bad_index(GOOD_DESCRIBED.replace("Rose.Test_Tools Tools",
+                                     "Rose.Test_Tools  Tools"),
+              "a summary starting with a space")
+    bad_index(GOOD_DESCRIBED.replace("Tools for the tests", "x" * 101),
+              "a summary too long")
+    bad_index(GOOD_DESCRIBED.replace("for the tests", "for the\ttests"),
+              "a summary with a tab")
+    bad_index(GOOD_DESCRIBED.replace("for the tests", "for the t\xe9sts"),
+              "a summary that isn't ASCII")
+    bad_index(GOOD_DESCRIBED.replace(" Tools for the tests", ""),
+              "an about line with no summary")
+    bad_index(GOOD_DESCRIBED.replace(" test tools", ""),
+              "a keywords line with no keywords")
+    bad_index(GOOD_DESCRIBED.replace("test tools", "tools test"),
+              "keywords out of order")
+    bad_index(GOOD_DESCRIBED.replace("test tools", "test test"),
+              "a keyword twice")
+    bad_index(GOOD_DESCRIBED.replace("test tools", "test Tools"),
+              "a keyword in capitals")
+    bad_index(GOOD_DESCRIBED.replace("test tools", "test tools-"),
+              "a keyword ending with a dash")
+    bad_index(GOOD_DESCRIBED.replace("test tools", "test  tools"),
+              "keywords with two spaces between them")
+    bad_index(GOOD_DESCRIBED.replace("test tools", "test " + "x" * 33),
+              "a keyword too long")
+    bad_index(GOOD_DESCRIBED.replace(
+        "test tools", " ".join("k%02d" % i for i in range(17))),
+              "seventeen keywords")
+    bad_index(GOOD_DESCRIBED.replace("about Rose", "About Rose"),
+              "an About line")
+    for text, what in (
+            (GOOD_DESCRIBED.replace("Tools for the tests", "x" * 100),
+             "a summary of %d characters" % pf.MAX_SUMMARY),
+            (GOOD_DESCRIBED.replace(
+                "test tools", " ".join("k%02d" % i for i in range(16))),
+             "%d keywords" % pf.MAX_KEYWORDS),
+            (GOOD_DESCRIBED.replace("test tools", "test " + "x" * 32),
+             "a keyword of %d characters" % pf.MAX_KEYWORD),
+            (joined(head + leander), "one package, described")):
+        INDEXES.append(text.encode())
+        check(pf.parse_index(text.encode())[0] is not None,
+              "an index with " + what)
+
 
 def index_details(index):
     """What package_check prints for INDEX, a valid one."""
@@ -1461,6 +1563,11 @@ def index_details(index):
                   and index.releases[(n, v)].withdrawn is None]
         lines.append("newest %s %s %s"
                      % (name, major, newest[-1] if newest else "-"))
+    for name in index.packages():
+        if name in index.about:
+            summary, keywords = index.about[name]
+            lines.append("about %s %s" % (name, summary))
+            lines.append("keywords %s %s" % (name, " ".join(keywords)))
     return lines
 
 
@@ -1492,6 +1599,16 @@ def random_index(rng):
                 rng.choice(others + [None]),
                 rng.choice(["x", "breaks  it", "see #2388: a.b/c-d_e!",
                             "~" * 200, "a - b withdrawn c"]))
+    if rng.randrange(3):
+        # Every package's about and keywords lines (#2421).
+        pool = (["a", "b-c", "game", "z9", "x" * 32]
+                + ["k%02d" % i for i in range(14)])
+        for name in index.packages():
+            index.about[name] = (
+                rng.choice(["x", "A lazy  language", "~" * 100,
+                            "about keywords package 1.0.0",
+                            "see #2421: a.b/c-d_e!"]),
+                tuple(sorted(rng.sample(pool, rng.randrange(1, 17)))))
     return index.text().encode()
 
 
@@ -1500,7 +1617,8 @@ def test_checker_indexes():
     cases = list(INDEXES)
     valid = [random_index(rng) for _ in range(300)]
     cases += valid
-    for data in [GOOD_INDEX.encode()] + valid[:100]:
+    for data in [GOOD_INDEX.encode(), GOOD_DESCRIBED.encode()] \
+            + valid[:100]:
         cases += list(mutations(data, rng, 40))
     cases += [GOOD_INDEX.encode()[:n] for n in range(0, len(GOOD_INDEX), 7)]
 
@@ -1576,9 +1694,12 @@ def test_index_tools():
     os.makedirs(built)
     os.makedirs(signed)
     archives = {}
+    renewed = ("--summary", "Tools for the tests, renewed", "--keyword",
+               "test")
     for version in ("1.2.0", "1.2.1", "1.3.0"):
         name = pf.archive_name("Rose.Test_Tools", version)
-        result = make(os.path.join(built, name), test_key, version=version)
+        result = make(os.path.join(built, name), test_key, version=version,
+                      describe=renewed if version == "1.3.0" else DESCRIBE)
         if result.returncode != 0:
             check(False, "an archive for the index: " + result.stderr)
             return
@@ -1667,6 +1788,11 @@ def test_index_tools():
           and sorted(index.releases) == [("Rose.Test_Tools", "1.2.0"),
                                          ("Rose.Test_Tools", "1.2.1")],
           "with the sequence number one higher")
+    tools_about = ("Tools for the tests", ("test", "tools"))
+    renewed_about = ("Tools for the tests, renewed", ("test",))
+    check(index is not None
+          and index.about == {"Rose.Test_Tools": tools_about},
+          "and the package's about and keywords lines (#2421)")
     check(all(open(os.path.join(source, pf.archive_name(
         "Rose.Test_Tools", v)), "rb").read()
               == open(archives[v], "rb").read() for v in ("1.2.0", "1.2.1")),
@@ -1710,6 +1836,11 @@ def test_index_tools():
     check(result.returncode == 0, "make-index adds and withdraws at once"
           + ("" if result.returncode == 0 else ": " + result.stderr))
     third = snapshot("index-3")
+    index, _ = pf.parse_index(open(os.path.join(third, "index"),
+                                   "rb").read())
+    check(index is not None
+          and index.about == {"Rose.Test_Tools": renewed_about},
+          "and the about and keywords lines of the version it adds")
     check(run(check_index, second, source, "--key",
               release_public).returncode == 0,
           "and check-index takes it")
@@ -1778,6 +1909,12 @@ def test_index_tools():
     def same(new):
         new.sequence -= 1
 
+    def redescribed(new):
+        new.about["Rose.Test_Tools"] = ("Other tools", ("test",))
+
+    def undescribed(new):
+        new.about = {}
+
     refused("changed-bytes", other_bytes, "other bytes",
             "a version that names other bytes")
     refused("dropped", dropped, "dropped", "a dropped version")
@@ -1792,6 +1929,87 @@ def test_index_tools():
             "an added version whose archive isn't beside it")
     refused("same", same, "sequence number",
             "the same sequence number")
+    refused("redescribed", redescribed, "but not the version",
+            "about lines that change when their version doesn't")
+    refused("undescribed", undescribed, "no about and keywords lines",
+            "an index without about lines after one with them")
+
+    # Withdrawing the newest version gives the about and keywords lines
+    # of the one before (#2421).
+    second_source = os.path.join(WORK, "second-source")
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-01T00:00:00Z", second_source, archives["1.2.1"],
+                 archives["1.3.0"], "--new", "rose", "0.6", "i686")
+    check(result.returncode == 0, "make-index starts an index with two "
+          "versions" + ("" if result.returncode == 0
+                        else ": " + result.stderr))
+    second_first = os.path.join(WORK, "second-source-1")
+    os.makedirs(second_first)
+    for leaf in ("index", "index.signature"):
+        shutil.copyfile(os.path.join(second_source, leaf),
+                        os.path.join(second_first, leaf))
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-02T00:00:00Z", second_source, "--withdraw",
+                 "Rose.Test_Tools@1.3.0", "--reason", "renewed too soon")
+    check(result.returncode == 0, "make-index withdraws the newest version"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    index, _ = pf.parse_index(open(os.path.join(second_source, "index"),
+                                   "rb").read())
+    check(index is not None
+          and index.about == {"Rose.Test_Tools": tools_about},
+          "and gives the about and keywords lines of the version before")
+    result = run(check_index, second_first, second_source, "--key",
+                 release_public)
+    check(result.returncode == 0, "and check-index takes that"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+
+    # About lines that aren't the manifest's, and none at all.
+    data_121 = open(archives["1.2.1"], "rb").read()
+    first_index = pf.Index("rose", "0.6", "i686", 1,
+                           "2027-01-01T00:00:00Z")
+    first_index.releases[key_121] = pf.Release(pf.archive_name(*key_121),
+                                               pf.sha256(data_121))
+    for name, about, wanted, what in (
+            ("wrong-about", {"Rose.Test_Tools": ("Other tools", ("test",))},
+             "aren't those of", "about lines that aren't the manifest's"),
+            ("no-about", {}, "no about and keywords lines",
+             "an index without about lines")):
+        first_index.about = about
+        folder = signed_index_dir(name, first_index, release)
+        shutil.copyfile(archives["1.2.1"],
+                        os.path.join(folder, pf.archive_name(*key_121)))
+        result = run(check_index, "-", folder, "--key", release_public)
+        check(result.returncode != 0 and wanted in result.stderr,
+              "check-index refuses " + what)
+
+    # An index made before #2421, whose archives are elsewhere, as
+    # rose-nightly's are.
+    first_index.sequence = 7
+    first_index.about = {}
+    old_style = signed_index_dir("old-style", first_index, release)
+    old_before = signed_index_dir("old-style-before", first_index, release)
+    result = run(check_index, "-", old_before)
+    check(result.returncode != 0
+          and "no about and keywords lines" in result.stderr,
+          "check-index refuses an index made before #2421 as a new one")
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-02T00:00:00Z", old_style)
+    check(result.returncode != 0 and "come from" in result.stderr,
+          "make-index needs the archive that the about lines come from")
+    result = run(make_index, "--key", release_key, "--published",
+                 "2027-01-02T00:00:00Z", "--archives", signed, old_style)
+    check(result.returncode == 0, "make-index follows an index made before "
+          "#2421, with the archives in --archives"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    index, _ = pf.parse_index(open(os.path.join(old_style, "index"),
+                                   "rb").read())
+    check(index is not None
+          and index.about == {"Rose.Test_Tools": tools_about},
+          "and gives it the about and keywords lines")
+    result = run(check_index, old_before, old_style, "--key",
+                 release_public)
+    check(result.returncode == 0, "and check-index takes it after the old "
+          "one" + ("" if result.returncode == 0 else ": " + result.stderr))
 
     # rose-nightly drops versions more than thirty days old (section 7).
     nightly = pf.Index("rose-nightly", "0.6", "i686", 5,
@@ -1884,6 +2102,9 @@ def test_publishing():
     check(index.sequence == 1 and index.source == "rose-nightly"
           and versions() == ["1.2.0-dev.20270101"],
           "with sequence number 1 and the night's version")
+    tools_about = ("Tools for the tests", ("test", "tools"))
+    check(index.about == {"Rose.Test_Tools": tools_about},
+          "and its about and keywords lines")
     archive = os.path.join(published, pf.archive_name("Rose.Test_Tools",
                                                       "1.2.0-dev.20270101"))
     check(problems_of(archive, [nightly]) == [],
@@ -1951,6 +2172,23 @@ def test_publishing():
         os.path.join(published, pf.archive_name("Rose.Test_Tools",
                                                 "1.2.0-dev.20270103"))),
           "and their archives removed")
+
+    # rose-nightly's index made before #2421, with no about lines, is
+    # followed by one with them, from the published archives.
+    old = listed()
+    old.about = {}
+    data = old.text().encode()
+    with open(os.path.join(published, "index"), "wb") as f:
+        f.write(data)
+    with open(os.path.join(published, "index.signature"), "wb") as f:
+        f.write(pf.sign_index(data, nightly))
+    ok(night(build("1.2.0-dev.20270202", extra=("--file",
+                                                 "notes.txt=" + notes)),
+             "2027-02-02T02:00:00Z"),
+       "nightly-packages follows an index made before #2421")
+    ok(publish_staged(), "and publish-packages publishes it")
+    check(listed().about == {"Rose.Test_Tools": tools_about},
+          "with the about and keywords lines of the published version")
 
 
 def main():

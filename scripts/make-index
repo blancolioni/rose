@@ -6,7 +6,7 @@ section 7; #2388).
     make-index --key KEY DIRECTORY [ARCHIVE...]
                [--withdraw PACKAGE@VERSION --reason TEXT
                 [--replacement VERSION]]...
-               [--drop-old-nightlies]
+               [--drop-old-nightlies] [--archives DIRECTORY]
 
 DIRECTORY holds one series and target's index, index.signature and the
 archives that it lists. --new starts an index there, with sequence
@@ -28,6 +28,13 @@ make-index drops a version only with --drop-old-nightlies, which drops
 each nightly version more than thirty days older than the new index,
 unless a version that stays names it as its replacement, and removes
 its archive from DIRECTORY. Only rose-nightly does that (#2087).
+
+Each package's about and keywords lines come from the manifest of its
+describing version, its newest that isn't withdrawn, or its newest if
+every version is (#2421): an archive given, or one that the index
+lists, beside it or in --archives' DIRECTORY, where rose-nightly's are.
+A package whose describing version is the same keeps its lines, and an
+index made before #2421 gets them for every package.
 
 It needs only Python and package-format.py, so it runs on the machine
 that holds the release key, which is never on a build server, in CI or
@@ -109,6 +116,10 @@ def main():
     parser.add_argument("--drop-old-nightlies", action="store_true",
                         help="drop nightly versions more than thirty "
                         "days old")
+    parser.add_argument("--archives", metavar="DIRECTORY",
+                        dest="archives_directory",
+                        help="where the archives that the index lists "
+                        "are, if not beside it")
     parser.add_argument("--published", metavar="TIME",
                         help="the time to publish at, as "
                         "YYYY-MM-DDTHH:MM:SSZ (by default, now)")
@@ -164,6 +175,7 @@ def main():
         new.published = published
 
     copies = []
+    added = {}
     for path in args.archives:
         problems, manifest = pf.check_package(path, [key])
         if problems:
@@ -185,6 +197,7 @@ def main():
                     fail(target + " exists, with other bytes")
         new.releases[version] = pf.Release(name, pf.sha256(data))
         copies.append((path, target))
+        added[version] = path
 
     for package, version, reason, replacement in withdrawals:
         release = new.releases.get((package, version))
@@ -208,6 +221,24 @@ def main():
         for version in old.keys():
             if pf.droppable(version[1], when) and version not in named:
                 dropped.append(new.releases.pop(version).path)
+
+    # Each package's about and keywords lines (#2421).
+    about = {}
+    for package in new.packages():
+        version = new.describing_version(package)
+        if (old is not None and package in old.about
+                and old.describing_version(package) == version):
+            about[package] = old.about[package]
+            continue
+        release = new.releases[(package, version)]
+        path = added.get((package, version), os.path.join(
+            args.archives_directory or args.directory, release.path))
+        try:
+            about[package] = pf.archive_about(path, release.digest)
+        except (OSError, ValueError) as error:
+            fail("the about and keywords lines of %s come from %s %s: %s"
+                 % (package, package, version, error))
+    new.about = about
 
     data = new.text().encode("ascii")
     checked, problems = pf.parse_index(data)

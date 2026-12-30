@@ -72,6 +72,15 @@ package Rose.Packages.Manifests is
    Max_Keyword  : constant := 32;
    Max_Keywords : constant := 16;
 
+   function Is_Summary (Text : String) return Boolean;
+   --  Printable ASCII, at most Max_Summary characters, not starting or
+   --  ending with a space: a package's summary, as its manifest and an
+   --  index give it (#2420, #2421)
+
+   function Is_Keyword (Text : String) return Boolean;
+   --  Lower-case letters and digits, in parts joined by "-", at most
+   --  Max_Keyword characters: one of a package's keywords
+
    type Manifest (Length : Natural) is private;
 
    function To_Manifest (Text : String) return Manifest

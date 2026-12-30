@@ -55,6 +55,8 @@ library/hello.txt:
     stale    sequence 5, published in 2001, more than the fixture's
              longest age ago
 
+Each index has the package's about and keywords lines (#2421).
+
 The other key is made, as a test key, if it isn't there. KEY and the
 other key are private keys, as make-package-key makes them. Run it from
 the top of the tree, as make-package is."""
@@ -168,6 +170,7 @@ def make_source(source, key_path, target, hello):
         check=True)
     with open(made, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
+    about = pf.archive_about(made, digest)
 
     shutil.rmtree(source, ignore_errors=True)
     for mode, sequence, published, listed in (
@@ -181,6 +184,7 @@ def make_source(source, key_path, target, hello):
         index = pf.Index("fixture", series, target, sequence, published)
         index.releases[(SOURCE_PACKAGE, VERSION)] = pf.Release(
             archive, listed)
+        index.about[SOURCE_PACKAGE] = about
         write_index(directory, "index", index, key)
         shutil.copyfile(made, os.path.join(directory, archive))
 
