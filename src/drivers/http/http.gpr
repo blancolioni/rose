@@ -3,8 +3,9 @@ with "../../../projects/sdk.gpr";
 project Http is
 
    --  Built with the userland run-time system and the user-mode IDL
-   --  target, whose packages for its own IDL files, and the client of the
-   --  http_reader command, the Makefile generates in build/generated. The
+   --  target, whose packages for its own IDL files, and the clients of the
+   --  http_reader and http_writer commands, the Makefile generates in
+   --  build/generated. The
    --  interface packages and Rose's userland packages come from
    --  user_library.gpr (#1067), and the RTS's own units from rose_rts.gpr
    --  (#1080). The Http root package is http_reader's.
@@ -25,6 +26,8 @@ project Http is
       "rose-core-http_metadata.ads",
       "rose-core-http_reader_client.ads",
       "rose-core-http_reader_client.adb",
+      "rose-core-http_writer_client.ads",
+      "rose-core-http_writer_client.adb",
       "rose-replacement.ads", "rose-replacement.adb");
    for Object_Dir use "build/" & Sdk.Arch_Name & "/obj";
    for Exec_Dir use "build/" & Sdk.Arch_Name & "/bin";

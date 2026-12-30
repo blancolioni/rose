@@ -256,8 +256,27 @@ package Petal.Session is
 
    procedure Release_Versions;
    --  Release the versions that New_Version has made since the last call,
-   --  once the command they were bound for has ended, whether it
-   --  completed or failed. What the command didn't commit is dropped.
+   --  and the targets that Open_Target has opened, once the command they
+   --  were bound for has ended, whether it completed or failed. What the
+   --  command didn't commit is dropped.
+
+   function Has_Scheme (Path : String) return Boolean;
+   --  Whether Path starts with a scheme in the table of schemes (ADR
+   --  0057, section 1).
+
+   procedure Open_Target
+     (Path   : String;
+      Target : out Rose.Capabilities.Capability;
+      Result : out Version_Lookup);
+   --  For an in Streams.Transactional_Rewritable argument given a word
+   --  with a scheme in the table (ADR 0057, section 7): a target opened
+   --  on what the scheme's Get_Writable resolves Path to, which the
+   --  command rewrites and commits. Target is its interface cap, and
+   --  Result is Version_Made. Result is Bad_Path, with Path_Error saying
+   --  why, if the scheme can't resolve Path or open a target on it, and
+   --  No_Version if Path has no scheme in the table. The target is
+   --  petal's until Release_Versions, which releases it, and drops what
+   --  wasn't committed.
 
    procedure Redirect_Output
      (Path    : String;

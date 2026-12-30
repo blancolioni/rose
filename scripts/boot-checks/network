@@ -14,6 +14,12 @@ cd http://10.0.2.100/
 echo == url-https
 cd https://10.0.2.100/
 copy https://10.0.2.100:80/hello.txt https.txt
+echo == url-put
+copy hello.txt http://10.0.2.100/upload/notes.txt
+echo == url-put-into
+copy hello.txt http://10.0.2.100/upload/
+echo == url-put-refused
+copy hello.txt http://10.0.2.100/forbidden/notes.txt
 echo == https-good
 with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://good.test/hello.txt
 echo == https-expired

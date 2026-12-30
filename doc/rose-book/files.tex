@@ -252,11 +252,12 @@ Some paths are errors, where RFC 3986 would guess:
 
 A word with a scheme, such as \code{http://example.org/notes}, is a URL (\adr{0057}).
 Petal keeps a table of scheme caps next to its table of named directories, and asks the cap for the whole word, scheme included.
-The cap resolves it to a \code{Streams.Readable}, something that readers can be opened on, and not to a file: a URL has no size, can't be written, and can't be listed.
-So petal accepts a URL only where something is read:
+The cap resolves it to a \code{Streams.Readable}, something that readers can be opened on, and not to a file: a URL has no size, can't be listed, and is written only as a whole.
+So petal accepts a URL only where something is read, or written as a whole:
 
 \begin{itemize}
 \item for an \code{in Streams.Reader} argument, such as \code{copy}'s source or \code{cat}'s input, petal opens a reader on it, and releases the reader when the command ends, as it does for a file;
+\item for an \code{in Streams.Transactional\_Rewritable} argument, such as \code{copy}'s target, petal opens a target on it, and releases the target when the command ends (see below);
 \item anywhere else, for a file or directory argument, for \code{cd} or for \code{>}, the word is refused:
 \end{itemize}
 
@@ -278,7 +279,22 @@ When petal starts, it asks the \code{http} process (see the servers chapter) for
 The scheme looks the host up and finds the service on the port before the command runs, so a host that doesn't resolve fails in petal, with \code{cannot be resolved}.
 Each reader is a transfer in an \code{http\_reader} process of its own, which connects at the command's first \code{Read}.
 A status that isn't 2xx, or a connection that fails, fails that \code{Read}, so a \code{copy} from a missing page fails and leaves its target as it was.
-For now \code{http} speaks HTTP/1.0 and HTTP/1.1, with no redirects or chunked encoding (\adr{0057}, section 5).
+For now \code{http} reads with HTTP/1.0 and HTTP/1.1, with no redirects or chunked bodies (\adr{0057}, section 5).
+
+A URL is written with a PUT (\adr{0057}, section 7, \issue{1431}).
+For \code{copy}'s target, petal asks the scheme for something that targets can be opened on, with \code{Get\_Writable}, and opens one:
+
+\begin{lstlisting}
+copy notes.txt http://example.org/upload/notes.txt
+copy notes.txt http://example.org/upload/
+\end{lstlisting}
+
+A URL that ends in \code{/} is a directory, as a path is, so the second puts to \code{http://example.org/upload/notes.txt}.
+Each target is a PUT in an \code{http\_writer} process of its own.
+\code{Rewrite} connects and sends the request's head, each \code{Write} sends a chunk of the body in HTTP/1.1's chunked encoding, so the size needn't be known first, and \code{Commit} sends the last chunk and fails unless the status is 2xx.
+A \code{copy} that fails, or a target released before its commit, closes the connection without the last chunk, so the server sees a body cut short, which it should discard.
+A PUT can't be taken back: once the server has answered, the body is there.
+An \code{https} target checks the server as a reader does.
 
 Petal's \code{https} scheme is made in the same way, with trust anchors as well: the Mozilla root bundle, which the install puts in \code{//library/rose/core/roots.pem} (\adr{0071}, section 3, \issue{1866}).
 There is no system-wide store of roots: a scheme trusts the anchors it was made with, and a program that makes one from a bundle of one certificate trusts only that one.

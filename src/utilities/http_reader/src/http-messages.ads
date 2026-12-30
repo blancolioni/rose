@@ -24,6 +24,28 @@ package Http.Messages is
    --  close, so that the far end closes the connection once it has sent
    --  the response.
 
+   function Put_Request (Host : String; Target : String) return String
+     with Pre => Valid_Host (Host) and then Valid_Target (Target);
+   --  The head of a PUT request for Target (ADR 0057, section 7), with
+   --  the fields Host, Transfer-Encoding: chunked, Content-Type:
+   --  application/octet-stream and Connection: close. The body follows
+   --  it in chunks.
+
+   function Chunk_Head (Length : Stream_Element_Count) return String
+     with Pre => Length > 0;
+   --  The line before a chunk of Length elements: its length in hex, and
+   --  the line end (RFC 9112, section 7.1). The chunk is followed by
+   --  Chunk_End.
+
+   Chunk_End : constant String := Character'Val (13) & Character'Val (10);
+   --  The line end after a chunk's data.
+
+   Last_Chunk : constant String :=
+     "0" & Character'Val (13) & Character'Val (10)
+     & Character'Val (13) & Character'Val (10);
+   --  The empty chunk that ends a chunked body, with no trailer fields.
+   --  For http_writer, sending it is the commit.
+
    Max_Head_Size : constant := 8_192;
    --  The longest head, status line and fields, that http_reader takes.
 

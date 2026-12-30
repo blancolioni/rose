@@ -22,4 +22,7 @@ http:
 	$(USER_IDLE) --command-client \
 	    ../../utilities/http_reader/rose-core-http_reader.idl \
 	    rose-core-http.idl
+	$(USER_IDLE) --command-client \
+	    ../../utilities/http_writer/rose-core-http_writer.idl \
+	    rose-core-http.idl
 	gprbuild $(GPRBUILD_CARGS)

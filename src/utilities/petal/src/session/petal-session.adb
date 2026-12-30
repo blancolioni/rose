@@ -34,6 +34,9 @@ with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
+with Rose.Interfaces.Streams.Transactional_Rewritable.Client;
+with Rose.Interfaces.Streams.Writable;
+with Rose.Interfaces.Streams.Writable.Client;
 with Rose.Interfaces.Streams.Seekable_Reader;
 with Rose.Interfaces.Streams.Seekable_Reader.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
@@ -67,6 +70,8 @@ package body Petal.Session is
      .Client;
    package Version_Clients renames
      Rose.Interfaces.Files.Transactional_Writable_File.Client;
+   package Target_Clients renames
+     Rose.Interfaces.Streams.Transactional_Rewritable.Client;
    package Kinded_Directory renames
      Rose.Interfaces.Files.Kinded_Writable_Directory;
    package Kinded_Clients renames
@@ -447,6 +452,13 @@ package body Petal.Session is
    Version_Count : Natural := 0;
    --  The versions that New_Version made, whose interface caps the
    --  command is given.
+
+   Max_Targets  : constant := 4;
+   Targets      : array (1 .. Max_Targets)
+     of Target_Clients.Transactional_Rewritable_Client;
+   Target_Count : Natural := 0;
+   --  The targets that Open_Target opened on URLs (ADR 0057, section 7),
+   --  whose interface caps the command is given.
 
    Redirected    : Boolean := False;
    Output_File   : Version_Clients.Transactional_Writable_File_Client;
@@ -1757,6 +1769,15 @@ package body Petal.Session is
    end Grant_Of;
 
    ----------------
+   -- Has_Scheme --
+   ----------------
+
+   function Has_Scheme (Path : String) return Boolean is
+   begin
+      return Find_Scheme (Path) > 0;
+   end Has_Scheme;
+
+   ----------------
    -- Has_Viewer --
    ----------------
 
@@ -1809,7 +1830,7 @@ package body Petal.Session is
    function Holds_Files return Boolean is
    begin
       return Reader_Count > 0 or else Version_Count > 0
-        or else Held_Count > View_Floor;
+        or else Target_Count > 0 or else Held_Count > View_Floor;
    end Holds_Files;
 
    ---------------------
@@ -2693,6 +2714,71 @@ package body Petal.Session is
          Result := Bad_Path;
       end if;
    end Open_Reader;
+
+   -----------------
+   -- Open_Target --
+   -----------------
+
+   procedure Open_Target
+     (Path   : String;
+      Target : out Rose.Capabilities.Capability;
+      Result : out Version_Lookup)
+   is
+      Scheme   : constant Natural := Find_Scheme (Path);
+      Resolved : Boolean := False;
+   begin
+      Target := Rose.Capabilities.Null_Capability;
+      Result := No_Version;
+
+      if Scheme = 0 then
+         return;
+      elsif Target_Count = Max_Targets then
+         Set_Error ("'" & Path & "': too many URLs to write at once");
+         Result := Bad_Path;
+         return;
+      end if;
+
+      --  The scheme's cap is given the whole word (ADR 0057, section 1),
+      --  and a target is opened on what it gives. A URL's errors come
+      --  when the command rewrites or commits the target, since opening
+      --  it doesn't wait for the far end (section 7).
+
+      declare
+         Writable    : Rose.Interfaces.Streams.Writable.Writable_Object'Class
+           := Schemes (Scheme).Client.Get_Writable (Path);
+         Destination : Rose.Interfaces.Streams.Writable.Client
+           .Writable_Client;
+      begin
+         Resolved := True;
+         Rose.Interfaces.Streams.Writable.Client.Open
+           (Destination, Writable.Writable_Cap);
+         declare
+            New_Target : Rose.Interfaces.Streams.Transactional_Rewritable
+              .Transactional_Rewritable_Object'Class :=
+                Destination.Open_Target;
+         begin
+            Target_Count := Target_Count + 1;
+            Target_Clients.Open
+              (Targets (Target_Count),
+               New_Target.Transactional_Rewritable_Cap);
+         end;
+         Rose.Interfaces.Streams.Writable.Client.Close (Destination);
+      exception
+         when Invocation_Error =>
+            Rose.Interfaces.Streams.Writable.Client.Close (Destination);
+            raise;
+      end;
+
+      Target := Targets (Target_Count).Transactional_Rewritable_Cap;
+      Result := Version_Made;
+   exception
+      when Invocation_Error =>
+         Set_Error
+           ("'" & Path & "': "
+            & (if Resolved then "cannot be written"
+               else "cannot be resolved"));
+         Result := Bad_Path;
+   end Open_Target;
 
    ---------------
    -- Open_View --
@@ -3928,6 +4014,19 @@ package body Petal.Session is
          Close_Version (Version);
       end loop;
       Version_Count := 0;
+
+      --  Closing a target releases it, which drops a PUT that wasn't
+      --  committed (ADR 0057, section 7).
+
+      for Target of Targets (1 .. Target_Count) loop
+         begin
+            Target_Clients.Close (Target);
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+      end loop;
+      Target_Count := 0;
    end Release_Versions;
 
    -------------------
