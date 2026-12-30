@@ -2031,6 +2031,47 @@ def test_index_tools():
           "and one 29 days old may not")
     check(without("1.0.0") != [], "and a release never")
 
+    # But never a package's newest in a major that isn't withdrawn (#2454).
+    def b_index(*versions, withdrawn=()):
+        index = pf.Index("rose-nightly", "0.6", "i686", 5,
+                         "2027-01-01T00:00:00Z")
+        for version in versions:
+            index.releases[("B", version)] = pf.Release(
+                pf.archive_name("B", version), "0" * 64)
+            if version in withdrawn:
+                index.releases[("B", version)].withdrawn = pf.Withdrawal(
+                    None, "retired")
+        return index
+
+    def b_without(index, version, *adding):
+        new, _ = pf.parse_index(index.text().encode())
+        new.sequence += 1
+        del new.releases[("B", version)]
+        for added in adding:
+            new.releases[("B", added)] = pf.Release(
+                pf.archive_name("B", added), "1" * 64)
+        return pf.index_change_problems(index, new)
+
+    only = b_index("1.0.0-dev.20261201")
+    check(any("newest of its major" in p
+              for p in b_without(only, "1.0.0-dev.20261201")),
+          "a package's only version, 31 days old, may not be dropped")
+    check(b_without(only, "1.0.0-dev.20261201", "1.0.0-dev.20261231") == [],
+          "but may be once a newer version is added")
+    check(b_without(b_index("1.0.0-dev.20261201", "1.0.0-dev.20261231"),
+                    "1.0.0-dev.20261201") == [],
+          "or once there is one")
+    check(b_without(b_index("1.0.0-dev.20261201", "1.0.0-dev.20261231",
+                            withdrawn=("1.0.0-dev.20261231",)),
+                    "1.0.0-dev.20261201") != [],
+          "but not when the newer one is withdrawn")
+    check(b_without(b_index("1.0.0-dev.20261201",
+                            withdrawn=("1.0.0-dev.20261201",)),
+                    "1.0.0-dev.20261201") == [],
+          "and a withdrawn package's version may be dropped")
+    check(b_without(only, "1.0.0-dev.20261201", "2.0.0-dev.20261231") != [],
+          "and a newer version in another major doesn't free it")
+
 
 def test_publishing():
     """nightly-packages and publish-packages (#2087): rose-nightly's
@@ -2189,6 +2230,18 @@ def test_publishing():
     ok(publish_staged(), "and publish-packages publishes it")
     check(listed().about == {"Rose.Test_Tools": tools_about},
           "with the about and keywords lines of the published version")
+
+    # A package that doesn't change stays in rose-nightly (#2454).
+    before = versions()
+    ok(night(build("1.2.0-dev.20270202", extra=("--file",
+                                                 "notes.txt=" + notes)),
+             "2027-03-10T01:00:00Z"),
+       "a night more than thirty days after the only version")
+    ok(publish_staged(), "and publish-packages publishes it")
+    check(len(before) == 1 and versions() == before
+          and os.path.exists(os.path.join(
+              published, pf.archive_name("Rose.Test_Tools", before[0]))),
+          "and keeps the package's newest version and its archive")
 
 
 def main():
