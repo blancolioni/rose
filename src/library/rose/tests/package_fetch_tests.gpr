@@ -29,6 +29,8 @@ project Package_Fetch_Tests is
       "rose-packages-indexes.adb",
       "rose-packages-lines.ads",
       "rose-packages-lines.adb",
+      "rose-packages-manifests.ads",
+      "rose-packages-manifests.adb",
       "rose-packages-names.ads",
       "rose-packages-names.adb",
       "rose-packages-requests.ads",

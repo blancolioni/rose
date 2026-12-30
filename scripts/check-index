@@ -13,7 +13,12 @@ is a nightly one more than thirty days older than NEW, are all refused.
 With --key, each index's signature must be by one of the keys, public
 or private files. Each archive that NEW adds must be beside it, with
 the hash that NEW gives. make publish-packages (#2087) runs this before
-it uploads."""
+it uploads.
+
+NEW must have each package's about and keywords lines (#2421), which
+change only with the version they come from, and which must be that
+version's manifest's when its archive is beside NEW or OLD. OLD may be
+an index made before #2421, with none."""
 
 import argparse
 import importlib.util
@@ -98,6 +103,29 @@ def main():
         if digest != release.digest:
             problems.append("%s %s: %s doesn't match its hash"
                             % (key + (path,)))
+
+    if new.releases and not new.about:
+        problems.append("the index has no about and keywords lines (#2421)")
+    places = [args.new] + ([args.old] if old is not None else [])
+    for package in new.packages():
+        if package not in new.about:
+            continue
+        version = new.describing_version(package)
+        release = new.releases[(package, version)]
+        for directory in places:
+            path = os.path.join(directory, release.path)
+            if not os.path.exists(path):
+                continue
+            try:
+                about = pf.archive_about(path, release.digest)
+            except (OSError, ValueError) as error:
+                problems.append(str(error))
+            else:
+                if about != new.about[package]:
+                    problems.append("the about and keywords lines of %s "
+                                    "aren't those of %s %s's manifest"
+                                    % (package, package, version))
+            break
 
     if problems:
         for problem in problems:

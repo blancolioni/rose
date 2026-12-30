@@ -55,6 +55,7 @@ import datetime
 import fnmatch
 import hashlib
 import hmac
+import io
 import os
 import re
 import secrets
@@ -1135,6 +1136,18 @@ def resign_package(path, output, key):
 # lists in the same major, or "-" while there is none, and the reason,
 # which is the rest of the line: printable ASCII, at most REASON_LENGTH
 # bytes, not starting or ending with a space.
+#
+# Each package's version lines are followed by its about and keywords
+# lines (#2421):
+#
+#     about <name> <summary>
+#     keywords <name> <keyword>...
+#
+# the summary and the keywords, sorted, of the manifest of its newest
+# version that isn't withdrawn, or of its newest if every version is:
+# its describing version. They change only when that version does. An
+# index made before #2421 has neither line for any package, and is read
+# as before; an index has them for every package or for none.
 
 INDEX_FORMAT = "1"
 INDEX_HEADER = ("format", "source", "series", "target", "sequence",
@@ -1208,12 +1221,26 @@ class Index:
         self.sequence = sequence      # an int
         self.published = published    # its text
         self.releases = {}            # (package, version) -> Release
+        self.about = {}               # package -> (summary, keywords)
 
     def keys(self):
         """The versions that the index lists, (package, version), in the
         index's order."""
         return sorted(self.releases,
                       key=lambda k: (k[0], parse_version(k[1])))
+
+    def packages(self):
+        """The packages that the index lists, in the index's order."""
+        return sorted({package for package, _ in self.releases})
+
+    def describing_version(self, package):
+        """The version whose manifest gives PACKAGE's about and keywords
+        lines: its newest that isn't withdrawn, or its newest if every
+        version is (#2421)."""
+        versions = [v for p, v in self.keys() if p == package]
+        listed = [v for v in versions
+                  if self.releases[(package, v)].withdrawn is None]
+        return (listed or versions)[-1]
 
     def line(self, key):
         package, version = key
@@ -1233,7 +1260,15 @@ class Index:
                  "target " + self.target,
                  "sequence " + str(self.sequence),
                  "published " + self.published]
-        lines += [self.line(key) for key in self.keys()]
+        keys = self.keys()
+        for number, key in enumerate(keys):
+            lines.append(self.line(key))
+            package = key[0]
+            if package in self.about and (number + 1 == len(keys)
+                                          or keys[number + 1][0] != package):
+                summary, keywords = self.about[package]
+                lines.append("about %s %s" % (package, summary))
+                lines.append("keywords %s %s" % (package, " ".join(keywords)))
         return "".join(line + "\n" for line in lines)
 
 
@@ -1276,12 +1311,48 @@ def parse_index(data):
     index = Index(header["source"], header["series"], header["target"],
                   int(header["sequence"]), header["published"])
     last = None
+    previous = None        # the kind of the line before
+    previous_name = None   # and its package's name
+    summary = None
+    undescribed = []       # packages with no about line
     for number in range(len(INDEX_HEADER) + 1, len(lines) + 1):
         line = lines[number - 1]
         fields = line.split(" ")
+        if fields[0] == "about":
+            about = line.split(" ", 2)
+            if (len(about) != 3 or not PACKAGE_NAME.match(about[1])
+                    or summary_problem(about[2])):
+                return None, ["index: line %d: wanted 'about <name> "
+                              "<summary>', with a summary as a manifest "
+                              "has it" % number]
+            if previous != "package" or previous_name != about[1]:
+                return None, ["index: line %d: an about line follows the "
+                              "last version line of its package" % number]
+            previous = "about"
+            summary = about[2]
+            continue
+        if fields[0] == "keywords":
+            words = fields[2:]
+            if (len(fields) < 3 or not PACKAGE_NAME.match(fields[1])
+                    or len(words) > MAX_KEYWORDS
+                    or any(keyword_problem(w) for w in words)
+                    or words != sorted(set(words))):
+                return None, ["index: line %d: wanted 'keywords <name> "
+                              "<keyword>...', from 1 to %d keywords as a "
+                              "manifest has them, sorted, each once"
+                              % (number, MAX_KEYWORDS)]
+            if previous != "about" or previous_name != fields[1]:
+                return None, ["index: line %d: a keywords line follows its "
+                              "package's about line" % number]
+            previous = "keywords"
+            index.about[fields[1]] = (summary, tuple(words))
+            continue
         if fields[0] != "package":
             return None, ["index: line %d: unknown line '%s'"
                           % (number, line)]
+        if previous == "about":
+            return None, ["index: line %d: wanted the keywords line of %s"
+                          % (number, previous_name)]
         if (not (len(fields) == 5
                      or len(fields) >= 8 and fields[5] == "withdrawn")
                 or not PACKAGE_NAME.match(fields[1])
@@ -1316,9 +1387,26 @@ def parse_index(data):
         if last is not None and key <= last:
             return None, ["index: line %d: package lines must be sorted by "
                           "name and version, each once" % number]
+        if previous == "keywords" and previous_name == package:
+            return None, ["index: line %d: the about and keywords lines of "
+                          "%s follow its last version line"
+                          % (number, package)]
+        if previous == "package" and previous_name != package:
+            undescribed.append(previous_name)
         last = key
+        previous = "package"
+        previous_name = package
         index.releases[(package, version)] = Release(fields[3], fields[4],
                                                      withdrawn)
+
+    if previous == "about":
+        return None, ["index: wanted the keywords line of %s"
+                      % previous_name]
+    if previous == "package":
+        undescribed.append(previous_name)
+    if index.about and undescribed:
+        return None, ["index: %s has no about and keywords lines, which "
+                      "every package has once one does" % undescribed[0]]
 
     for (package, version), release in index.releases.items():
         if (release.withdrawn is not None
@@ -1333,6 +1421,29 @@ def parse_index(data):
         # Not reached if the checks above are right.
         return None, ["index: not in its canonical form"]
     return index, []
+
+
+def about_of(manifest):
+    """The about and keywords lines' values, (summary, keywords), that
+    MANIFEST gives its package (#2421)."""
+    return manifest.summary, tuple(sorted(manifest.keywords))
+
+
+def archive_about(path, digest):
+    """about_of the manifest of the archive PATH, whose SHA-256 must be
+    DIGEST, as an index gives it; ValueError if it isn't."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if sha256(data) != digest:
+        raise ValueError(path + " doesn't match its hash")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            manifest, problems = parse_manifest(archive.read("manifest"))
+    except (zipfile.BadZipFile, KeyError) as error:
+        raise ValueError("%s: %s" % (path, error))
+    if problems:
+        raise ValueError(path + ": " + "; ".join(problems))
+    return about_of(manifest)
 
 
 def sign_index(data, key):
@@ -1384,7 +1495,9 @@ def index_change_problems(old, new):
     anything but adding versions and withdrawing them, with a sequence
     number exactly one higher. A withdrawn version keeps its reason, and
     its replacement once it has one; only a nightly version more than
-    NIGHTLY_DAYS old is dropped."""
+    NIGHTLY_DAYS old is dropped. A package's about and keywords lines
+    change only with its describing version, and once an index has them,
+    the next one has them too (#2421)."""
     problems = []
     for name in ("source", "series", "target"):
         if getattr(old, name) != getattr(new, name):
@@ -1415,4 +1528,14 @@ def index_change_problems(old, new):
                   or (before.withdrawn.replacement is not None
                       and after.withdrawn != before.withdrawn)):
                 problems.append("%s %s is withdrawn otherwise" % key)
+    if old.about and new.releases and not new.about:
+        problems.append("the index has no about and keywords lines, which "
+                        "the last one has")
+    for package in sorted(set(old.about) & set(new.about)):
+        if (old.about[package] != new.about[package]
+                and old.describing_version(package)
+                == new.describing_version(package)):
+            problems.append("the about and keywords lines of %s changed, "
+                            "but not the version they come from, %s"
+                            % (package, new.describing_version(package)))
     return problems

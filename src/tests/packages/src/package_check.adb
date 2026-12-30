@@ -27,7 +27,9 @@
 --       "withdrawn REPLACEMENT REASON" for a withdrawn one, with "-" for
 --       no replacement, and then "newest NAME MAJOR VERSION" for each
 --       package's major, in the order of their first versions, with "-"
---       if every version of the major is withdrawn.
+--       if every version of the major is withdrawn, and then "about NAME
+--       SUMMARY" and "keywords NAME KEYWORD..." for each package that has
+--       them (#2421), in the order of the packages.
 --
 --    package_check index-signature INDEX SIGNATURE KEY...
 --       Check that the file SIGNATURE is a signature of the file INDEX by
@@ -389,6 +391,26 @@ procedure Package_Check is
                               & (if Newest = 0 then "-"
                                  else Indexes.Version (Index, Newest)));
                         end;
+                     end if;
+                  end;
+               end loop;
+
+               for I in 1 .. Indexes.Version_Count (Index) loop
+                  declare
+                     Name : constant String :=
+                       Indexes.Package_Name (Index, I);
+                  begin
+                     if (I = 1
+                         or else Indexes.Package_Name (Index, I - 1) /= Name)
+                       and then Indexes.Keyword_Count (Index, Name) > 0
+                     then
+                        Put_Line ("about " & Name & " "
+                                  & Indexes.About (Index, Name));
+                        Put ("keywords " & Name);
+                        for K in 1 .. Indexes.Keyword_Count (Index, Name) loop
+                           Put (" " & Indexes.Keyword (Index, Name, K));
+                        end loop;
+                        New_Line;
                      end if;
                   end;
                end loop;

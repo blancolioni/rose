@@ -152,6 +152,10 @@ def main():
 
     command = [sys.executable, os.path.join(HERE, "make-index"),
                "--key", args.key]
+    if index is not None:
+        # The published archives give the about and keywords lines of a
+        # package with no new version (#2421).
+        command += ["--archives", published]
     if args.time is not None:
         command += ["--published", args.time]
     # The archives come before --new, whose three values argparse would

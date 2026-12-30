@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 
 with Rose.Crypto.SHA_256;
+with Rose.Packages.Manifests;
 with Rose.Packages.Signatures;
 
 --  The index of a package source, for one series and target (ADR 0077,
@@ -30,6 +31,18 @@ with Rose.Packages.Signatures;
 --  printable ASCII, at most Max_Reason_Length characters, not starting or
 --  ending with a space.
 --
+--  Each package's version lines are followed by its about and keywords
+--  lines (#2421):
+--
+--     about <name> <summary>
+--     keywords <name> <keyword>...
+--
+--  the summary and the keywords, sorted, of the manifest of its newest
+--  version that isn't withdrawn, or of its newest if every version is, as
+--  a manifest has them (Manifests.Is_Summary, Manifests.Is_Keyword). An
+--  index made before #2421 has neither line for any package; an index
+--  has them for every package or for none.
+--
 --  index.signature, beside the index, is 96 bytes in the form of a
 --  package's signature (Signatures), over the index's text.
 
@@ -55,8 +68,14 @@ package Rose.Packages.Indexes is
       Wrong_Archive,         --  an archive not named for its version
       Bad_Replacement,       --  not "-" or another version of its major
       Bad_Reason,
+      Bad_About_Line,        --  not "about <name> <summary>"
+      Bad_Keywords_Line,     --  not "keywords <name>", then keywords,
+                             --  sorted, each once
+      Misplaced_About,       --  not right after its package's versions
       Not_Sorted,            --  a line not after the one before it
-      Unknown_Replacement);  --  a replacement that the index doesn't list
+      Unknown_Replacement,   --  a replacement that the index doesn't list
+      Missing_About);        --  a package without the about lines that
+                             --  another one has
 
    type Index (Length : Natural) is private;
 
@@ -184,6 +203,36 @@ package Rose.Packages.Indexes is
           Post => Newest'Result <= Version_Count (Item);
    --  The index of the newest version of the package's major that isn't
    --  withdrawn, or 0 if there is none
+
+   --  What each package is (#2421), from its about and keywords lines
+
+   function About
+     (Item         : Indexes.Index;
+      Package_Name : String)
+      return String
+     with Pre  => Is_Valid (Item),
+          Post => About'Result'Length <= Manifests.Max_Summary;
+   --  The package's summary, or "" if the index has none for it: an
+   --  index made before #2421, or one that doesn't list the package
+
+   function Keyword_Count
+     (Item         : Indexes.Index;
+      Package_Name : String)
+      return Natural
+     with Pre  => Is_Valid (Item),
+          Post => Keyword_Count'Result <= Manifests.Max_Keywords;
+   --  How many keywords the package has, or 0 if the index has none for
+   --  it
+
+   function Keyword
+     (Item         : Indexes.Index;
+      Package_Name : String;
+      Index        : Positive)
+      return String
+     with Pre  => Is_Valid (Item)
+                    and then Index <= Keyword_Count (Item, Package_Name),
+          Post => Keyword'Result'Length in 1 .. Manifests.Max_Keyword;
+   --  The package's keywords, in the index's order, which sorts them
 
 private
 

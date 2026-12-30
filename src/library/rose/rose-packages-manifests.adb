@@ -39,19 +39,11 @@ package body Rose.Packages.Manifests is
    --  Lower-case letters, digits and "_", in parts joined by "-",
    --  starting with a letter
 
-   function Is_Keyword (Text : String) return Boolean;
-   --  Lower-case letters and digits, in parts joined by "-", at most
-   --  Max_Keyword characters
-
    function Is_Library_Path (Text : String) return Boolean;
    --  Path parts joined by "/"
 
    function Is_Path_Part (Text : String) return Boolean;
    --  Letters, digits and "._+-", not starting with "." or "-"
-
-   function Is_Summary (Text : String) return Boolean;
-   --  Printable ASCII, at most Max_Summary characters, not starting or
-   --  ending with a space
 
    procedure Nth_Line
      (Item    : Manifest;
