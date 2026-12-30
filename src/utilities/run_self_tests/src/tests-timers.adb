@@ -184,8 +184,10 @@ package body Tests.Timers is
          Elapsed := Fired_At (Read_Last) - Start;
       end Wait;
 
-      Bit     : Natural;
-      Elapsed : Word_64;
+      Bit        : Natural;
+      Elapsed    : Word_64;
+      Late_First : Boolean := False;
+      --  Whether the late timer came before the due one (#2455).
 
    begin
       Ada.Text_IO.Put ("Timer test");
@@ -262,23 +264,42 @@ package body Tests.Timers is
          Set_At : constant Word_64 := Rose.Clock.Monotonic - Start;
       begin
          Wait (Bit, Elapsed);
+
+         --  A stall of the test, such as a checkpoint, can let the late
+         --  timer's time pass before the due timer fires, and then the
+         --  late timer can come first (#2455). It is taken if its time
+         --  has passed, and the due timer must come next.
+
+         if Bit = Late_Bit and then not Too_Soon (Elapsed, Late_Time) then
+            Late_First := True;
+            Wait (Bit, Elapsed);
+         end if;
+
          if Bit /= Due_Bit then
             Delete_Caps;
             return Fail ("the timer that was due didn't fire next");
-         elsif Elapsed - Set_At > 10 * Tick then
+
+         --  If the late timer wasn't due yet when the due one was set,
+         --  the stall came after the set, and held up the due timer too.
+
+         elsif (not Late_First or else Set_At >= Late_Time * 1_000_000)
+           and then Elapsed - Set_At > 10 * Tick
+         then
             Delete_Caps;
             return Fail ("the timer that was due was late");
          end if;
       end;
 
-      Wait (Bit, Elapsed);
+      if not Late_First then
+         Wait (Bit, Elapsed);
 
-      if Bit /= Late_Bit then
-         Delete_Caps;
-         return Fail ("the late timer didn't fire last");
-      elsif Too_Soon (Elapsed, Late_Time) then
-         Delete_Caps;
-         return Fail ("the late timer fired too soon");
+         if Bit /= Late_Bit then
+            Delete_Caps;
+            return Fail ("the late timer didn't fire last");
+         elsif Too_Soon (Elapsed, Late_Time) then
+            Delete_Caps;
+            return Fail ("the late timer fired too soon");
+         end if;
       end if;
 
       --  A timer that fires while the test is busy, calling the clock and
