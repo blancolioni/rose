@@ -5,6 +5,7 @@ with Rose.Arch.PIC;
 
 with Rose.Boot.Console;
 with Rose.Kernel.Processes;
+with Rose.Kernel.Processes.Checkpoint_Waits;
 
 package body Rose.Kernel.Interrupts is
 
@@ -379,6 +380,9 @@ package body Rose.Kernel.Interrupts is
       --  took the place of the first's, which was never acknowledged and
       --  stayed masked (#2016).
 
+      Rose.Kernel.Processes.Checkpoint_Waits.Interrupt_Arrived
+        (Pid, Taken => Rose.Kernel.Processes.Takes_Message_Now (Pid));
+
       if Rose.Kernel.Processes.Takes_Message_Now (Pid) then
          Handler.Undelivered := False;
          Send_Interrupt_Cap (Pid, Handler.Handler_Cap, Argument);
@@ -411,6 +415,7 @@ package body Rose.Kernel.Interrupts is
                     others         => <>);
       Layout : Rose.Capabilities.Layout.Capability_Layout;
    begin
+      Rose.Kernel.Processes.Checkpoint_Waits.Interrupt_Taken (Pid);
       Rose.Kernel.Processes.Get_Cap (Pid, Cap, Layout);
 
       Params.Data (0) := Argument;

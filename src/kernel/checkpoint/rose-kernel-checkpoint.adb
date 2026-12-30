@@ -3,6 +3,7 @@ with Rose.Interfaces.Checkpoints.Kernel_Log;
 with Rose.Invocation;
 with Rose.Limits;
 
+with Rose.Kernel.Processes.Checkpoint_Waits;
 with Rose.Kernel.Processes.Snapshot;
 
 package body Rose.Kernel.Checkpoint is
@@ -106,6 +107,11 @@ package body Rose.Kernel.Checkpoint is
       Rose.Boot.Console.Checkpoint_Status (True);
       Rose.Boot.Console.Put_Line ("Entering checkpoint");
       Rose.Kernel.Processes.Enter_Checkpoint;
+
+      --  Say at the end which processes that take interrupts it held up
+      --  (#2113).
+
+      Rose.Kernel.Processes.Checkpoint_Waits.Start;
       Rose.Boot.Console.Put_Line ("Checkpoint mode ready");
 
       if Log_Started then
@@ -149,6 +155,7 @@ package body Rose.Kernel.Checkpoint is
    procedure Leave_Checkpoint is
    begin
       Rose.Boot.Console.Put_Line ("Leaving checkpoint");
+      Rose.Kernel.Processes.Checkpoint_Waits.Stop;
       if Log_Started then
          Notify_Log (Commit_Notice);
       end if;
