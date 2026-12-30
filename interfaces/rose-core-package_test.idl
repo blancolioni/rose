@@ -6,7 +6,9 @@
 --  system's layer. The other aspects come from Rose.Core.
 
 package Rose.Core.Package_Test
-  with Title   => "Rose packages test",
-       Version => "1.0.0"
+  with Title    => "Rose packages test",
+       Version  => "1.0.0",
+       Summary  => "A package for the packages tests",
+       Keywords => "test"
 is
 end Rose.Core.Package_Test;

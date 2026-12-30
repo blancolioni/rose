@@ -81,6 +81,9 @@ spec.loader.exec_module(pf)
 PACKAGE = "Rose.Core.Package_Test"
 SOURCE_PACKAGE = "Rose.Core.Package_Source_Test"
 VERSION = "1.0.0"
+# What each test package is (#2420): the test package's IDL files say the
+# same of Rose.Core.Package_Test.
+DESCRIBE = ("--summary", "A package for the packages tests", "--keyword", "test")
 ARCHIVE = "rose-core-package-test-1.0.0.zip"
 HELLO = b"hello from a package\n"
 WORK = "build/package-test"
@@ -95,7 +98,7 @@ def fail(message):
 def make_package(output, command, probe, key, target, hello):
     subprocess.run(
         [sys.executable, "./scripts/make-package", output,
-         "--package", PACKAGE, "--version", VERSION,
+         *DESCRIBE, "--package", PACKAGE, "--version", VERSION,
          "--key", key, "--target", target,
          "--command", "package-echo=" + command,
          "--command", "package-probe=" + probe,
@@ -159,7 +162,7 @@ def make_source(source, key_path, target, hello):
     os.makedirs(os.path.dirname(made))
     subprocess.run(
         [sys.executable, "./scripts/make-package", made,
-         "--package", SOURCE_PACKAGE, "--version", VERSION,
+         *DESCRIBE, "--package", SOURCE_PACKAGE, "--version", VERSION,
          "--key", key_path, "--target", target,
          "--file", "hello.txt=" + hello],
         check=True)
@@ -256,7 +259,7 @@ def main():
     subprocess.run(
         [sys.executable, "./scripts/make-package",
          os.path.join(WORK, "needs", needs),
-         "--package", "Rose.Core.Package_Needs_Test", "--version", VERSION,
+         *DESCRIBE, "--package", "Rose.Core.Package_Needs_Test", "--version", VERSION,
          "--key", args.key, "--target", args.target,
          "--command", "needs-echo=" + args.command,
          "--needs", PACKAGE + ":1:" + VERSION],
@@ -269,7 +272,7 @@ def main():
     subprocess.run(
         [sys.executable, "./scripts/make-package",
          os.path.join(WORK, "missing", missing),
-         "--package", "Rose.Core.Package_Missing_Test",
+         *DESCRIBE, "--package", "Rose.Core.Package_Missing_Test",
          "--version", VERSION,
          "--key", args.key, "--target", args.target,
          "--file", "hello.txt=" + hello,
@@ -284,7 +287,7 @@ def main():
     subprocess.run(
         [sys.executable, "./scripts/make-package",
          os.path.join(WORK, "major-2", major_2),
-         "--package", PACKAGE, "--version", "2.0.0",
+         *DESCRIBE, "--package", PACKAGE, "--version", "2.0.0",
          "--key", args.key, "--target", args.target,
          "--command", "package-probe=" + args.probe_2,
          "--file", "hello.txt=" + hello],

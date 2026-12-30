@@ -13,7 +13,7 @@ A package is a zip archive (ADR 0074) of
 
 The manifest is text: UTF-8, one entry to a line, each line ended by a
 line feed, its fields separated by one space. Its lines come in this
-order, and each kind of line after the first seven is sorted, so that one
+order, and each kind of line after the first eight is sorted, so that one
 package has exactly one manifest:
 
     format 1
@@ -23,12 +23,20 @@ package has exactly one manifest:
     series 0.6
     level 1427
     target i686
+    summary A lazy functional language, close to Haskell
+    keyword <word>
     command <name> <SHA-256 of bin/<name>> [<SHA-256 of bin/<name>.caps>]
     file library/<path> <SHA-256>
     needs <package> <major> <lowest version>
 
 A command's line gives its caps file's hash only if the package has one:
 a command with no caps file asks for no caps.
+
+The summary and the keywords say what the package is (#2420), for
+florist search and the sources' pages. The summary is printable ASCII, at
+most 100 characters, not starting or ending with a space. A keyword is
+lower-case letters and digits, in parts joined by single dashes, at most
+32 characters. A package has a summary and one to 16 keywords.
 
 The signature is 96 bytes: the SHA-256 of the signing key's public point
 (its key id), then r and s, each 32 bytes, big-endian, of an ECDSA P-256
@@ -332,6 +340,31 @@ TARGETS = ("i686", "x86_64")
 FORMAT = "1"
 HEADER = ("format", "package", "version", "state", "series", "level",
           "target")
+SUMMARY = re.compile(r"[!-~](?:[ -~]*[!-~])?\Z")
+MAX_SUMMARY = 100
+KEYWORD = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+MAX_KEYWORD = 32
+MAX_KEYWORDS = 16
+
+
+def summary_problem(text):
+    """What is wrong with the summary TEXT, or None."""
+    if not SUMMARY.match(text):
+        return ("a summary is printable ASCII, not starting or ending with "
+                "a space")
+    if len(text) > MAX_SUMMARY:
+        return "a summary is at most %d characters" % MAX_SUMMARY
+    return None
+
+
+def keyword_problem(word):
+    """What is wrong with the keyword WORD, or None."""
+    if not KEYWORD.match(word):
+        return ("a keyword is lower-case letters and digits, in parts "
+                "joined by single dashes, not '%s'" % word)
+    if len(word) > MAX_KEYWORD:
+        return "a keyword is at most %d characters" % MAX_KEYWORD
+    return None
 
 
 def check_library_path(path):
@@ -349,13 +382,16 @@ def sha256(data):
 class Manifest:
     """What a manifest says."""
 
-    def __init__(self, package, version, state, series, level, target):
+    def __init__(self, package, version, state, series, level, target,
+                 summary="", keywords=()):
         self.package = package
         self.version = version
         self.state = state
         self.series = series
         self.level = level
         self.target = target
+        self.summary = summary
+        self.keywords = set(keywords)
         self.commands = {}    # name -> (executable's hash, caps' hash
         #                               or None, with no caps file)
         self.files = {}       # path below library/ -> hash
@@ -368,7 +404,9 @@ class Manifest:
                  "state " + str(self.state),
                  "series " + self.series,
                  "level " + str(self.level),
-                 "target " + self.target]
+                 "target " + self.target,
+                 "summary " + self.summary]
+        lines += ["keyword " + word for word in sorted(self.keywords)]
         for name in sorted(self.commands):
             exe, caps = self.commands[name]
             lines.append("command " + name + " " + exe
@@ -441,10 +479,18 @@ def parse_manifest(data):
                         int(header["state"]), header["series"],
                         int(header["level"]), header["target"])
 
-    order = {"command": 0, "file": 1, "needs": 2}
+    number = len(HEADER) + 1
+    if len(lines) < number or not lines[number - 1].startswith("summary "):
+        return None, ["manifest: line %d: wanted 'summary <text>'" % number]
+    manifest.summary = lines[number - 1][len("summary "):]
+    problem = summary_problem(manifest.summary)
+    if problem:
+        return None, ["manifest: line %d: %s" % (number, problem)]
+
+    order = {"keyword": 0, "command": 1, "file": 2, "needs": 3}
     last_kind = 0
     last_key = None
-    for index in range(len(HEADER), len(lines)):
+    for index in range(len(HEADER) + 1, len(lines)):
         number = index + 1
         line = lines[index]
         fields = line.split(" ")
@@ -463,7 +509,25 @@ def parse_manifest(data):
             last_kind = order[kind]
             last_key = None
 
-        if kind == "command":
+        if kind == "keyword":
+            problem = (keyword_problem(fields[1]) if len(fields) == 2
+                       else "wanted 'keyword <word>'")
+            if problem:
+                problems.append("manifest: line %d: %s" % (number, problem))
+                continue
+            if len(manifest.keywords) == MAX_KEYWORDS:
+                problems.append("manifest: line %d: more than %d keywords"
+                                % (number, MAX_KEYWORDS))
+                continue
+            key = fields[1]
+            if last_key is not None and key <= last_key:
+                problems.append("manifest: line %d: keyword lines must be "
+                                "sorted, each once" % number)
+                continue
+            last_key = key
+            manifest.keywords.add(key)
+            continue
+        elif kind == "command":
             if (len(fields) not in (3, 4)
                     or not COMMAND_NAME.match(fields[1])
                     or not all(SHA256.match(f) for f in fields[2:])):
@@ -509,6 +573,8 @@ def parse_manifest(data):
         last_key = key
         table[key] = value
 
+    if not manifest.keywords:
+        problems.append("manifest: the package has no keywords")
     if not manifest.commands and not manifest.files:
         problems.append("manifest: the package has no commands and no "
                         "files")

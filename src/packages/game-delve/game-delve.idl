@@ -11,7 +11,9 @@
 --  metadata, finds its major. The other aspects come from Game.
 
 package Game.Delve
-  with Title   => "Delve",
-       Version => "0.1.0"
+  with Title    => "Delve",
+       Version  => "0.1.0",
+       Summary  => "A roguelike: explore a dungeon, level by level",
+       Keywords => "game, roguelike"
 is
 end Game.Delve;

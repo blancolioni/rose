@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""make-package OUTPUT --package NAME --version VERSION --key KEY ...:
-make the package OUTPUT (ADR 0077, section 1), signed by the private key
-in the file KEY, which make-package-key makes.
+"""make-package OUTPUT --package NAME --version VERSION --key KEY
+--summary TEXT --keyword WORD... ...: make the package OUTPUT (ADR 0077,
+section 1), signed by the private key in the file KEY, which
+make-package-key makes.
 
+    --summary TEXT          what the package is, in one line, from its IDL
+                            declaration's Summary (#2420)
+    --keyword WORD          one of its keywords, from its IDL declaration's
+                            Keywords; give one or more
     --command NAME=PATH     the command NAME, from the executable PATH, as
                             bin/NAME, with its caps file PATH.caps as
                             bin/NAME.caps if that file isn't missing or
@@ -34,8 +39,8 @@ or change a command, its qualified name, its roles, streams or type
 parameters, an argument's name, type, mode, interfaces, default, short
 name or what it carries, the order of the positional arguments, or a
 library file's path, and the state version never goes down. Help text,
-descriptions and where each argument goes in the launch call aren't
-compared. Below 1.0.0 the major is 0.MINOR, so every later release in it
+descriptions, the package's summary and keywords, and where each
+argument goes in the launch call aren't compared. Below 1.0.0 the major is 0.MINOR, so every later release in it
 is a PATCH release.
 
 OUTPUT's name must be the one that the package's name and version give,
@@ -109,6 +114,8 @@ def main():
     parser.add_argument("--package", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--key", required=True)
+    parser.add_argument("--summary", required=True)
+    parser.add_argument("--keyword", action="append", default=[])
     parser.add_argument("--state", type=int, default=0)
     parser.add_argument("--target",
                         default=os.environ.get("ARCH", "x86_64"))
@@ -137,11 +144,26 @@ def main():
     if key.private is None:
         fail(args.key + " is a public key, and signing needs a private one")
 
+    problem = package_format.summary_problem(args.summary)
+    if problem:
+        fail(problem + ": " + repr(args.summary))
+    if not args.keyword:
+        fail("give the package's keywords, with --keyword")
+    for word in args.keyword:
+        problem = package_format.keyword_problem(word)
+        if problem:
+            fail(problem)
+        if args.keyword.count(word) > 1:
+            fail("the keyword %s is given twice" % word)
+    if len(args.keyword) > package_format.MAX_KEYWORDS:
+        fail("a package has at most %d keywords"
+             % package_format.MAX_KEYWORDS)
+
     manifest = package_format.Manifest(
         args.package, args.version, args.state,
         args.series or tree_series(),
         args.level if args.level is not None else tree_level(),
-        args.target)
+        args.target, args.summary, args.keyword)
 
     contents = {}
     for text in args.command:

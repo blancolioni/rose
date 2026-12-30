@@ -4,6 +4,8 @@
 --  other aspects come from Language.
 
 package Language.Leander
-  with Title => "Leander"
+  with Title    => "Leander",
+       Summary  => "A lazy functional language, close to Haskell",
+       Keywords => "functional, haskell, language"
 is
 end Language.Leander;
