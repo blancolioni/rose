@@ -7,9 +7,11 @@ package body Rose.Packages.Manifests is
 
    Header_Lines : constant := 7;
 
-   type Entry_Kind is (Command_Entry, File_Entry, Needs_Entry);
+   type Entry_Kind is
+     (Keyword_Entry, Command_Entry, File_Entry, Needs_Entry);
 
    Library_Prefix : constant String := "library/";
+   Summary_Prefix : constant String := "summary ";
 
    procedure Check (Item : in out Manifest);
    --  Check Item's text, and set its problem and its counts
@@ -37,11 +39,19 @@ package body Rose.Packages.Manifests is
    --  Lower-case letters, digits and "_", in parts joined by "-",
    --  starting with a letter
 
+   function Is_Keyword (Text : String) return Boolean;
+   --  Lower-case letters and digits, in parts joined by "-", at most
+   --  Max_Keyword characters
+
    function Is_Library_Path (Text : String) return Boolean;
    --  Path parts joined by "/"
 
    function Is_Path_Part (Text : String) return Boolean;
    --  Letters, digits and "._+-", not starting with "." or "-"
+
+   function Is_Summary (Text : String) return Boolean;
+   --  Printable ASCII, at most Max_Summary characters, not starting or
+   --  ending with a space
 
    procedure Nth_Line
      (Item    : Manifest;
@@ -51,6 +61,12 @@ package body Rose.Packages.Manifests is
       Last    : out Natural);
    --  Item.Text (First .. Last) is the entry line at Index among those
    --  whose first field is Keyword
+
+   procedure Skip_To_Entries
+     (Item     : Manifest;
+      Position : out Positive);
+   --  Position is the start of the line after a valid Item's header,
+   --  summary and keywords: its first command or file
 
    -----------
    -- Check --
@@ -64,7 +80,7 @@ package body Rose.Packages.Manifests is
       Line_Last      : Natural;
       Package_First  : Positive := 1;
       Package_Last   : Natural := 0;
-      Last_Kind      : Entry_Kind := Command_Entry;
+      Last_Kind      : Entry_Kind := Keyword_Entry;
       Has_Previous   : Boolean := False;
       Previous_First : Positive := 1;
       Previous_Last  : Natural := 0;
@@ -88,6 +104,7 @@ package body Rose.Packages.Manifests is
    begin
       Item.Problem := No_Problem;
       Item.Line := 0;
+      Item.Keywords := 0;
       Item.Commands := 0;
       Item.Entries := 0;
       Item.Needs := 0;
@@ -159,6 +176,32 @@ package body Rose.Packages.Manifests is
          end;
       end loop;
 
+      Number := Header_Lines + 1;
+
+      if Position > Text'Last then
+         Fail (No_Summary);
+         return;
+      end if;
+
+      Next_Line (Text, Position, Line_First, Line_Last);
+
+      declare
+         Line : String renames Text (Line_First .. Line_Last);
+      begin
+         if Line'Length < Summary_Prefix'Length
+           or else Line (Line'First .. Line'First + Summary_Prefix'Length - 1)
+                     /= Summary_Prefix
+         then
+            Fail (No_Summary);
+            return;
+         elsif not Is_Summary
+           (Line (Line'First + Summary_Prefix'Length .. Line'Last))
+         then
+            Fail (Bad_Summary);
+            return;
+         end if;
+      end;
+
       while Position <= Text'Last loop
          Next_Line (Text, Position, Line_First, Line_Last);
          Number := Number + 1;
@@ -171,7 +214,9 @@ package body Rose.Packages.Manifests is
             Key_First : Positive;
             Key_Last  : Natural;
          begin
-            if Keyword = "command" then
+            if Keyword = "keyword" then
+               Kind := Keyword_Entry;
+            elsif Keyword = "command" then
                Kind := Command_Entry;
             elsif Keyword = "file" then
                Kind := File_Entry;
@@ -196,6 +241,26 @@ package body Rose.Packages.Manifests is
                Key : String renames Text (Key_First .. Key_Last);
             begin
                case Kind is
+                  when Keyword_Entry =>
+                     if Count /= 2 or else not Is_Keyword (Key) then
+                        Fail (Bad_Keyword);
+                        return;
+                     end if;
+
+                     if Item.Keywords = Max_Keywords then
+                        Fail (Too_Many_Keywords);
+                        return;
+                     end if;
+
+                     if Has_Previous
+                       and then Key <= Text (Previous_First .. Previous_Last)
+                     then
+                        Fail (Not_Sorted);
+                        return;
+                     end if;
+
+                     Item.Keywords := Item.Keywords + 1;
+
                   when Command_Entry =>
                      if Count not in 3 .. 4
                        or else not Is_Command_Name (Key)
@@ -300,7 +365,10 @@ package body Rose.Packages.Manifests is
          end;
       end loop;
 
-      if Item.Commands = 0 and then Files = 0 then
+      if Item.Keywords = 0 then
+         Number := 0;
+         Fail (No_Keywords);
+      elsif Item.Commands = 0 and then Files = 0 then
          Number := 0;
          Fail (Nothing_To_Install);
       end if;
@@ -384,9 +452,7 @@ package body Rose.Packages.Manifests is
       Last     : Natural;
       Count    : Natural := 0;
    begin
-      for Index in 1 .. Header_Lines loop
-         Next_Line (Text, Position, First, Last);
-      end loop;
+      Skip_To_Entries (Item, Position);
 
       while Position <= Text'Last loop
          Next_Line (Text, Position, First, Last);
@@ -438,10 +504,9 @@ package body Rose.Packages.Manifests is
       Count    : Natural := 0;
    begin
       Caps := False;
-
-      for Line in 1 .. Header_Lines loop
-         Next_Line (Text, Position, First, Last);
-      end loop;
+      First := Text'First;
+      Last := 0;
+      Skip_To_Entries (Item, Position);
 
       while Position <= Text'Last loop
          Next_Line (Text, Position, First, Last);
@@ -526,6 +591,35 @@ package body Rose.Packages.Manifests is
       return True;
    end Is_Command_Name;
 
+   ----------------
+   -- Is_Keyword --
+   ----------------
+
+   function Is_Keyword (Text : String) return Boolean is
+   begin
+      if Text'Length not in 1 .. Max_Keyword then
+         return False;
+      end if;
+
+      for I in Text'Range loop
+         case Text (I) is
+            when 'a' .. 'z' | '0' .. '9' =>
+               null;
+            when '-' =>
+               if I = Text'First
+                 or else I = Text'Last
+                 or else Text (I + 1) = '-'
+               then
+                  return False;
+               end if;
+            when others =>
+               return False;
+         end case;
+      end loop;
+
+      return True;
+   end Is_Keyword;
+
    ---------------------
    -- Is_Library_Path --
    ---------------------
@@ -568,6 +662,44 @@ package body Rose.Packages.Manifests is
 
       return True;
    end Is_Path_Part;
+
+   ----------------
+   -- Is_Summary --
+   ----------------
+
+   function Is_Summary (Text : String) return Boolean is
+   begin
+      if Text'Length not in 1 .. Max_Summary
+        or else Text (Text'First) = ' '
+        or else Text (Text'Last) = ' '
+      then
+         return False;
+      end if;
+
+      for Ch of Text loop
+         if Ch not in ' ' .. '~' then
+            return False;
+         end if;
+      end loop;
+
+      return True;
+   end Is_Summary;
+
+   -------------
+   -- Keyword --
+   -------------
+
+   function Keyword
+     (Item  : Manifest;
+      Index : Positive)
+      return String
+   is
+      First : Positive;
+      Last  : Natural;
+   begin
+      Nth_Line (Item, "keyword", Index, First, Last);
+      return Field (Item.Text (First .. Last), 2);
+   end Keyword;
 
    -----------
    -- Level --
@@ -666,12 +798,44 @@ package body Rose.Packages.Manifests is
    function Series (Item : Manifest) return String
    is (Header_Value (Item, 5));
 
+   ---------------------
+   -- Skip_To_Entries --
+   ---------------------
+
+   procedure Skip_To_Entries
+     (Item     : Manifest;
+      Position : out Positive)
+   is
+      First : Positive;
+      Last  : Natural;
+   begin
+      Position := Item.Text'First;
+      for Line in 1 .. Header_Lines + 1 + Item.Keywords loop
+         Next_Line (Item.Text, Position, First, Last);
+      end loop;
+   end Skip_To_Entries;
+
    -----------
    -- State --
    -----------
 
    function State (Item : Manifest) return String
    is (Header_Value (Item, 4));
+
+   -------------
+   -- Summary --
+   -------------
+
+   function Summary (Item : Manifest) return String is
+      Position : Positive := Item.Text'First;
+      First    : Positive;
+      Last     : Natural;
+   begin
+      for Line in 1 .. Header_Lines + 1 loop
+         Next_Line (Item.Text, Position, First, Last);
+      end loop;
+      return Item.Text (First + Summary_Prefix'Length .. Last);
+   end Summary;
 
    ------------
    -- Target --

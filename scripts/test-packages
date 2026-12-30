@@ -178,6 +178,9 @@ GOOD = ("format 1\n"
         "series 0.6\n"
         "level 1400\n"
         "target i686\n"
+        "summary Tools for the tests: alpha, beta & more\n"
+        "keyword test\n"
+        "keyword tools\n"
         "command alpha " + "a" * 64 + "\n"
         "command beta " + "c" * 64 + " " + "d" * 64 + "\n"
         "file library/docs/readme.txt " + "e" * 64 + "\n"
@@ -203,8 +206,9 @@ def test_manifests():
         check(manifest.commands["alpha"] == ("a" * 64, None)
               and manifest.commands["beta"] == ("c" * 64, "d" * 64),
               "a command's caps file is optional")
-    header = GOOD.split("\n")[:7]
-    rest = GOOD.split("\n")[7:]
+    # The header, summary and keywords, then the entries.
+    header = GOOD.split("\n")[:10]
+    rest = GOOD.split("\n")[10:]
     bad(GOOD[:-1], "no line feed at the end")
     bad(GOOD.replace("\n", "\r\n"), "carriage returns")
     bad(GOOD.replace("version 1.2.0", "version 1.2"), "a short version")
@@ -245,6 +249,52 @@ def test_manifests():
     bad(GOOD.replace("a" * 64, "A" * 64), "a hash in upper case")
     bad(GOOD + "extra line\n", "an unknown line")
     bad("\n".join(header) + "\n", "a package with nothing in it")
+    check(manifest is not None and manifest.summary
+          == "Tools for the tests: alpha, beta & more"
+          and manifest.keywords == {"test", "tools"},
+          "a manifest has a summary and keywords")
+    summary = "summary Tools for the tests: alpha, beta & more"
+    bad(GOOD.replace(summary + "\n", ""), "no summary")
+    bad(GOOD.replace("keyword test\nkeyword tools\n", ""), "no keywords")
+    bad(GOOD.replace(summary, "summary"), "a summary line with no text")
+    bad(GOOD.replace(summary, "summary "), "an empty summary")
+    bad(GOOD.replace(summary, summary + " "), "a summary ending in a space")
+    bad(GOOD.replace(summary, "summary  Tools"),
+        "a summary starting with a space")
+    bad(GOOD.replace(summary, "summary " + "x" * 101), "a long summary")
+    bad(GOOD.replace(summary, "summary caf\u00e9"), "a summary not in ASCII")
+    bad(GOOD.replace(summary, "summary tab\there"),
+        "a summary with a tab")
+    bad(GOOD.replace("keyword test\nkeyword tools",
+                     "keyword tools\nkeyword test"),
+        "keywords out of order")
+    bad(GOOD.replace("keyword test\n", "keyword test\nkeyword test\n"),
+        "a keyword twice")
+    bad(GOOD.replace("keyword test", "keyword Test"),
+        "a keyword in upper case")
+    bad(GOOD.replace("keyword test", "keyword te--st"),
+        "a keyword with two dashes")
+    bad(GOOD.replace("keyword test", "keyword -test"),
+        "a keyword starting with a dash")
+    bad(GOOD.replace("keyword test", "keyword test x"),
+        "a keyword line with two words")
+    bad(GOOD.replace("keyword test", "keyword " + "t" * 33),
+        "a long keyword")
+    bad(GOOD.replace("keyword test\nkeyword tools\n",
+                     "".join("keyword k%02d\n" % n for n in range(17))),
+        "seventeen keywords")
+    bad("\n".join(header[:7] + header[8:9] + header[7:8] + header[9:]
+                  + rest), "a keyword before the summary")
+    bad("\n".join(header[:9] + rest[:1] + header[9:] + rest[1:]),
+        "a keyword after a command")
+    bad(GOOD + summary + "\n", "a second summary")
+    sixteen = "".join("keyword k%02d\n" % n for n in range(16))
+    many, _ = pf.parse_manifest(
+        GOOD.replace("keyword test\nkeyword tools\n", sixteen).encode())
+    MANIFESTS.append(GOOD.replace("keyword test\nkeyword tools\n",
+                                  sixteen).encode())
+    check(many is not None and len(many.keywords) == 16,
+          "but sixteen keywords are allowed")
     check(pf.parse_version("1.0.0-dev")
           < pf.parse_version("1.0.0-dev.20261231")
           < pf.parse_version("1.0.0-dev.20270103")
@@ -277,10 +327,16 @@ def make_files():
     return files
 
 
-def make(output, key, version="1.2.0", extra=()):
+# What the package Rose.Test_Tools is (#2420).
+DESCRIBE = ("--summary", "Tools for the tests", "--keyword", "tools",
+            "--keyword", "test")
+
+
+def make(output, key, version="1.2.0", extra=(), describe=DESCRIBE):
     files = os.path.join(WORK, "files")
     return run(os.path.join(HERE, "make-package"), output,
                "--package", "Rose.Test_Tools", "--version", version,
+               *describe,
                "--key", key, "--state", "3", "--target", "i686",
                "--series", "0.6", "--level", "1400",
                "--command", "alpha=" + os.path.join(files, "alpha"),
@@ -490,6 +546,35 @@ def test_packages():
                   extra=("--needs", "Rose.Test_Tools:1:1.0.0"))
     check(result.returncode != 0, "make-package refuses a package that "
           "needs itself")
+    result = make(package, test_key, describe=DESCRIBE[:2])
+    check(result.returncode != 0 and "--keyword" in result.stderr,
+          "make-package refuses a package with no keywords")
+    result = make(package, test_key, describe=DESCRIBE[2:])
+    check(result.returncode != 0 and "--summary" in result.stderr,
+          "make-package refuses a package with no summary")
+    for describe, wanted, what in (
+            (("--summary", "Tools ") + DESCRIBE[2:], "printable ASCII",
+             "a summary ending in a space"),
+            (("--summary", "x" * 101) + DESCRIBE[2:], "at most 100",
+             "a summary of 101 characters"),
+            (DESCRIBE + ("--keyword", "Tools"), "lower-case",
+             "a keyword in upper case"),
+            (DESCRIBE + ("--keyword", "t" * 33), "at most 32",
+             "a keyword of 33 characters"),
+            (DESCRIBE + ("--keyword", "test"), "twice",
+             "a keyword given twice"),
+            (DESCRIBE[:2] + tuple(a for n in range(17)
+                                  for a in ("--keyword", "k%d" % n)),
+             "at most 16", "seventeen keywords")):
+        result = make(package, test_key, describe=describe)
+        check(result.returncode != 0 and wanted in result.stderr,
+              "make-package refuses " + what)
+    result = make(package, test_key)
+    check(result.returncode == 0, "make-package makes the package again")
+    with zipfile.ZipFile(package) as archive:
+        text = archive.read("manifest").decode()
+    check("\nsummary Tools for the tests\nkeyword test\nkeyword tools\n"
+          in text, "with its summary and its keywords, sorted")
 
 
 # ----------------------------------------------------------------------
@@ -512,7 +597,9 @@ def details(manifest):
     """What package_check prints for MANIFEST, a valid one."""
     lines = ["header " + " ".join([manifest.package, manifest.version,
                                    str(manifest.state), manifest.series,
-                                   str(manifest.level), manifest.target])]
+                                   str(manifest.level), manifest.target]),
+             "summary " + manifest.summary]
+    lines += ["keyword " + word for word in sorted(manifest.keywords)]
     for name in sorted(manifest.commands):
         exe, caps = manifest.commands[name]
         lines.append("entry bin/%s %s" % (name, exe))
@@ -534,7 +621,11 @@ def random_manifest(rng):
     manifest = pf.Manifest(
         package, rng.choice(["0.1.0", "1.2.0-dev", "10.0.0-rc2", "2.3.4"]),
         rng.choice([0, 7, 123456789012]), rng.choice(["0.6", "10.0"]),
-        rng.choice([0, 553, 99999999999]), rng.choice(pf.TARGETS))
+        rng.choice([0, 553, 99999999999]), rng.choice(pf.TARGETS),
+        rng.choice(["x", "A tool, for tests: v2!", "~" + " " * 98 + "!",
+                    "a" * 100, "Tabs\\no #1 {x} [y] <z> 'q' \"r\""]),
+        rng.sample(["a", "a-b", "a0", "b", "z-9-x", "test", "0", "a" * 32,
+                    "ab-c"], rng.randrange(1, 5)))
     for name in rng.sample(["a", "a-b", "a_b", "a0", "ab", "b", "z-9",
                             "a-b-c", "x_"], rng.randrange(4)):
         manifest.commands[name] = (
@@ -880,7 +971,7 @@ def release(output, key, version, commands=None, files=None, state=2,
     os.makedirs(source, exist_ok=True)
     args = [os.path.join(HERE, "make-package"), output,
             "--package", "Rose.Test_Tools", "--version", version,
-            "--key", key, "--state", str(state), "--target", "i686",
+            *DESCRIBE, "--key", key, "--state", str(state), "--target", "i686",
             "--series", "0.6", "--level", "1400"]
     for name, text in commands.items():
         path = os.path.join(source, name)
@@ -1501,7 +1592,7 @@ def test_index_tools():
                                 pf.archive_name("Rose.Test_Tools", "1.4.0"))
     run(os.path.join(HERE, "make-package"), other_series,
         "--package", "Rose.Test_Tools", "--version", "1.4.0",
-        "--key", release_key, "--state", "3", "--target", "i686",
+        *DESCRIBE, "--key", release_key, "--state", "3", "--target", "i686",
         "--series", "0.7", "--level", "1400",
         "--file", "image.skix=" + os.path.join(WORK, "files", "lib",
                                                "image.skix"))

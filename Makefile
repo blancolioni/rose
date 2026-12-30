@@ -144,6 +144,16 @@ PACKAGE_OTHER_KEY=build/package-keys/other
 # petal, which reads a command's package and version from its metadata,
 # finds its major.
 idl_version = $(shell sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' $(1))
+# $(call idl_summary,FILE) and $(call idl_keywords,FILE) are the Summary
+# and the Keywords, as words, of the package in the IDL file FILE, and
+# $(call package_description,FILE) gives them to make-package, which
+# refuses a package without both (ADR 0077, section 1; #2420).
+idl_summary = $(shell sed -n 's/.*Summary *=> *"\(.*\)".*/\1/p' $(1))
+idl_keywords = $(subst $(comma), ,$(shell \
+    sed -n 's/.*Keywords *=> *"\(.*\)".*/\1/p' $(1)))
+comma := ,
+package_description = --summary "$(call idl_summary,$(1))" \
+    $(foreach k,$(call idl_keywords,$(1)),--keyword $(k))
 # A nightly build's packages, make NIGHTLY=yes, have nightly versions:
 # their IDL's version with -dev.YYYYMMDD, the build's date (ADR 0077,
 # section 9; #2087), which rose-nightly publishes. NIGHTLY_DATE is
@@ -1202,6 +1212,7 @@ $(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
 leander-package: leander library $(PACKAGE_TEST_KEY).key
 	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
 	    --package Language.Leander --version $(LEANDER_VERSION) \
+	    $(call package_description,interfaces/language-leander.idl) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command leander=$(INSTALL_DIR)/bin/leander \
 	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
@@ -1247,6 +1258,7 @@ delve-package: delve delve_map $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(DELVE_PACKAGE) \
 	    --package Game.Delve --version $(DELVE_VERSION) \
+	    $(call package_description,$(DELVE_DIR)/game-delve.idl) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command delve=$(PACKAGED_DIR)/delve \
 	    --command delve_map=$(PACKAGED_DIR)/delve_map
@@ -1259,6 +1271,7 @@ kilo-package: kilo $(PACKAGE_TEST_KEY).key
 	        "Version"; exit 1; }
 	python3 ./scripts/make-package $(KILO_PACKAGE) \
 	    --package Editor.Kilo --version $(KILO_VERSION) \
+	    $(call package_description,$(KILO_DIR)/editor-kilo.idl) \
 	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
 	    --command kilo=$(PACKAGED_DIR)/kilo
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \

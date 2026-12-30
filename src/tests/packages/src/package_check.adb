@@ -6,8 +6,9 @@
 --       Check the manifest in each FILE, and print "FILE: ok", or
 --       "FILE: problem KIND LINE". For a valid one, print its header, as
 --       "header PACKAGE VERSION STATE SERIES LEVEL TARGET", then
---       "entry PATH HASH" for each entry, "command NAME" for each command,
---       and "needs PACKAGE MAJOR VERSION" for each dependency.
+--       "summary TEXT", "keyword WORD" for each keyword, "entry PATH HASH"
+--       for each entry, "command NAME" for each command, and "needs
+--       PACKAGE MAJOR VERSION" for each dependency.
 --
 --    package_check versions FILE
 --       For each line of FILE, print "version MAJOR", with " dev" for a
@@ -423,6 +424,11 @@ procedure Package_Check is
                          & " " & Manifests.Series (Manifest)
                          & " " & Manifests.Level (Manifest)
                          & " " & Manifests.Target (Manifest));
+               Put_Line ("summary " & Manifests.Summary (Manifest));
+               for Index in 1 .. Manifests.Keyword_Count (Manifest) loop
+                  Put_Line ("keyword "
+                            & Manifests.Keyword (Manifest, Index));
+               end loop;
                for Index in 1 .. Manifests.Entry_Count (Manifest) loop
                   declare
                      Entry_Path : constant String :=

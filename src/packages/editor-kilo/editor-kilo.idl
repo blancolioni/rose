@@ -9,7 +9,9 @@
 --  its major. The other aspects come from Editor.
 
 package Editor.Kilo
-  with Title   => "Kilo",
-       Version => "0.1.0"
+  with Title    => "Kilo",
+       Version  => "0.1.0",
+       Summary  => "A small editor for text files",
+       Keywords => "editor, text"
 is
 end Editor.Kilo;

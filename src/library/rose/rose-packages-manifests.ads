@@ -1,8 +1,9 @@
 with Rose.Crypto.SHA_256;
 
---  A package's manifest (ADR 0077, section 1, as amended by #2071 and
---  #2117): UTF-8 text, each line ended by a line feed, its fields
---  separated by one space, and no line empty. The first seven lines are
+--  A package's manifest (ADR 0077, section 1, as amended by #2071,
+--  #2117 and #2420): UTF-8 text, each line ended by a line feed, its
+--  fields separated by one space, and no line empty. The first seven
+--  lines are
 --
 --     format 1
 --     package <name>             Language.Leander
@@ -12,12 +13,22 @@ with Rose.Crypto.SHA_256;
 --     level <number>
 --     target i686 | x86_64
 --
+--  then what the package is, a summary and one to 16 keywords, sorted
+--  and each once:
+--
+--     summary <text>             A lazy functional language
+--     keyword <word>             functional
+--
 --  and the entries follow, the commands first, then the files, then what
 --  the package needs, each kind sorted, and each once:
 --
 --     command <name> <SHA-256 of bin/<name>> [<SHA-256 of bin/<name>.caps>]
 --     file library/<path> <SHA-256>
 --     needs <package> <major> <lowest version>
+--
+--  The summary is printable ASCII, at most 100 characters, not starting
+--  or ending with a space. A keyword is lower-case letters and digits, in
+--  parts joined by single dashes, at most 32 characters.
 --
 --  A package has a command or a file. A command's name is lower-case
 --  letters, digits and "_", in parts joined by "-", starting with a
@@ -42,15 +53,24 @@ package Rose.Packages.Manifests is
       Bad_Series,
       Bad_Level,
       Bad_Target,
-      Unknown_Line,          --  an entry that isn't one of the three
+      No_Summary,            --  the eighth line isn't "summary <text>"
+      Bad_Summary,
+      Unknown_Line,          --  an entry that isn't one of the four
       Out_Of_Order,          --  an entry after a kind that comes later
+      Bad_Keyword,
+      Too_Many_Keywords,     --  more than 16
       Bad_Command,
       Bad_File,
       Bad_Needs,
       Outside_Major,         --  a lowest version not in its major
       Needs_Itself,
       Not_Sorted,            --  an entry not after the one before it
+      No_Keywords,
       Nothing_To_Install);   --  no command and no file
+
+   Max_Summary  : constant := 100;
+   Max_Keyword  : constant := 32;
+   Max_Keywords : constant := 16;
 
    type Manifest (Length : Natural) is private;
 
@@ -91,6 +111,23 @@ package Rose.Packages.Manifests is
 
    function Target (Item : Manifest) return String
      with Pre => Is_Valid (Item);
+
+   --  What the package is
+
+   function Summary (Item : Manifest) return String
+     with Pre  => Is_Valid (Item),
+          Post => Summary'Result'Length in 1 .. Max_Summary;
+
+   function Keyword_Count (Item : Manifest) return Positive
+     with Pre  => Is_Valid (Item),
+          Post => Keyword_Count'Result <= Max_Keywords;
+
+   function Keyword
+     (Item  : Manifest;
+      Index : Positive)
+      return String
+     with Pre  => Is_Valid (Item) and then Index <= Keyword_Count (Item),
+          Post => Keyword'Result'Length in 1 .. Max_Keyword;
 
    --  The entries of the archive that the manifest gives a hash for:
    --  bin/<name> for each command, then bin/<name>.caps if it has one,
@@ -161,6 +198,7 @@ private
          Text     : String (1 .. Length);
          Problem  : Problem_Kind;
          Line     : Natural;
+         Keywords : Natural;
          Commands : Natural;
          Entries  : Natural;
          Needs    : Natural;
@@ -174,6 +212,9 @@ private
 
    function Text (Item : Manifest) return String
    is (Item.Text);
+
+   function Keyword_Count (Item : Manifest) return Positive
+   is (Item.Keywords);
 
    function Entry_Count (Item : Manifest) return Natural
    is (Item.Entries);
