@@ -7,11 +7,16 @@ project Florist is
    --  generated in build/generated (#554). The interface packages and
    --  Rose's userland packages (src/library/rose) come from
    --  user_library.gpr (#1067), the RTS's own units from rose_rts.gpr
-   --  (#1080), and Zip_Trees from zip.gpr, as for zones.
+   --  (#1080), and Zip_Trees from zip.gpr, as for zones. Florist_Build,
+   --  its target, is generated for each target, in build/<arch>/
+   --  generated, and Rose.Interface_Level, the running series, is in
+   --  build/version.
 
    for Source_Dirs use
       ("src",
-       "build/generated");
+       "build/generated",
+       "build/" & Sdk.Arch_Name & "/generated",
+       "../../../build/version");
    for Object_Dir use "build/" & Sdk.Arch_Name & "/obj";
    for Exec_Dir use "build/" & Sdk.Arch_Name & "/bin";
    for Main use ("rose-core-florist_main.adb");

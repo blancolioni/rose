@@ -28,6 +28,25 @@ echo == https-wrong-host
 with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://wrong.test/hello.txt
 echo == https-unknown-issuer
 with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://unknown.test/hello.txt
+echo == florist-source-good
+sudo packages florist install -y fixture:package_source_test@1.0.0
+sudo packages florist list
+echo == florist-source-missing
+sudo packages florist install -y fixture:package_source_test@9.9.9
+echo == florist-source-changed
+copy http://10.0.2.100/source-mode/changed .
+sudo packages florist install -y fixture:package_source_test@1.0.0
+echo == florist-source-older
+copy http://10.0.2.100/source-mode/older .
+sudo packages florist install -y fixture:package_source_test@1.0.0
+echo == florist-source-hash
+copy http://10.0.2.100/source-mode/hash .
+sudo packages florist install -y fixture:package_source_test@1.0.0
+echo == florist-source-stale
+copy http://10.0.2.100/source-mode/stale .
+sudo packages florist install -y fixture:package_source_test@1.0.0
+echo == florist-source-remove
+sudo packages florist remove package_source_test
 echo == serve-start
 sudo network serve //library/rose/core/tests/serve &site
 ping -c 2 127.0.0.1

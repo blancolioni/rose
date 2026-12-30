@@ -1,8 +1,10 @@
 #!/bin/sh
 # The HTTP server of the boot tests (#1382): QEMU runs this for each TCP
 # connection to 10.0.2.100 port 80 (scripts/qemu-test-lib.sh), with the
-# connection on standard input and output.  It reads one request, answers
-# it, and ends, which closes the connection.
+# connection on standard input and output, and the arguments WORK, the
+# test's directory, and SOURCE, the source fixture's tree, which
+# make-test-packages makes in build/package-source/ARCH.  It reads one
+# request, answers it, and ends, which closes the connection.
 #
 #   /hello.txt  a line, with a Content-Length
 #   /split      the same, sent in three parts with a pause before each of
@@ -11,6 +13,14 @@
 #               head ends where a read ends (#1640)
 #   /big        500 lines of 40 bytes, 20000 in all, with no Content-Length,
 #               so that the body ends when the connection closes
+#   /source/PATH
+#               SOURCE/MODE/PATH, with a Content-Length: the source
+#               fixture, which florist install reads (#2390), as MODE, the
+#               one that WORK/source-mode names, good unless another has
+#               been chosen
+#   /source-mode/MODE
+#               choose MODE, one of good, changed, older, hash and stale,
+#               for the requests after it, and answer with a line
 #   anything    else 404, with a short body
 #
 # A PUT (#1431) goes to http-put-fixture.py, which reads its body, saves
@@ -20,6 +30,16 @@
 # The self tests' Network http test checks what it reads against these.
 
 CR=$(printf '\r')
+WORK=${1:-}
+SOURCE=${2:-}
+
+not_found () {
+    printf 'HTTP/1.1 404 Not Found\r\n'
+    printf 'Content-Type: text/plain\r\n'
+    printf 'Content-Length: 10\r\n'
+    printf 'Connection: close\r\n\r\n'
+    printf 'not found\n'
+}
 
 read -r method target version || exit 0
 
@@ -60,11 +80,42 @@ case "$target" in
                      printf "%05d%s\n", i, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
              }'
         ;;
-    *)
-        printf 'HTTP/1.1 404 Not Found\r\n'
+    /source-mode/good | /source-mode/changed | /source-mode/older | \
+    /source-mode/hash | /source-mode/stale)
+        if [ -z "$WORK" ]; then
+            not_found
+            exit 0
+        fi
+        mode=${target#/source-mode/}
+        printf '%s\n' "$mode" > "$WORK/source-mode"
+        text="the source fixture is $mode"
+        printf 'HTTP/1.1 200 OK\r\n'
         printf 'Content-Type: text/plain\r\n'
-        printf 'Content-Length: 10\r\n'
+        printf 'Content-Length: %d\r\n' $((${#text} + 1))
         printf 'Connection: close\r\n\r\n'
-        printf 'not found\n'
+        printf '%s\n' "$text"
+        ;;
+    /source/*)
+        path=${target#/source/}
+        mode=good
+        if [ -n "$WORK" ] && [ -f "$WORK/source-mode" ]; then
+            mode=$(cat "$WORK/source-mode")
+        fi
+        file="$SOURCE/$mode/$path"
+        case "$path" in
+            *..*) file= ;;
+        esac
+        if [ -z "$SOURCE" ] || [ -z "$file" ] || [ ! -f "$file" ]; then
+            not_found
+            exit 0
+        fi
+        printf 'HTTP/1.1 200 OK\r\n'
+        printf 'Content-Type: application/octet-stream\r\n'
+        printf 'Content-Length: %d\r\n' $(($(wc -c < "$file")))
+        printf 'Connection: close\r\n\r\n'
+        cat "$file"
+        ;;
+    *)
+        not_found
         ;;
 esac

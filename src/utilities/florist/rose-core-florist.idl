@@ -1,6 +1,8 @@
 command Rose.Core.Florist
   : Streams.Standard_Output, optional Packages.System_Packages_Service,
-    Files.Package_State, Files.Package_Library
+    Files.Package_State, Files.Package_Library, Network.HTTP_Service,
+    Network.Remote_Hosts_Service, Network.Resolver_Service,
+    Time.Clock_Service
   with Summary     => "Install, remove and list packages, and list their sources.",
        Description => """
           Florist installs, removes and lists the packages installed for
@@ -13,6 +15,24 @@ command Rose.Core.Florist
           that isn't installed is refused, naming it. The packages server
           checks everything again, since florist isn't trusted with the
           system's packages.
+
+          florist install fixture:package_source_test@1.0.0 installs
+          that version from a source (ADR 0077, section 7; #2390), and
+          florist install leander@1.6.0 from the first source, in the
+          order of florist sources, whose index has it. Florist reads
+          the source's index for the running series and its target over
+          http into //cache, verifies it with the source's keys, and
+          shows its sequence number and when it was published. An index
+          older than the source's longest age is refused while the clock
+          is trusted; while it isn't, florist says that it can't check
+          the age. An index older than one already read, or with the same
+          sequence number and other bytes, is refused: the packages
+          server keeps the record of each of the system's sources, and
+          florist keeps a user's own in //state/florist/sources. The
+          archive is downloaded into //cache, checked against the index's
+          hash, and installed as an archive given with --archive is. A
+          withdrawn version is refused, with its reason. A package that
+          it needs and that isn't installed is named, not chosen.
 
           florist remove NAME removes a package, where NAME is its name,
           Editor.Kilo, or the last part of it, kilo, and NAME@MAJOR
@@ -34,14 +54,14 @@ command Rose.Core.Florist
 
           Without sudo packages, florist has no packages to install,
           remove or list: each user's own packages come with #2083.
-          Installing by name, from where packages are published, comes
-          with #2085.
+          Choosing a version, as florist install leander, comes with
+          #2085.
           """
 is
    Action : String
      with Help => "install, remove, list or sources";
    Name : String := ""
-     with Help => "the package to remove, as kilo, Editor.Kilo or kilo@0.1";
+     with Help => "the package to remove, as kilo, or to install, as kilo@0.1.0";
    Archive : in Files.File := null
      with Short_Name => 'a',
           Help       => "the archive of the package to install";
