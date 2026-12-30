@@ -2157,7 +2157,8 @@ package body Init.Self_Tests is
       Packages        : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Tests           : Rose.Capabilities.Capability;
-      Observer        : Rose.Capabilities.Capability)
+      Observer        : Rose.Capabilities.Capability;
+      Has_Fixture     : Boolean)
       return Boolean
    is
       package Layers renames Rose.Interfaces.Packages.Maintenance.Client;
@@ -2635,26 +2636,35 @@ package body Init.Self_Tests is
 
          --  The indexes of the system's sources (ADR 0077, section 7;
          --  #2390): an ordinary build lists the source fixture, with the
-         --  test key, whose indexes make-test-packages makes.
+         --  test key, whose indexes make-test-packages makes. A nightly
+         --  or release build lists no test source (#2448).
 
-         Check ("accepts a system source's index",
-                Checks_Index ("index-1", "index-1.signature"));
-         Check ("accepts a newer index",
-                Checks_Index ("index-2", "index-2.signature"));
-         Check ("accepts the same index again",
-                Checks_Index ("index-2", "index-2.signature"));
-         Check ("refuses an older index",
-                not Checks_Index ("index-1", "index-1.signature"));
-         Check ("refuses the same number with other bytes",
-                not Checks_Index ("index-2-other", "index-2-other.signature"));
-         Check ("refuses another index's signature",
-                not Checks_Index ("index-2", "index-1.signature"));
-         Check ("refuses a source that isn't the system's",
-                not Checks_Index
-                  ("index-elsewhere", "index-elsewhere.signature"));
-         Check ("refuses the other target's index",
-                not Checks_Index
-                  ("index-other-target", "index-other-target.signature"));
+         if Has_Fixture then
+            Check ("accepts a system source's index",
+                   Checks_Index ("index-1", "index-1.signature"));
+            Check ("accepts a newer index",
+                   Checks_Index ("index-2", "index-2.signature"));
+            Check ("accepts the same index again",
+                   Checks_Index ("index-2", "index-2.signature"));
+            Check ("refuses an older index",
+                   not Checks_Index ("index-1", "index-1.signature"));
+            Check ("refuses the same number with other bytes",
+                   not Checks_Index
+                     ("index-2-other", "index-2-other.signature"));
+            Check ("refuses another index's signature",
+                   not Checks_Index ("index-2", "index-1.signature"));
+            Check ("refuses a source that isn't the system's",
+                   not Checks_Index
+                     ("index-elsewhere", "index-elsewhere.signature"));
+            Check ("refuses the other target's index",
+                   not Checks_Index
+                     ("index-other-target", "index-other-target.signature"));
+         else
+            Init.Calls.Send_String
+              (Standard_Output,
+               "packages test: no source fixture in this build: "
+               & "index checks skipped" & NL);
+         end if;
 
          --  An install and a remove, and the refusals, again: the first
          --  time, the server's clients make the caps for their operations,
@@ -2683,17 +2693,20 @@ package body Init.Self_Tests is
                Check ("keeps no cap for an install, a refusal or a remove",
                       Before = After);
             end;
-            declare
-               Before : constant Natural := Cap_Count;
-               Again  : constant Boolean :=
-                 Checks_Index ("index-2", "index-2.signature")
-                 and then not Checks_Index ("index-1", "index-1.signature");
-               After  : constant Natural := Cap_Count;
-            begin
-               Check ("checks indexes again", Again);
-               Check ("keeps no cap for an index check or a refusal",
-                      Before = After);
-            end;
+            if Has_Fixture then
+               declare
+                  Before : constant Natural := Cap_Count;
+                  Again  : constant Boolean :=
+                    Checks_Index ("index-2", "index-2.signature")
+                    and then not Checks_Index
+                      ("index-1", "index-1.signature");
+                  After  : constant Natural := Cap_Count;
+               begin
+                  Check ("checks indexes again", Again);
+                  Check ("keeps no cap for an index check or a refusal",
+                         Before = After);
+               end;
+            end if;
             Observers.Release (View);
             Observers.Close (View);
          end if;

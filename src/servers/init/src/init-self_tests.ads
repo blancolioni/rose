@@ -255,7 +255,8 @@ package Init.Self_Tests is
       Packages        : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Tests           : Rose.Capabilities.Capability;
-      Observer        : Rose.Capabilities.Capability)
+      Observer        : Rose.Capabilities.Capability;
+      Has_Fixture     : Boolean)
       return Boolean;
    --  Check the system's layer of packages, Packages, which the packages
    --  server serves as Packages.Maintenance (ADR 0077, section 2; #2192),
@@ -266,7 +267,11 @@ package Init.Self_Tests is
    --  package's library, and refuses to remove one. Then, from Tests, the
    --  Directory of the library's rose/core/tests (#2193): it refuses a
    --  package with a changed entry, one signed by a key it doesn't trust
-   --  and one for the other target, and still has nothing installed. It
+   --  and one for the other target, and still has nothing installed. If
+   --  Has_Fixture, the build lists the boot tests' source fixture among
+   --  the system's sources, and it checks the fixture's indexes from
+   --  Tests; a nightly or release build lists no test source, so it says
+   --  that it skips them (#2390, #2448). It
    --  installs and removes the test package, and then does all of that
    --  again, checking through Observer, an observer of the root bank,
    --  that the packages process holds as many caps after it as before,

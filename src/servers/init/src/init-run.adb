@@ -2140,14 +2140,29 @@ package body Init.Run is
         Init.Library.Package_Directory ("rose/core/tests");
       Library : constant Rose.Capabilities.Capability :=
         Init.Library.Package_Directory ("");
+
+      --  make-sources writes the settings of the boot tests' source
+      --  fixture only for an ordinary build, which lists it alone: a
+      --  nightly or release build lists no test source (#2448).
+
+      Fixture : constant Rose.Capabilities.Capability :=
+        Init.Library.Package_Directory
+          ("rose/core/florist/settings/sources/fixture");
+      Has_Fixture : constant Boolean :=
+        Fixture /= Rose.Capabilities.Null_Capability;
    begin
+      if Has_Fixture then
+         Rose.System_Calls.Delete_Cap (Fixture);
+      end if;
+
       if not Init.Self_Tests.Packages_Test
         (Standard_Output => Console,
          Packages        => Packages_Cap,
          Commands        => Commands,
          Tests           => Tests,
          Observer        =>
-           Init.Users.Root_Observer (Init.Boot.Storage_Cap, Observing_Cap))
+           Init.Users.Root_Observer (Init.Boot.Storage_Cap, Observing_Cap),
+         Has_Fixture     => Has_Fixture)
       then
          Init.Calls.Send_String (Console, "init: packages test failed" & NL);
       end if;
