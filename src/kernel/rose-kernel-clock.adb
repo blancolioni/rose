@@ -4,6 +4,7 @@ with Rose.Invocation;
 
 with Rose.Boot.Console;
 with Rose.Kernel.Heap;
+with Rose.Kernel.Processes.Checkpoint_Waits;
 with Rose.Kernel.Processes.Queue;
 
 with Rose.Capabilities.Layout;
@@ -81,6 +82,7 @@ package body Rose.Kernel.Clock is
       end if;
 
       Rose.Kernel.Processes.Charge_Tick (Current_Pid);
+      Rose.Kernel.Processes.Checkpoint_Waits.Tick;
 
       if Ticks mod 20 = 0 then
          declare
