@@ -4,7 +4,9 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Crypto.SHA_256;
+with Rose.Packages.Choices;
 with Rose.Packages.Index_Checks;      use Rose.Packages.Index_Checks;
+with Rose.Packages.Indexes;
 with Rose.Packages.Requests;          use Rose.Packages.Requests;
 
 procedure Test_Package_Fetch is
@@ -12,7 +14,8 @@ procedure Test_Package_Fetch is
    --  The tests of Rose.Packages.Requests and Rose.Packages.Index_Checks
    --  (#2390): what florist install is asked for, and the checks of a
    --  source's index against the record of the last one read, and against
-   --  its longest age.
+   --  its longest age; and of Rose.Packages.Choices (#2085), the version
+   --  that florist chooses from an index.
 
    use type System.Storage_Elements.Storage_Array;
 
@@ -157,6 +160,98 @@ begin
       Check ("another keyword isn't",
              not Is_Record ("serial 12" & LF & Text (13 .. Text'Last)));
       Check ("nothing isn't", not Is_Record (""));
+   end;
+
+   --  Choices (#2085)
+
+   declare
+      package Choices renames Rose.Packages.Choices;
+      package Indexes renames Rose.Packages.Indexes;
+
+      Hash : constant String := (1 .. 64 => 'a');
+
+      function Line
+        (Package_Name : String;
+         Archive      : String;
+         Version      : String;
+         Withdrawn    : String := "")
+         return String
+      is ("package " & Package_Name & " " & Version & " " & Archive & "-"
+          & Version & ".zip " & Hash
+          & (if Withdrawn = "" then "" else " withdrawn " & Withdrawn)
+          & LF);
+
+      Text : constant String :=
+        "format 1" & LF & "source fixture" & LF & "series 0.6" & LF
+        & "target x86_64" & LF & "sequence 1" & LF
+        & "published 2027-01-10T00:00:00Z" & LF
+        & Line ("Test.Alpha", "test-alpha", "1.0.0")
+        & Line ("Test.Alpha", "test-alpha", "1.1.0")
+        & Line ("Test.Alpha", "test-alpha", "1.2.0-rc1")
+        & Line ("Test.Alpha", "test-alpha", "2.0.0")
+        & Line ("Test.Alpha", "test-alpha", "2.1.0", "- it breaks")
+        & Line ("Test.Beta", "test-beta", "0.4.0")
+        & Line ("Test.Beta", "test-beta", "0.5.0-rc1")
+        & Line ("Test.Delta", "test-delta", "1.0.0", "- gone")
+        & Line ("Test.Gamma", "test-gamma", "1.0.0", "1.0.1 wrong")
+        & Line ("Test.Gamma", "test-gamma", "1.0.1")
+        & Line ("Test.Nightly", "test-nightly", "0.1.0-dev.20270102")
+        & Line ("Test.Nightly", "test-nightly", "0.1.0-dev.20270103");
+
+      Item : constant Indexes.Index := Indexes.To_Index (Text);
+
+      function Version_At (Position : Natural) return String
+      is (if Position = 0 then "none"
+          else Indexes.Version (Item, Position));
+
+   begin
+      Check ("the choices' index is valid", Indexes.Is_Valid (Item));
+
+      if Indexes.Is_Valid (Item) then
+         Check ("a release is offered",
+                Choices.Is_Offered ("1.0.0", False));
+         Check ("a nightly is offered",
+                Choices.Is_Offered ("1.0.0-dev.20270103", False));
+         Check ("a candidate isn't",
+                not Choices.Is_Offered ("1.0.0-rc1", False));
+         Check ("unless candidates are",
+                Choices.Is_Offered ("1.0.0-rc1", True));
+
+         Check ("the newest major",
+                Choices.Newest_Major (Item, "Test.Alpha", False) = "2");
+         Check ("its newest version, not the withdrawn one",
+                Version_At (Choices.Newest (Item, "Test.Alpha", "2", False))
+                = "2.0.0");
+         Check ("major 1's newest, not its candidate",
+                Version_At (Choices.Newest (Item, "Test.Alpha", "1", False))
+                = "1.1.0");
+         Check ("or the candidate, when they are offered",
+                Version_At (Choices.Newest (Item, "Test.Alpha", "1", True))
+                = "1.2.0-rc1");
+         Check ("a major that the index doesn't have",
+                Choices.Newest (Item, "Test.Alpha", "3", False) = 0);
+         Check ("a major that has only a candidate isn't the newest",
+                Choices.Newest_Major (Item, "Test.Beta", False) = "0.4");
+         Check ("unless candidates are offered",
+                Choices.Newest_Major (Item, "Test.Beta", True) = "0.5");
+         Check ("a withdrawn version gives way to the next one up",
+                Version_At (Choices.Newest (Item, "Test.Gamma", "1", False))
+                = "1.0.1");
+         Check ("a package whose versions are all withdrawn has none",
+                Choices.Newest_Major (Item, "Test.Delta", False) = ""
+                and then Choices.Newest (Item, "Test.Delta", "1", False)
+                         = 0);
+         Check ("a nightly is chosen as a release is",
+                Version_At (Choices.Newest
+                              (Item, "Test.Nightly", "0.1", False))
+                = "0.1.0-dev.20270103");
+         Check ("a package that the index doesn't have",
+                Choices.Newest_Major (Item, "Test.Omega", False) = ""
+                and then Choices.Newest (Item, "Test.Omega", "1", False)
+                         = 0);
+         Check ("names are exact",
+                Choices.Newest_Major (Item, "test.alpha", False) = "");
+      end if;
    end;
 
    --  Ages

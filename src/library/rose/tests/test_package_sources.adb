@@ -113,6 +113,12 @@ begin
    Check ("one word", Word_Count ("rose") = 1
           and then Word ("rose", 1) = "rose");
 
+   Check ("offer is a candidates leaf", Is_Candidates ("offer"));
+   Check ("never is too", Is_Candidates ("never"));
+   Check ("yes isn't", not Is_Candidates ("yes"));
+   Check ("upper case isn't", not Is_Candidates ("Offer"));
+   Check ("nothing isn't", not Is_Candidates (""));
+
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("test_package_sources: all passed");
    else

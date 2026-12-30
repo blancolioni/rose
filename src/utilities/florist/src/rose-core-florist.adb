@@ -21,6 +21,7 @@ with Rose.Configuration;
 with Rose.Crypto.SHA_256;
 with Rose.Find_Elf_Section;
 with Rose.Interface_Level;
+with Rose.Packages.Choices;
 with Rose.Packages.Index_Checks;
 with Rose.Packages.Indexes;
 with Rose.Packages.Manifests;
@@ -70,6 +71,7 @@ is
    use type Rose.Capabilities.Capability;
    use type Zip_Trees.Node_Id;
 
+   package Choices renames Rose.Packages.Choices;
    package Index_Checks renames Rose.Packages.Index_Checks;
    package Indexes renames Rose.Packages.Indexes;
    package Manifests renames Rose.Packages.Manifests;
@@ -110,10 +112,12 @@ is
          Keys        : Package_Signatures.Trusted_Key_Array (1 .. Max_Keys);
          Key_Count   : Natural := 0;
          Longest_Age : Natural := 0;
+         Candidates  : Boolean := False;
       end record;
    --  A well-formed source: its name, its url, whose it is, "system" or
-   --  "user", its keys, and its longest age in days, or 0 if it gives
-   --  none.
+   --  "user", its keys, its longest age in days, or 0 if it gives none,
+   --  and whether florist may choose its release candidates when a
+   --  version isn't named (#2085).
 
    type Source_Array is array (1 .. Max_Sources) of Source_Record;
 
@@ -131,23 +135,47 @@ is
 
    type Installed_Array is array (Positive range <>) of Installed_Record;
 
+   function Answer_Is_Yes (Question : String) return Boolean;
+   --  Ask Question, and read a line from Input: True if it starts with y
+   --  or Y.
+
+   procedure Describe
+     (From     : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Manifest : out Unbounded_String);
+   --  Check that From is a package's archive, write what it is, the
+   --  version that it replaces, and what each of its commands can reach,
+   --  and return its manifest's text.
+
    procedure Fail (Message : String)
      with No_Return;
    --  Fail the command with Message, which the shell shows.
 
    procedure Install
      (From : in out Rose.Interfaces.Files.File.File_Object'Class);
-   --  Install the package whose archive is From: florist install
-   --  --archive ARCHIVE, and the archive that florist install NAME
-   --  downloads.
+   --  florist install --archive ARCHIVE: install the package whose
+   --  archive is From, if what it needs is installed.
 
    procedure Install_By_Name;
-   --  florist install [SOURCE:]NAME@VERSION: find the version in the
-   --  sources' indexes, download its archive into the cache, and install
-   --  it (ADR 0077, section 7; #2390).
+   --  florist install [SOURCE:]NAME[@MAJOR|@VERSION]: choose a version in
+   --  the sources' indexes (ADR 0077, sections 7, 9 and 10; #2390,
+   --  #2085), and the versions of what it needs that isn't installed,
+   --  download their archives into the cache, and install them, what is
+   --  needed first.
+
+   procedure Install_Package
+     (From         : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Package_Name : String;
+      Version      : String);
+   --  Hand From to the packages server, which checks it again.
 
    function Installed return Installed_Array;
    --  The packages that the system's layer has, in its order.
+
+   function Installed_Version
+     (Package_Name : String;
+      Major        : String)
+      return String;
+   --  The version of Package_Name's Major that is installed, or "".
 
    procedure List;
    --  florist list.
@@ -168,30 +196,48 @@ is
    procedure Remove;
    --  florist remove NAME[@MAJOR].
 
-   ----------
-   -- Fail --
-   ----------
+   -------------------
+   -- Answer_Is_Yes --
+   -------------------
 
-   procedure Fail (Message : String) is
+   function Answer_Is_Yes (Question : String) return Boolean is
+      Buffer : Ada.Streams.Stream_Element_Array (1 .. 64);
+      Last   : Ada.Streams.Stream_Element_Offset;
    begin
-      raise Rose.Command_Line.Command_Failed with Message;
-   end Fail;
+      Ada.Text_IO.Put (Question & " [y/N] ");
+      Ada.Text_IO.Flush;
+      if Input.Reader_Cap = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+      Input.Read (Buffer, Last);
+      Ada.Text_IO.New_Line;
+      for I in Buffer'First .. Last loop
+         declare
+            Ch : constant Character :=
+              Character'Val (Natural (Buffer (I)));
+         begin
+            if Ch = 'y' or else Ch = 'Y' then
+               return True;
+            elsif Ch /= ' ' then
+               return False;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Answer_Is_Yes;
 
-   -------------
-   -- Install --
-   -------------
+   --------------
+   -- Describe --
+   --------------
 
-   procedure Install
-     (From : in out Rose.Interfaces.Files.File.File_Object'Class)
+   procedure Describe
+     (From     : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Manifest : out Unbounded_String)
    is
 
       Archive_Bytes : Bytes_Access;
       Stream        : DCF.Streams.Zipstream_Class_Access;
       Tree          : Zip_Trees.Zip_Tree;
-
-      function Answer_Is_Yes return Boolean;
-      --  Ask whether to install, and read a line from Input: True if it
-      --  starts with y or Y.
 
       function Entry_Bytes (Path : String) return Bytes_Access;
       --  The bytes of the archive's entry Path, such as bin/kilo, or null
@@ -207,36 +253,6 @@ is
       --  Write what the command Command can reach: its arguments, its
       --  roles and the categories of its categorised roles, from the
       --  metadata in its executable, and its caps file, if it has one.
-
-      -------------------
-      -- Answer_Is_Yes --
-      -------------------
-
-      function Answer_Is_Yes return Boolean is
-         Buffer : Ada.Streams.Stream_Element_Array (1 .. 64);
-         Last   : Ada.Streams.Stream_Element_Offset;
-      begin
-         Ada.Text_IO.Put ("Install it? [y/N] ");
-         Ada.Text_IO.Flush;
-         if Input.Reader_Cap = Rose.Capabilities.Null_Capability then
-            return False;
-         end if;
-         Input.Read (Buffer, Last);
-         Ada.Text_IO.New_Line;
-         for I in Buffer'First .. Last loop
-            declare
-               Ch : constant Character :=
-                 Character'Val (Natural (Buffer (I)));
-            begin
-               if Ch = 'y' or else Ch = 'Y' then
-                  return True;
-               elsif Ch /= ' ' then
-                  return False;
-               end if;
-            end;
-         end loop;
-         return False;
-      end Answer_Is_Yes;
 
       -----------------
       -- Entry_Bytes --
@@ -499,103 +515,109 @@ is
       Read_Archive;
 
       declare
-         Text     : constant String := Entry_Text ("manifest");
-         Manifest : constant Manifests.Manifest :=
-           Manifests.To_Manifest (Text);
+         Text : constant String := Entry_Text ("manifest");
+         Item : constant Manifests.Manifest := Manifests.To_Manifest (Text);
       begin
          if Text = "" then
             Fail ("the archive has no manifest: it isn't a package");
-         elsif not Manifests.Is_Valid (Manifest) then
+         elsif not Manifests.Is_Valid (Item) then
             Fail ("the archive's manifest can't be read: "
-                  & Manifests.Problem_Kind'Image
-                    (Manifests.Problem (Manifest))
+                  & Manifests.Problem_Kind'Image (Manifests.Problem (Item))
                   & " at line"
-                  & Natural'Image (Manifests.Problem_Line (Manifest)));
+                  & Natural'Image (Manifests.Problem_Line (Item)));
          end if;
 
          declare
-            Package_Name : constant String :=
-              Manifests.Package_Name (Manifest);
-            Version      : constant String := Manifests.Version (Manifest);
+            Package_Name : constant String := Manifests.Package_Name (Item);
+            Version      : constant String := Manifests.Version (Item);
             Major        : constant String := Versions.Major_Of (Version);
-            Have         : constant Installed_Array := Installed;
-            Missing      : Unbounded_String;
+            Have         : constant String :=
+              Installed_Version (Package_Name, Major);
          begin
             Ada.Text_IO.Put_Line
               (Package_Name & " " & Version & ", major " & Major
-               & ", for " & Manifests.Target (Manifest));
+               & ", for " & Manifests.Target (Item));
+            if Have /= "" then
+               Ada.Text_IO.Put_Line ("  replaces " & Have);
+            end if;
 
-            for H of Have loop
-               if To_String (H.Name) = Package_Name
-                 and then To_String (H.Major) = Major
+            for C in 1 .. Manifests.Command_Count (Item) loop
+               Show_Command (Manifests.Command_Name (Item, C));
+            end loop;
+         end;
+
+         Manifest := To_Unbounded_String (Text);
+      end;
+   end Describe;
+
+   ----------
+   -- Fail --
+   ----------
+
+   procedure Fail (Message : String) is
+   begin
+      raise Rose.Command_Line.Command_Failed with Message;
+   end Fail;
+
+   -------------
+   -- Install --
+   -------------
+
+   procedure Install
+     (From : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+      Text    : Unbounded_String;
+      Missing : Unbounded_String;
+   begin
+      Describe (From, Text);
+
+      declare
+         Item         : constant Manifests.Manifest :=
+           Manifests.To_Manifest (To_String (Text));
+         Package_Name : constant String := Manifests.Package_Name (Item);
+         Version      : constant String := Manifests.Version (Item);
+      begin
+         for N in 1 .. Manifests.Needs_Count (Item) loop
+            declare
+               Need_Name    : constant String :=
+                 Manifests.Needs_Package (Item, N);
+               Need_Major   : constant String :=
+                 Manifests.Needs_Major (Item, N);
+               Need_Version : constant String :=
+                 Manifests.Needs_Version (Item, N);
+               Have         : constant String :=
+                 Installed_Version (Need_Name, Need_Major);
+            begin
+               if Have /= ""
+                 and then Versions.Is_Version (Have)
+                 and then not Versions.Earlier (Have, Need_Version)
                then
                   Ada.Text_IO.Put_Line
-                    ("  replaces " & To_String (H.Version));
-               end if;
-            end loop;
-
-            for N in 1 .. Manifests.Needs_Count (Manifest) loop
-               declare
-                  Need_Name    : constant String :=
-                    Manifests.Needs_Package (Manifest, N);
-                  Need_Major   : constant String :=
-                    Manifests.Needs_Major (Manifest, N);
-                  Need_Version : constant String :=
-                    Manifests.Needs_Version (Manifest, N);
-                  Met          : Boolean := False;
-               begin
-                  for H of Have loop
-                     if To_String (H.Name) = Need_Name
-                       and then To_String (H.Major) = Need_Major
-                       and then Versions.Is_Version (To_String (H.Version))
-                       and then not Versions.Earlier
-                         (To_String (H.Version), Need_Version)
-                     then
-                        Met := True;
-                        Ada.Text_IO.Put_Line
-                          ("  needs " & Need_Name & " " & Need_Major
-                           & ", at least " & Need_Version
-                           & ": " & To_String (H.Version)
-                           & " is installed");
-                     end if;
-                  end loop;
-                  if not Met then
-                     if Missing /= Null_Unbounded_String then
-                        Append (Missing, "; ");
-                     end if;
-                     Append
-                       (Missing,
-                        Need_Name & " " & Need_Major & ", at least "
-                        & Need_Version);
+                    ("  needs " & Need_Name & " " & Need_Major
+                     & ", at least " & Need_Version
+                     & ": " & Have & " is installed");
+               else
+                  if Missing /= Null_Unbounded_String then
+                     Append (Missing, "; ");
                   end if;
-               end;
-            end loop;
-
-            if Missing /= Null_Unbounded_String then
-               Fail (Package_Name & " needs what isn't installed: "
-                     & To_String (Missing));
-            end if;
-
-            for C in 1 .. Manifests.Command_Count (Manifest) loop
-               Show_Command (Manifests.Command_Name (Manifest, C));
-            end loop;
-
-            if not Yes and then not Answer_Is_Yes then
-               Fail (Package_Name & " " & Version & " was not installed");
-            end if;
-
-            begin
-               System_Packages_Service.Install (From);
-            exception
-               when E : others =>
-                  Fail ("the packages server refused "
-                        & Package_Name & " " & Version & ": "
-                        & Ada.Exceptions.Exception_Message (E));
+                  Append
+                    (Missing,
+                     Need_Name & " " & Need_Major & ", at least "
+                     & Need_Version);
+               end if;
             end;
+         end loop;
 
-            Ada.Text_IO.Put_Line
-              ("installed " & Package_Name & " " & Version);
-         end;
+         if Missing /= Null_Unbounded_String then
+            Fail (Package_Name & " needs what isn't installed: "
+                  & To_String (Missing));
+         end if;
+
+         if not Yes and then not Answer_Is_Yes ("Install it?") then
+            Fail (Package_Name & " " & Version & " was not installed");
+         end if;
+
+         Install_Package (From, Package_Name, Version);
       end;
    end Install;
 
@@ -611,6 +633,58 @@ is
       Max_Download : constant := 64 * 1024 * 1024;
       --  The most bytes that florist reads from a URL, an index or an
       --  archive.
+
+      Is_Asked      : constant Boolean := Requests.Is_Request (Name);
+      Wanted_Source : constant String :=
+        (if Is_Asked and then Requests.Has_Source (Name)
+         then Requests.Source (Name) else "");
+      Wanted_Name   : constant String :=
+        (if Is_Asked then Requests.Name (Name) else "");
+      Wanted        : constant Requests.Wanted_Kind :=
+        (if Is_Asked then Requests.Wanted (Name) else Requests.Newest_Major);
+      What          : constant String :=
+        (if not Is_Asked then Name
+         else Wanted_Name
+           & (case Wanted is
+                 when Requests.Newest_Major => "",
+                 when Requests.One_Major    =>
+                   " major " & Requests.Major (Name),
+                 when Requests.One_Version  =>
+                   " " & Requests.Version (Name)));
+      --  What florist install was asked for, as florist says it.
+
+      type Index_Access is access Indexes.Index;
+
+      Read_Indexes : array (1 .. Max_Sources) of Index_Access;
+      Unreadable   : array (1 .. Max_Sources) of Boolean :=
+        [others => False];
+      --  Each source's index, once it has been read, and whether it
+      --  couldn't be.
+
+      Max_Choices : constant := 32;
+      --  The most packages that one florist install installs.
+
+      type Choice_Record is
+         record
+            Source   : Positive := 1;
+            Position : Positive := 1;
+            Name     : Unbounded_String;
+            Version  : Unbounded_String;
+            Major    : Unbounded_String;
+            Manifest : Unbounded_String;
+            Cache    : Unbounded_String;
+            Placed   : Boolean := False;
+         end record;
+      --  A version that florist will install: where it is in which
+      --  source's index, the package, its version and major, its
+      --  manifest's text and its archive's name in //cache, once it has
+      --  been downloaded, and whether it has a place in the order of
+      --  installing.
+
+      Chosen       : array (1 .. Max_Choices) of Choice_Record;
+      Chosen_Count : Natural := 0;
+      --  The version that was asked for first, then what it needs that
+      --  isn't installed, and what that needs, in the order chosen.
 
       function Image (Value : Natural) return String;
       --  Value in decimal, with no space before it.
@@ -649,13 +723,43 @@ is
         (Bytes : Ada.Streams.Stream_Element_Array)
          return Rose.Crypto.SHA_256.Digest;
 
-      procedure Install_From
-        (Source   : Source_Record;
-         Item     : Indexes.Index;
+      procedure Add_Choice
+        (Source   : Positive;
          Position : Positive);
-      --  Download the archive of the version at Position in Item,
-      --  Source's index, into the cache, check it against the index's
-      --  hash, and install it.
+      --  Choose the version at Position in the index of Found (Source).
+
+      procedure Choose_Asked (Source : Positive);
+      --  Choose the version that florist install was asked for from
+      --  Found (Source), if its index has one, or say why it hasn't.
+      --  Fails if the name could be two packages, or the version named
+      --  is withdrawn.
+
+      procedure Choose_Needs (Choice : Positive);
+      --  Choose a version of each package that Chosen (Choice) needs, in
+      --  the major that it names, unless one is chosen already, or one
+      --  that is installed is at least the version that it needs: the
+      --  newest that isn't withdrawn, from the first source that has one
+      --  that is at least that version (ADR 0077, sections 9 and 10).
+      --  Fails if none has, or if an older version of that major is
+      --  installed, which only florist update replaces (#2086).
+
+      procedure Download (Choice : in out Choice_Record);
+      --  Download Choice's archive into the cache, check it against the
+      --  index's hash, and write what it is.
+
+      function Index_Of (Source : Positive) return Index_Access;
+      --  The index of Found (Source), read once, or null if it can't be:
+      --  the source is then named and skipped, unless florist install
+      --  named it, which fails.
+
+      procedure Say_Withdrawn
+        (Item         : Indexes.Index;
+         Package_Name : String;
+         Major        : String;
+         After        : Natural);
+      --  Write each withdrawn version of Package_Name in Item, in Major
+      --  unless it is "", that comes after the version at After, or every
+      --  one if After is 0, with its reason and what replaces it.
 
       function Read_File (Path : String) return String;
       --  The bytes of the file Path, as text.
@@ -675,6 +779,32 @@ is
         (Path  : String;
          Bytes : Ada.Streams.Stream_Element_Array);
       --  Make the file Path, with Bytes. Fails if it can't be written.
+
+      ----------------
+      -- Add_Choice --
+      ----------------
+
+      procedure Add_Choice
+        (Source   : Positive;
+         Position : Positive)
+      is
+         Item    : Indexes.Index renames Read_Indexes (Source).all;
+         Version : constant String := Indexes.Version (Item, Position);
+      begin
+         if Chosen_Count = Max_Choices then
+            Fail ("more than" & Natural'Image (Max_Choices)
+                  & " packages would be installed");
+         end if;
+         Chosen_Count := Chosen_Count + 1;
+         Chosen (Chosen_Count) :=
+           (Source   => Source,
+            Position => Position,
+            Name     => To_Unbounded_String
+                          (Indexes.Package_Name (Item, Position)),
+            Version  => To_Unbounded_String (Version),
+            Major    => To_Unbounded_String (Versions.Major_Of (Version)),
+            others   => <>);
+      end Add_Choice;
 
       --------------
       -- Base_Url --
@@ -798,6 +928,242 @@ is
          end;
       end Check_Record;
 
+      ------------------
+      -- Choose_Asked --
+      ------------------
+
+      procedure Choose_Asked (Source : Positive) is
+         Item        : Indexes.Index renames Read_Indexes (Source).all;
+         Source_Name : constant String := To_String (Found (Source).Name);
+         Candidates  : constant Boolean := Found (Source).Candidates;
+         Full        : Unbounded_String;
+      begin
+         for I in 1 .. Indexes.Version_Count (Item) loop
+            if Requests.Is_Named (Wanted_Name, Indexes.Package_Name (Item, I))
+            then
+               if Full /= Null_Unbounded_String
+                 and then To_String (Full) /= Indexes.Package_Name (Item, I)
+               then
+                  Fail (Wanted_Name & " could be " & To_String (Full)
+                        & " or " & Indexes.Package_Name (Item, I)
+                        & ": name one in full");
+               end if;
+               Full := To_Unbounded_String (Indexes.Package_Name (Item, I));
+            end if;
+         end loop;
+
+         if Full = Null_Unbounded_String then
+            Ada.Text_IO.Put_Line
+              ("  " & Source_Name & " doesn't have " & What);
+            return;
+         end if;
+
+         declare
+            Package_Name : constant String := To_String (Full);
+            Position     : Natural := 0;
+         begin
+            case Wanted is
+               when Requests.One_Version =>
+                  Position :=
+                    Indexes.Find (Item, Package_Name, Requests.Version (Name));
+                  if Position = 0 then
+                     Ada.Text_IO.Put_Line
+                       ("  " & Source_Name & " doesn't have " & What);
+                     return;
+                  elsif Indexes.Is_Withdrawn (Item, Position) then
+                     Fail (Package_Name & " "
+                           & Indexes.Version (Item, Position)
+                           & " was withdrawn: "
+                           & Indexes.Reason (Item, Position)
+                           & (if Indexes.Replacement (Item, Position) = ""
+                              then ""
+                              else "; "
+                              & Indexes.Replacement (Item, Position)
+                              & " replaces it"));
+                  end if;
+
+               when Requests.One_Major =>
+                  Position :=
+                    Choices.Newest
+                      (Item, Package_Name, Requests.Major (Name), Candidates);
+                  Say_Withdrawn
+                    (Item, Package_Name, Requests.Major (Name), Position);
+
+               when Requests.Newest_Major =>
+                  declare
+                     Major : constant String :=
+                       Choices.Newest_Major (Item, Package_Name, Candidates);
+                  begin
+                     if Major /= "" then
+                        Position :=
+                          Choices.Newest
+                            (Item, Package_Name, Major, Candidates);
+                     end if;
+                  end;
+                  Say_Withdrawn (Item, Package_Name, "", Position);
+            end case;
+
+            if Position = 0 then
+               Ada.Text_IO.Put_Line
+                 ("  " & Source_Name & " has no version of " & What
+                  & " to choose");
+               return;
+            end if;
+
+            Add_Choice (Source, Position);
+         end;
+      end Choose_Asked;
+
+      ------------------
+      -- Choose_Needs --
+      ------------------
+
+      procedure Choose_Needs (Choice : Positive) is
+         Item   : constant Manifests.Manifest :=
+           Manifests.To_Manifest (To_String (Chosen (Choice).Manifest));
+         Needer : constant String :=
+           To_String (Chosen (Choice).Name) & " "
+           & To_String (Chosen (Choice).Version);
+      begin
+         for N in 1 .. Manifests.Needs_Count (Item) loop
+            declare
+               Need_Name    : constant String :=
+                 Manifests.Needs_Package (Item, N);
+               Need_Major   : constant String :=
+                 Manifests.Needs_Major (Item, N);
+               Need_Version : constant String :=
+                 Manifests.Needs_Version (Item, N);
+               Need         : constant String :=
+                 Need_Name & " " & Need_Major & ", at least " & Need_Version;
+               Have         : constant String :=
+                 Installed_Version (Need_Name, Need_Major);
+               Already      : Natural := 0;
+            begin
+               for C in 1 .. Chosen_Count loop
+                  if To_String (Chosen (C).Name) = Need_Name
+                    and then To_String (Chosen (C).Major) = Need_Major
+                  then
+                     Already := C;
+                  end if;
+               end loop;
+
+               if Already /= 0 then
+                  declare
+                     Version : constant String :=
+                       To_String (Chosen (Already).Version);
+                  begin
+                     if Versions.Earlier (Version, Need_Version) then
+                        Fail (Needer & " needs " & Need & ", and "
+                              & Version & " is chosen");
+                     end if;
+                     Ada.Text_IO.Put_Line
+                       ("  needs " & Need & ": " & Version & " is chosen");
+                  end;
+
+               elsif Have /= ""
+                 and then Versions.Is_Version (Have)
+                 and then not Versions.Earlier (Have, Need_Version)
+               then
+                  Ada.Text_IO.Put_Line
+                    ("  needs " & Need & ": " & Have & " is installed");
+
+               else
+                  declare
+                     At_Source   : Natural := 0;
+                     At_Position : Natural := 0;
+                  begin
+                     for S in 1 .. Found_Count loop
+                        declare
+                           Index : constant Index_Access := Index_Of (S);
+                        begin
+                           if Index /= null then
+                              declare
+                                 Position : constant Natural :=
+                                   Choices.Newest
+                                     (Index.all, Need_Name, Need_Major,
+                                      Found (S).Candidates);
+                              begin
+                                 if Position /= 0
+                                   and then not Versions.Earlier
+                                     (Indexes.Version (Index.all, Position),
+                                      Need_Version)
+                                 then
+                                    At_Source := S;
+                                    At_Position := Position;
+                                 end if;
+                              end;
+                           end if;
+                        end;
+                        exit when At_Source /= 0;
+                     end loop;
+
+                     if At_Source = 0 then
+                        Fail (Needer & " needs " & Need
+                              & ", and no source has it");
+                     elsif Have /= "" then
+                        Fail (Needer & " needs " & Need & ", and " & Have
+                              & " is installed: updating it comes with "
+                              & "florist update (#2086)");
+                     end if;
+
+                     Add_Choice (At_Source, At_Position);
+                     Ada.Text_IO.Put_Line
+                       ("  needs " & Need & ": "
+                        & To_String (Chosen (Chosen_Count).Version)
+                        & " from " & To_String (Found (At_Source).Name));
+                  end;
+               end if;
+            end;
+         end loop;
+      end Choose_Needs;
+
+      --------------
+      -- Download --
+      --------------
+
+      procedure Download (Choice : in out Choice_Record) is
+         Source       : Source_Record renames Found (Choice.Source);
+         Item         : Indexes.Index renames
+           Read_Indexes (Choice.Source).all;
+         Package_Name : constant String := To_String (Choice.Name);
+         Version      : constant String := To_String (Choice.Version);
+         Archive_Name : constant String :=
+           Indexes.Archive (Item, Choice.Position);
+         Cache_Name   : constant String :=
+           To_String (Source.Name) & "-" & Archive_Name;
+         Bytes        : constant Bytes_Access :=
+           Fetch (Base_Url (Source) & Archive_Name);
+      begin
+         if Hash (Bytes.all) /= Indexes.Archive_Hash (Item, Choice.Position)
+         then
+            Fail ("the archive of " & Package_Name & " " & Version
+                  & " isn't the one that the index of "
+                  & To_String (Source.Name) & " names: its hash differs");
+         end if;
+         Write_File ("//cache/" & Cache_Name, Bytes.all);
+         Choice.Cache := To_Unbounded_String (Cache_Name);
+
+         declare
+            Archive_File : Rose.Interfaces.Files.File.File_Object'Class :=
+              Cache_File (Cache_Name);
+         begin
+            Describe (Archive_File, Choice.Manifest);
+         end;
+
+         declare
+            Item : constant Manifests.Manifest :=
+              Manifests.To_Manifest (To_String (Choice.Manifest));
+         begin
+            if Manifests.Package_Name (Item) /= Package_Name
+              or else Manifests.Version (Item) /= Version
+            then
+               Fail ("the archive of " & Package_Name & " " & Version
+                     & " is " & Manifests.Package_Name (Item) & " "
+                     & Manifests.Version (Item));
+            end if;
+         end;
+      end Download;
+
       -----------
       -- Fetch --
       -----------
@@ -907,50 +1273,33 @@ is
          return Text (Text'First + 1 .. Text'Last);
       end Image;
 
-      ------------------
-      -- Install_From --
-      ------------------
+      --------------
+      -- Index_Of --
+      --------------
 
-      procedure Install_From
-        (Source   : Source_Record;
-         Item     : Indexes.Index;
-         Position : Positive)
-      is
-         Package_Name : constant String :=
-           Indexes.Package_Name (Item, Position);
-         Version      : constant String := Indexes.Version (Item, Position);
-         Archive_Name : constant String := Indexes.Archive (Item, Position);
-         Cache_Name   : constant String :=
-           To_String (Source.Name) & "-" & Archive_Name;
+      function Index_Of (Source : Positive) return Index_Access is
+         Source_Name : constant String := To_String (Found (Source).Name);
       begin
-         if Indexes.Is_Withdrawn (Item, Position) then
-            Fail (Package_Name & " " & Version & " was withdrawn: "
-                  & Indexes.Reason (Item, Position)
-                  & (if Indexes.Replacement (Item, Position) = ""
-                     then ""
-                     else "; " & Indexes.Replacement (Item, Position)
-                     & " replaces it"));
+         if Read_Indexes (Source) = null and then not Unreadable (Source) then
+            begin
+               Read_Indexes (Source) :=
+                 new Indexes.Index'
+                   (Read_Index
+                      (Found (Source),
+                       Source_Name & "-" & Series & "-" & Target));
+            exception
+               when E : Rose.Command_Line.Command_Failed =>
+                  if Source_Name = Wanted_Source then
+                     raise;
+                  end if;
+                  Unreadable (Source) := True;
+                  Ada.Text_IO.Put_Line
+                    ("skipped the source " & Source_Name & ": "
+                     & Ada.Exceptions.Exception_Message (E));
+            end;
          end if;
-
-         declare
-            Bytes : constant Bytes_Access :=
-              Fetch (Base_Url (Source) & Archive_Name);
-         begin
-            if Hash (Bytes.all) /= Indexes.Archive_Hash (Item, Position) then
-               Fail ("the archive of " & Package_Name & " " & Version
-                     & " isn't the one that the index of "
-                     & To_String (Source.Name) & " names: its hash differs");
-            end if;
-            Write_File ("//cache/" & Cache_Name, Bytes.all);
-         end;
-
-         declare
-            Archive_File : Rose.Interfaces.Files.File.File_Object'Class :=
-              Cache_File (Cache_Name);
-         begin
-            Install (Archive_File);
-         end;
-      end Install_From;
+         return Read_Indexes (Source);
+      end Index_Of;
 
       ---------------
       -- Read_File --
@@ -1065,6 +1414,34 @@ is
          return Item;
       end Read_Index;
 
+      -------------------
+      -- Say_Withdrawn --
+      -------------------
+
+      procedure Say_Withdrawn
+        (Item         : Indexes.Index;
+         Package_Name : String;
+         Major        : String;
+         After        : Natural)
+      is
+      begin
+         for I in After + 1 .. Indexes.Version_Count (Item) loop
+            if Indexes.Package_Name (Item, I) = Package_Name
+              and then (Major = ""
+                        or else Versions.Major_Of (Indexes.Version (Item, I))
+                                  = Major)
+              and then Indexes.Is_Withdrawn (Item, I)
+            then
+               Ada.Text_IO.Put_Line
+                 ("  " & Package_Name & " " & Indexes.Version (Item, I)
+                  & " is withdrawn: " & Indexes.Reason (Item, I)
+                  & (if Indexes.Replacement (Item, I) = "" then ""
+                     else "; " & Indexes.Replacement (Item, I)
+                     & " replaces it"));
+            end if;
+         end loop;
+      end Say_Withdrawn;
+
       ------------
       -- Series --
       ------------
@@ -1113,91 +1490,198 @@ is
       end Write_File;
 
    begin
-      if not Requests.Is_Request (Name) then
-         Fail (Name & " isn't a package and a version, as leander@1.6.0 "
-               & "or rose:leander@1.6.0");
-      elsif Requests.Wanted (Name) /= Requests.One_Version then
-         Fail ("name a version, as " & Requests.Name (Name)
-               & "@1.0.0: choosing one comes with #2085");
+      if not Is_Asked then
+         Fail (Name & " isn't a package, as leander, leander@1, "
+               & "leander@1.6.0 or rose:leander");
       end if;
 
       Read_Sources (Show => False);
+      if Found_Count = 0 then
+         Fail ("no sources: florist installs packages only from "
+               & "archives, with --archive");
+      end if;
+
+      --  The version asked for, from the first source that has one.
 
       declare
-         Wanted_Source  : constant String :=
-           (if Requests.Has_Source (Name) then Requests.Source (Name)
-            else "");
-         Wanted_Name    : constant String := Requests.Name (Name);
-         Wanted_Version : constant String := Requests.Version (Name);
-         Tried          : Natural := 0;
-         Final          : Boolean := False;
-         --  Set once a version is chosen: what fails after that ends
-         --  florist, rather than skipping the source.
+         Tried : Natural := 0;
       begin
          for S in 1 .. Found_Count loop
-            declare
-               Source      : Source_Record renames Found (S);
-               Source_Name : constant String := To_String (Source.Name);
-            begin
-               if Wanted_Source = "" or else Source_Name = Wanted_Source then
-                  Tried := Tried + 1;
-                  declare
-                     Item     : constant Indexes.Index :=
-                       Read_Index
-                         (Source, Source_Name & "-" & Series & "-" & Target);
-                     Position : Natural := 0;
-                  begin
-                     for I in 1 .. Indexes.Version_Count (Item) loop
-                        if Requests.Is_Named
-                          (Wanted_Name, Indexes.Package_Name (Item, I))
-                          and then Indexes.Version (Item, I) = Wanted_Version
-                        then
-                           if Position /= 0
-                             and then Indexes.Package_Name (Item, Position)
-                                        /= Indexes.Package_Name (Item, I)
-                           then
-                              Final := True;
-                              Fail (Wanted_Name & " could be "
-                                    & Indexes.Package_Name (Item, Position)
-                                    & " or " & Indexes.Package_Name (Item, I)
-                                    & ": name one in full");
-                           end if;
-                           Position := I;
-                        end if;
-                     end loop;
-
-                     if Position /= 0 then
-                        Final := True;
-                        Install_From (Source, Item, Position);
-                        return;
-                     end if;
-
-                     Ada.Text_IO.Put_Line
-                       ("  " & Source_Name & " doesn't have " & Wanted_Name
-                        & " " & Wanted_Version);
-                  end;
+            exit when Chosen_Count > 0;
+            if Wanted_Source = ""
+              or else To_String (Found (S).Name) = Wanted_Source
+            then
+               Tried := Tried + 1;
+               if Index_Of (S) /= null then
+                  Choose_Asked (S);
                end if;
-            exception
-               when E : Rose.Command_Line.Command_Failed =>
-                  if Final or else Wanted_Source /= "" then
-                     raise;
-                  end if;
-                  Ada.Text_IO.Put_Line
-                    ("skipped the source " & Source_Name & ": "
-                     & Ada.Exceptions.Exception_Message (E));
-            end;
+            end if;
          end loop;
 
          if Wanted_Source /= "" and then Tried = 0 then
             Fail ("no source is named " & Wanted_Source
                   & ": florist sources lists them");
-         elsif Found_Count = 0 then
-            Fail ("no sources: florist installs packages only from "
-                  & "archives, with --archive");
+         elsif Chosen_Count = 0 then
+            Fail ("no source has " & What);
          end if;
-         Fail ("no source has " & Wanted_Name & " " & Wanted_Version);
+      end;
+
+      declare
+         Package_Name : constant String := To_String (Chosen (1).Name);
+         Version      : constant String := To_String (Chosen (1).Version);
+         Have         : constant String :=
+           Installed_Version (Package_Name, To_String (Chosen (1).Major));
+      begin
+         Ada.Text_IO.Put_Line
+           ("chose " & Package_Name & " " & Version & " from "
+            & To_String (Found (Chosen (1).Source).Name));
+
+         --  The packages server installs a major once: replacing its
+         --  version, newer or older, is florist update (#2086).
+
+         if Have = Version then
+            Fail (Package_Name & " " & Version & " is installed already");
+         elsif Have /= "" then
+            Fail (Package_Name & " " & Have & " is installed: updating it to "
+                  & Version & " comes with florist update (#2086)");
+         end if;
+      end;
+
+      --  What each chosen version needs, which may choose more.
+
+      declare
+         Next : Positive := 1;
+      begin
+         while Next <= Chosen_Count loop
+            Download (Chosen (Next));
+            Choose_Needs (Next);
+            Next := Next + 1;
+         end loop;
+      end;
+
+      --  The order of installing: each version after what it needs.
+
+      declare
+         Order        : array (1 .. Max_Choices) of Positive;
+         Placed_Count : Natural := 0;
+         Progress     : Boolean;
+
+         function Needs_Placed (Choice : Positive) return Boolean;
+         --  Whether each chosen version that Chosen (Choice) needs has
+         --  its place already.
+
+         procedure Place (Choice : Positive);
+
+         ------------------
+         -- Needs_Placed --
+         ------------------
+
+         function Needs_Placed (Choice : Positive) return Boolean is
+            Item : constant Manifests.Manifest :=
+              Manifests.To_Manifest (To_String (Chosen (Choice).Manifest));
+         begin
+            for N in 1 .. Manifests.Needs_Count (Item) loop
+               for C in 1 .. Chosen_Count loop
+                  if To_String (Chosen (C).Name)
+                       = Manifests.Needs_Package (Item, N)
+                    and then To_String (Chosen (C).Major)
+                               = Manifests.Needs_Major (Item, N)
+                    and then not Chosen (C).Placed
+                  then
+                     return False;
+                  end if;
+               end loop;
+            end loop;
+            return True;
+         end Needs_Placed;
+
+         -----------
+         -- Place --
+         -----------
+
+         procedure Place (Choice : Positive) is
+         begin
+            Chosen (Choice).Placed := True;
+            Placed_Count := Placed_Count + 1;
+            Order (Placed_Count) := Choice;
+         end Place;
+
+      begin
+         while Placed_Count < Chosen_Count loop
+            Progress := False;
+            for C in 1 .. Chosen_Count loop
+               if not Chosen (C).Placed and then Needs_Placed (C) then
+                  Place (C);
+                  Progress := True;
+               end if;
+            end loop;
+
+            --  Packages that need each other: the packages server
+            --  decides.
+
+            if not Progress then
+               for C in 1 .. Chosen_Count loop
+                  if not Chosen (C).Placed then
+                     Place (C);
+                  end if;
+               end loop;
+            end if;
+         end loop;
+
+         if Chosen_Count > 1 then
+            Ada.Text_IO.Put_Line ("florist installs, in this order:");
+            for P in 1 .. Placed_Count loop
+               Ada.Text_IO.Put_Line
+                 ("  " & To_String (Chosen (Order (P)).Name) & " "
+                  & To_String (Chosen (Order (P)).Version));
+            end loop;
+         end if;
+
+         if not Yes
+           and then not Answer_Is_Yes
+             (if Chosen_Count = 1 then "Install it?" else "Install them?")
+         then
+            Fail (if Chosen_Count = 1
+                  then To_String (Chosen (1).Name) & " "
+                       & To_String (Chosen (1).Version) & " was not installed"
+                  else "nothing was installed");
+         end if;
+
+         for P in 1 .. Placed_Count loop
+            declare
+               Choice       : Choice_Record renames Chosen (Order (P));
+               Archive_File : Rose.Interfaces.Files.File.File_Object'Class :=
+                 Cache_File (To_String (Choice.Cache));
+            begin
+               Install_Package
+                 (Archive_File, To_String (Choice.Name),
+                  To_String (Choice.Version));
+            end;
+         end loop;
       end;
    end Install_By_Name;
+
+   ---------------------
+   -- Install_Package --
+   ---------------------
+
+   procedure Install_Package
+     (From         : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Package_Name : String;
+      Version      : String)
+   is
+   begin
+      begin
+         System_Packages_Service.Install (From);
+      exception
+         when E : others =>
+            Fail ("the packages server refused "
+                  & Package_Name & " " & Version & ": "
+                  & Ada.Exceptions.Exception_Message (E));
+      end;
+
+      Ada.Text_IO.Put_Line ("installed " & Package_Name & " " & Version);
+   end Install_Package;
 
    ---------------
    -- Installed --
@@ -1246,6 +1730,26 @@ is
    begin
       return From (1);
    end Installed;
+
+   -----------------------
+   -- Installed_Version --
+   -----------------------
+
+   function Installed_Version
+     (Package_Name : String;
+      Major        : String)
+      return String
+   is
+   begin
+      for H of Installed loop
+         if To_String (H.Name) = Package_Name
+           and then To_String (H.Major) = Major
+         then
+            return To_String (H.Version);
+         end if;
+      end loop;
+      return "";
+   end Installed_Version;
 
    ----------
    -- List --
@@ -1444,6 +1948,7 @@ is
               (1 .. Max_Keys);
             Source_Key_Count : Natural := 0;
             Age_Days : Natural := 0;
+            Candidates : Boolean := False;
 
             procedure Add_Key (Key : String);
             --  Add the key Key to Keys, in order of its name.
@@ -1552,6 +2057,24 @@ is
                end;
             end if;
 
+            if Rose.Configuration.Has (Settings, Base & "/candidates") then
+               declare
+                  Text : constant String :=
+                    Rose.Configuration.Get_String
+                      (Settings, Base & "/candidates");
+               begin
+                  if Sources.Is_Candidates (Text) then
+                     Candidates := Text = "offer";
+                     if Candidates then
+                        Add_Line ("release candidates: offered");
+                     end if;
+                  else
+                     Problem := To_Unbounded_String
+                       ("its candidates isn't offer or never: " & Text);
+                  end if;
+               end;
+            end if;
+
             if Problem /= Null_Unbounded_String then
                Skip (Name, To_String (Problem));
                return;
@@ -1571,7 +2094,8 @@ is
                   Owner       => To_Unbounded_String (Owner),
                   Keys        => Source_Keys,
                   Key_Count   => Source_Key_Count,
-                  Longest_Age => Age_Days);
+                  Longest_Age => Age_Days,
+                  Candidates  => Candidates);
             end if;
             if Owner = "system" and then System_Count < Max_Entries then
                System_Count := System_Count + 1;
@@ -1814,8 +2338,8 @@ begin
       elsif Name /= "" then
          Install_By_Name;
       else
-         Fail ("give a version to install, as florist install "
-               & "leander@1.6.0, or an archive, with --archive PATH");
+         Fail ("give a package to install, as florist install "
+               & "leander, or an archive, with --archive PATH");
       end if;
    elsif Action = "remove" then
       Remove;
