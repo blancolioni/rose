@@ -13,6 +13,10 @@ with System.Storage_Elements;
 --                                hexadecimal digits, x then y
 --     sources/<name>/longest-age the most days old that its index may
 --                                be, if it has a longest age
+--     sources/<name>/candidates  "offer" if florist may choose its
+--                                release candidates when a version
+--                                isn't named, or "never", as without
+--                                the leaf (#2085)
 --
 --  These functions check one leaf's text each, and never read the tree:
 --  florist reads it with Rose.Configuration, and they are tested on the
@@ -69,6 +73,10 @@ package Rose.Packages.Sources is
    function Longest_Age (Text : String) return Positive
      with Pre  => Is_Longest_Age (Text),
           Post => Longest_Age'Result <= Max_Longest_Age;
+
+   function Is_Candidates (Text : String) return Boolean
+   is (Text = "offer" or else Text = "never");
+   --  A source's candidates leaf: "offer" or "never"
 
    function Word_Count (Order : String) return Natural;
    --  The number of words in Order, which are separated by spaces

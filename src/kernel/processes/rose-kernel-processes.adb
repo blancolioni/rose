@@ -15,6 +15,7 @@ with Rose.Kernel.Checkpoint_Copies;
 with Rose.Kernel.Clock;
 with Rose.Kernel.Derivations;
 with Rose.Kernel.Page_Table;
+with Rose.Kernel.Processes.Checkpoint_Waits;
 with Rose.Kernel.Processes.Debug;
 with Rose.Kernel.Processes.Queue;
 with Rose.Kernel.Processes;
@@ -5346,6 +5347,10 @@ package body Rose.Kernel.Processes is
       use type Rose.Objects.Endpoint_Index;
       To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
    begin
+      if Kind = Call then
+         Checkpoint_Waits.Called (From_Process_Id, To_Process_Id);
+      end if;
+
       if (Traces (To_Process_Id, Rose.Trace_Flags.Events)
           or else Traces (From_Process_Id, Rose.Trace_Flags.Events))
         and then Endpoint /= 0

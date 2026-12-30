@@ -7,6 +7,6 @@ sudo observe ps | cat
 echo == inspect
 inspect petal | cat
 echo == sudo-inspect
-sudo observe inspect store | cat
+sudo observe inspect partition | cat
 echo == holds
 holds | cat

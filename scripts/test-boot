@@ -1200,13 +1200,13 @@ if in_section "^petal: "; then
 fi
 
 # Under sudo observe, inspect sees every process, and so every server:
-# the store's heap is served by mem. It lists every cap the store holds,
-# about 1,400 lines: on the nightly build's machine that took more than
-# 30 s to print (2026-12-28).
-echo "Inspecting the store's caps"
+# partition's block arrays are served by ata. Partition holds a few dozen
+# caps. The store held 1,600 by 2026-12-30, and printing them all
+# outgrew the section's wait on the nightly build's machine (#2459).
+echo "Inspecting partition's caps"
 check_section sudo-inspect 120
-in_section '"process_name": *"store".*"server_name": *"mem"' \
-    || { show_section; fail "sudo observe inspect did not name the store's servers"; }
+in_section '"process_name": *"partition".*"server_name": *"ata"' \
+    || { show_section; fail "sudo observe inspect did not name partition's servers"; }
 if in_section "^petal: "; then
     show_section
     fail "petal reported an error running sudo observe inspect"
@@ -2141,6 +2141,61 @@ if [ "$NETWORK_CARD" != none ]; then
             || { show_section; fail "florist did not say the source lacks a version"; }
         in_section "no source has package_source_test 9.9.9" \
             || { show_section; fail "florist did not refuse a version that no source has"; }
+        # florist chooses versions (#2085): the newest of a major, but
+        # not its release candidate, which is installed when it is
+        # named; the newest major, but not its withdrawn version, which
+        # is refused when it is named; and what a package needs, both
+        # majors of a diamond, in the order that installs what is
+        # needed first, and refuses a need that no version meets. A
+        # major that is installed isn't replaced: that is florist
+        # update (#2086).
+        check_section florist-choose-major 300
+        in_section "1.0.0 is installed: updating it to 1.1.0 comes with florist update" \
+            || { show_section; fail "florist did not refuse to replace the version of an installed major"; }
+        in_section "^chose Rose.Core.Package_Source_Test 1.1.0 from fixture" \
+            || { show_section; fail "florist did not choose the newest version of major 1"; }
+        in_section "^installed Rose.Core.Package_Source_Test 1.1.0" \
+            || { show_section; fail "florist did not install the newest version of major 1"; }
+        check_section florist-choose-candidate 240
+        in_section "^installed Rose.Core.Package_Source_Test 1.2.0-rc1" \
+            || { show_section; fail "florist did not install a release candidate that was named"; }
+        in_section "^removed Rose.Core.Package_Source_Test 1" \
+            || { show_section; fail "florist did not remove the release candidate"; }
+        check_section florist-choose-newest 180
+        in_section "Rose.Core.Package_Source_Test 2.1.0 is withdrawn: it breaks the tests" \
+            || { show_section; fail "florist did not say that the newest version is withdrawn"; }
+        in_section "^installed Rose.Core.Package_Source_Test 2.0.0" \
+            || { show_section; fail "florist did not install the newest major's newest version that isn't withdrawn"; }
+        check_section florist-choose-withdrawn 120
+        in_section "2.1.0 was withdrawn: it breaks the tests" \
+            || { show_section; fail "florist did not refuse a withdrawn version that was named"; }
+        if in_section "^installed "; then
+            show_section; fail "florist installed a withdrawn version"
+        fi
+        check_section florist-choose-needs 300
+        in_section "^florist installs, in this order:" \
+            || { show_section; fail "florist did not say what it installs for what a package needs"; }
+        for installed in "Package_Diamond_Base 1.1.0" "Package_Diamond_Base 2.0.0" \
+                         "Package_Diamond_Left 1.0.0" "Package_Diamond_Right 1.0.0" \
+                         "Package_Diamond_Top 1.0.0"; do
+            in_section "^installed Rose.Core.$installed" \
+                || { show_section; fail "florist did not install Rose.Core.$installed for what a package needs"; }
+        done
+        in_section "^Rose.Core.Package_Diamond_Base 2 2.0.0, needed by Rose.Core.Package_Diamond_Right 1" \
+            || { show_section; fail "florist list did not show both majors of a diamond"; }
+        check_section florist-choose-unmet 180
+        in_section "at least 1.5.0, and no source has it" \
+            || { show_section; fail "florist did not refuse a need that no version meets"; }
+        if in_section "^installed "; then
+            show_section; fail "florist installed something for a need that no version meets"
+        fi
+        check_section florist-choose-remove 180
+        for removed in "Package_Diamond_Top 1" "Package_Diamond_Left 1" \
+                       "Package_Diamond_Right 1" "Package_Diamond_Base 1" \
+                       "Package_Diamond_Base 2"; do
+            in_section "^removed Rose.Core.$removed" \
+                || { show_section; fail "florist did not remove Rose.Core.$removed"; }
+        done
         if [ "$ARCH" = x86_64 ]; then
             changed_reason="fixture's index 3 ha"
             older_reason="an older index of fi"
@@ -2161,7 +2216,7 @@ if [ "$NETWORK_CARD" != none ]; then
         in_section "the index of fixture is older than its longest age" \
             || { show_section; fail "an index older than the longest age was not refused"; }
         check_section florist-source-remove 120
-        in_section "^removed Rose.Core.Package_Source_Test 1" \
+        in_section "^removed Rose.Core.Package_Source_Test 2" \
             || { show_section; fail "florist did not remove the package from the source"; }
     fi
 

@@ -78,6 +78,7 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-kernel-panic.o \
 	$(BUILDDIR)/rose-kernel-physical_memory.o \
 	$(BUILDDIR)/rose-kernel-processes.o \
+	$(BUILDDIR)/rose-kernel-processes-checkpoint_waits.o \
 	$(BUILDDIR)/rose-kernel-processes-debug.o \
 	$(BUILDDIR)/rose-kernel-processes-init.o \
 	$(BUILDDIR)/rose-kernel-processes-queue.o \

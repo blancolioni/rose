@@ -44,12 +44,21 @@ section 2; #2193), and the three that test-boot gives florist (#2082,
 and, in SOURCE, what the boot tests' HTTP fixture serves as the source
 fixture (scripts/http-fixture.sh; #2390), which florist install reads:
 SOURCE/MODE/SERIES/TARGET/ for each MODE, which the fixture serves one
-at a time, with index, index.signature and the archive of
-Rose.Core.Package_Source_Test 1.0.0, which has only the file
-library/hello.txt:
+at a time, with index, index.signature and the archives that the index
+lists, each of which has only the file library/hello.txt:
 
-    good     sequence 3, which lists the archive
-    changed  sequence 3 again, with other bytes
+    good     sequence 3, which lists Rose.Core.Package_Source_Test
+             1.0.0, 1.1.0, 1.2.0-rc1, 2.0.0, and 2.1.0, withdrawn, for
+             florist's choice of a version (#2085), and the packages
+             that its choice of what a package needs installs:
+             Package_Diamond_Top 1.0.0 needs Package_Diamond_Left 1 and
+             Package_Diamond_Right 1, which need Package_Diamond_Base 1,
+             at least 1.1.0, and Package_Diamond_Base 2, which has
+             1.0.0, 1.1.0 and 2.0.0; and Package_Unmet 1.0.0 needs
+             Package_Diamond_Base 1, at least 1.5.0, which no version
+             meets (all in Rose.Core)
+    changed  sequence 3 again, with other bytes, and only
+             Rose.Core.Package_Source_Test 1.0.0, as the modes below
     older    sequence 1
     hash     sequence 4, whose hash for the archive is wrong
     stale    sequence 5, published in 2001, more than the fixture's
@@ -155,26 +164,69 @@ def write_index(directory, name, index, key):
         f.write(signature)
 
 
+# The good mode's packages (#2085): each package, its versions, the
+# reason that a withdrawn one gives, and what each version needs.
+CHOICES = (
+    (SOURCE_PACKAGE, (("1.0.0", None, ()), ("1.1.0", None, ()),
+                      ("1.2.0-rc1", None, ()), ("2.0.0", None, ()),
+                      ("2.1.0", "it breaks the tests", ()))),
+    ("Rose.Core.Package_Diamond_Base",
+     (("1.0.0", None, ()), ("1.1.0", None, ()), ("2.0.0", None, ()))),
+    ("Rose.Core.Package_Diamond_Left",
+     (("1.0.0", None, ("Rose.Core.Package_Diamond_Base:1:1.1.0",)),)),
+    ("Rose.Core.Package_Diamond_Right",
+     (("1.0.0", None, ("Rose.Core.Package_Diamond_Base:2:2.0.0",)),)),
+    ("Rose.Core.Package_Diamond_Top",
+     (("1.0.0", None, ("Rose.Core.Package_Diamond_Left:1:1.0.0",
+                       "Rose.Core.Package_Diamond_Right:1:1.0.0")),)),
+    ("Rose.Core.Package_Unmet",
+     (("1.0.0", None, ("Rose.Core.Package_Diamond_Base:1:1.5.0",)),)))
+
+
 def make_source(source, key_path, target, hello):
     """The source fixture's modes, below SOURCE (#2390)."""
     key = pf.read_key(key_path)
     series = tree_series()
+    made_dir = os.path.join(WORK, "source")
+    os.makedirs(made_dir)
+    made = {}
+    for package, versions in CHOICES:
+        for version, _, needs in versions:
+            path = os.path.join(made_dir, pf.archive_name(package, version))
+            command = [sys.executable, "./scripts/make-package", path,
+                       *DESCRIBE, "--package", package,
+                       "--version", version,
+                       "--key", key_path, "--target", target,
+                       "--file", "hello.txt=" + hello]
+            for need in needs:
+                command += ["--needs", need]
+            subprocess.run(command, check=True)
+            with open(path, "rb") as f:
+                made[(package, version)] = (
+                    path, hashlib.sha256(f.read()).hexdigest())
+
     archive = pf.archive_name(SOURCE_PACKAGE, VERSION)
-    made = os.path.join(WORK, "source", archive)
-    os.makedirs(os.path.dirname(made))
-    subprocess.run(
-        [sys.executable, "./scripts/make-package", made,
-         *DESCRIBE, "--package", SOURCE_PACKAGE, "--version", VERSION,
-         "--key", key_path, "--target", target,
-         "--file", "hello.txt=" + hello],
-        check=True)
-    with open(made, "rb") as f:
-        digest = hashlib.sha256(f.read()).hexdigest()
-    about = pf.archive_about(made, digest)
+    _, digest = made[(SOURCE_PACKAGE, VERSION)]
+    about = pf.archive_about(made[(SOURCE_PACKAGE, VERSION)][0], digest)
 
     shutil.rmtree(source, ignore_errors=True)
+    good = pf.Index("fixture", series, target, 3, "2027-01-10T00:00:00Z")
+    for package, versions in CHOICES:
+        for version, reason, _ in versions:
+            path, version_digest = made[(package, version)]
+            release = pf.Release(os.path.basename(path), version_digest)
+            if reason is not None:
+                release.withdrawn = pf.Withdrawal(None, reason)
+            good.releases[(package, version)] = release
+        good.about[package] = about
+    directory = os.path.join(source, "good", series, target)
+    os.makedirs(directory)
+    write_index(directory, "index", good, key)
+    for path, _ in made.values():
+        shutil.copyfile(path, os.path.join(directory,
+                                           os.path.basename(path)))
+
     for mode, sequence, published, listed in (
-            ("good", 3, "2027-01-10T00:00:00Z", digest),
             ("changed", 3, "2027-01-11T00:00:00Z", digest),
             ("older", 1, "2027-01-12T00:00:00Z", digest),
             ("hash", 4, "2027-01-13T00:00:00Z", "0" * 64),
@@ -186,7 +238,8 @@ def make_source(source, key_path, target, hello):
             archive, listed)
         index.about[SOURCE_PACKAGE] = about
         write_index(directory, "index", index, key)
-        shutil.copyfile(made, os.path.join(directory, archive))
+        shutil.copyfile(made[(SOURCE_PACKAGE, VERSION)][0],
+                        os.path.join(directory, archive))
 
 
 def make_indexes(directory, key_path, target):
