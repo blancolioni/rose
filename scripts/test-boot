@@ -1186,13 +1186,13 @@ if in_section "^petal: "; then
 fi
 
 # Under sudo observe, inspect sees every process, and so every server:
-# the store's heap is served by mem. It lists every cap the store holds,
-# about 1,400 lines: on the nightly build's machine that took more than
-# 30 s to print (2026-12-28).
-echo "Inspecting the store's caps"
+# partition's block arrays are served by ata. Partition holds a few dozen
+# caps. The store held 1,600 by 2026-12-30, and printing them all
+# outgrew the section's wait on the nightly build's machine (#2459).
+echo "Inspecting partition's caps"
 check_section sudo-inspect 120
-in_section '"process_name": *"store".*"server_name": *"mem"' \
-    || { show_section; fail "sudo observe inspect did not name the store's servers"; }
+in_section '"process_name": *"partition".*"server_name": *"ata"' \
+    || { show_section; fail "sudo observe inspect did not name partition's servers"; }
 if in_section "^petal: "; then
     show_section
     fail "petal reported an error running sudo observe inspect"
