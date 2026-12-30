@@ -10,7 +10,8 @@
 #   1. logs in, waits for a checkpoint, and stops the machine;
 #   2. finds the session restored, and the console locked: a wrong
 #      password doesn't unlock it, and the user's does, which shows the
-#      session's screen again. Petal runs a command, and nothing launched
+#      session's screen again, with petal's prompt. Petal runs a command,
+#      and nothing launched
 #      petal, or login but the lock's. It logs out, which brings back
 #      login: the console supervisor launches it. It waits for a
 #      checkpoint at the login prompt, and stops the machine;
@@ -73,8 +74,20 @@ fi
 send_line "not the password"
 wait_for "Wrong password" 30 || fail "the lock took a wrong password"
 send_line "$first_password"
-wait_for "^first boot" 30 \
-    || fail "the unlock did not show the session's screen"
+# The session's screen comes back with what the restore printed on it
+# while it was locked, which can push the first boot's lines off the top
+# (#2051, #2434). So the unlock is the lock prompt going, and the
+# session's screen is petal's prompt, which Return asks for again, as
+# log_in does.
+waited=0
+while screen | grep -q "console is locked"; do
+    [ $waited -lt 30 ] || fail "the password did not unlock the console"
+    sleep 1
+    waited=$((waited + 1))
+done
+sleep 1
+press ret
+wait_for "petal>" 30 || fail "the unlock did not show the session's screen"
 send_line "echo second boot"
 wait_for "^second boot" 60 || fail "the restored session does not run commands"
 [ "$(count_serial "create process [0-9]*/petal")" -eq 0 ] \
