@@ -1,3 +1,4 @@
+with Rose.Trace_Flags;
 with Rose.Kernel.Capabilities.Account;
 with Rose.Kernel.Capabilities.Arch;
 with Rose.Kernel.Capabilities.Boot;
@@ -63,7 +64,9 @@ package body Rose.Kernel.Capabilities is
    is
       package Handlers renames Rose.Kernel.Capabilities;
    begin
-      if Log_Invocation then
+      if Rose.Kernel.Processes.Traces
+        (Rose.Kernel.Processes.Current_Process_Id, Rose.Trace_Flags.Calls)
+      then
          Rose.Kernel.Debug.Put_Call
            ("invoke", Cap, Params.all);
       end if;

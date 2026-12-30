@@ -23,6 +23,7 @@ with Rose.Kernel.Heap;
 
 with Rose.Kernel.Panic;
 with Rose.Invocation.Trace;
+with Rose.Trace_Flags;
 
 with Rose.Arch;
 
@@ -164,6 +165,11 @@ package body Rose.Kernel.Processes is
    --  The account that Pid's calls and faults carry, and that a process it
    --  creates is charged to: the one it serves, if any, or else the one it
    --  is charged to (ADR 0081, sections 2 and 3).
+
+   function Child_Trace (Pid : Process_Id) return Rose.Words.Word_8;
+   --  The trace flags that a process created by Pid starts with: Pid's,
+   --  if they include Children, or else those that the call Pid serves
+   --  passes on, which may be none (ADR 0083, section 1).
 
    procedure Serve
      (Pid      : Process_Id;
@@ -808,7 +814,7 @@ package body Rose.Kernel.Processes is
       begin
          Writable := False;
 
-         if Log_Page_Faults and then Trace (Pid) then
+         if Traces (Pid, Rose.Trace_Flags.Page_Faults) then
             Debug.Put (Pid);
             Rose.Boot.Console.Put (": reply held for page ");
             Rose.Boot.Console.Put (Rose.Words.Word (Page) * 4096);
@@ -929,6 +935,19 @@ package body Rose.Kernel.Processes is
       Make_Written (Directory, Virtual_Page);
       return True;
    end Checkpoint_Write;
+
+   -----------------
+   -- Child_Trace --
+   -----------------
+
+   function Child_Trace (Pid : Process_Id) return Rose.Words.Word_8 is
+      use type Rose.Words.Word_8;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      return (if (P.Trace_Flags and Rose.Trace_Flags.Children) /= 0
+              then P.Trace_Flags
+              else P.Serving_Trace);
+   end Child_Trace;
 
    --------------
    -- Copy_Cap --
@@ -1162,6 +1181,8 @@ package body Rose.Kernel.Processes is
       Proc.Queued_Account := Rose.Kernel.Accounts.No_Account;
       Proc.Charging := False;
       Proc.Charged_Before := Rose.Kernel.Accounts.No_Account;
+      Proc.Trace_Flags := 0;
+      Proc.Serving_Trace := 0;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
@@ -1260,13 +1281,9 @@ package body Rose.Kernel.Processes is
          use type Rose.Objects.Object_Id;
       begin
          if Proc.Oid = Trace_Object_Id then
-            Proc.Flags (Trace) := True;
+            Proc.Trace_Flags := Rose.Trace_Flags.All_But_Children;
          end if;
       end;
-
-      --  if Pid = 19 or else Pid = 20 or else Pid = 22 then
-      --     Proc.Flags (Trace) := True;
-      --  end if;
 
    end Create_Process_Table_Entry;
 
@@ -1812,7 +1829,7 @@ package body Rose.Kernel.Processes is
       use type Rose.Words.Word;
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
-      if Log_Page_Faults and then Trace (Pid) then
+      if Traces (Pid, Rose.Trace_Flags.Page_Faults) then
          Debug.Put (Pid);
          Rose.Boot.Console.Put (": call faults on buffer page ");
          Rose.Boot.Console.Put (Rose.Words.Word (Virtual_Page) * 4096);
@@ -2074,7 +2091,7 @@ package body Rose.Kernel.Processes is
             Addr    => Virtual_Address);
       end if;
 
-      if Log_Page_Faults and then Trace (Current_Process_Id) then
+      if Traces (Current_Process_Id, Rose.Trace_Flags.Page_Faults) then
          Rose.Boot.Console.Put ("page-fault: ");
          Rose.Boot.Console.Put ("pid ");
          Rose.Boot.Console.Put (Rose.Words.Word_8 (Current_Process_Id));
@@ -2752,6 +2769,20 @@ package body Rose.Kernel.Processes is
          Rose.Words.Word (Child), Rose.Words.Word (Creator));
    end Inherit_Account;
 
+   -------------------
+   -- Inherit_Trace --
+   -------------------
+
+   procedure Inherit_Trace
+     (Child   : Process_Id;
+      Creator : Process_Id)
+   is
+      use type Rose.Words.Word_8;
+      P : Kernel_Process_Entry renames Entry_Of (Child).all;
+   begin
+      P.Trace_Flags := P.Trace_Flags or Child_Trace (Creator);
+   end Inherit_Trace;
+
    ----------------------------
    -- Is_Blocked_On_Endpoint --
    ----------------------------
@@ -3205,7 +3236,7 @@ package body Rose.Kernel.Processes is
    is
       P : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
-      if Trace_Launch then
+      if Traces (Process, Rose.Trace_Flags.Events) then
          Debug.Put (Process);
          Rose.Boot.Console.Put (": trace: exit; page faults since created: ");
          Rose.Boot.Console.Put (Current_Page_Fault_Count - P.Faults_At_Create);
@@ -4830,7 +4861,9 @@ package body Rose.Kernel.Processes is
 
       Set_Current_State (To_Process_Id, Ready);
 
-      if Trace (To_Process_Id) then
+      if Traces (To_Process_Id, Rose.Trace_Flags.Calls)
+        or else Traces (From_Process_Id, Rose.Trace_Flags.Calls)
+      then
          Debug.Put (From_Process_Id);
          Rose.Boot.Console.Put (" -> ");
          Debug.Put (To_Process_Id);
@@ -5053,7 +5086,7 @@ package body Rose.Kernel.Processes is
    is
       To   : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
-      if To.Flags (Trace) then
+      if Traces (Process, Rose.Trace_Flags.Calls) then
          Debug.Put (Process);
          Rose.Boot.Console.Put (": sending queued message");
          Rose.Boot.Console.Put (": cap=");
@@ -5182,7 +5215,7 @@ package body Rose.Kernel.Processes is
       end if;
       To.Orphan_Reply_Count := 0;
 
-      if To.Flags (Trace) then
+      if Traces (Process, Rose.Trace_Flags.Calls) then
          Debug.Put (Process);
          Rose.Boot.Console.Put_Line (": sending restore notice");
       end if;
@@ -5276,7 +5309,7 @@ package body Rose.Kernel.Processes is
                          others => <>),
                     others  => <>);
    begin
-      if To.Flags (Trace) then
+      if Traces (Process, Rose.Trace_Flags.Calls) then
          Debug.Put (Process);
          Rose.Boot.Console.Put_Line (": sending signals");
       end if;
@@ -5313,7 +5346,8 @@ package body Rose.Kernel.Processes is
       use type Rose.Objects.Endpoint_Index;
       To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
    begin
-      if Trace_Launch
+      if (Traces (To_Process_Id, Rose.Trace_Flags.Events)
+          or else Traces (From_Process_Id, Rose.Trace_Flags.Events))
         and then Endpoint /= 0
         and then Endpoint = To.Command_Endpoint
       then
@@ -5378,7 +5412,9 @@ package body Rose.Kernel.Processes is
                To.Queued_Account := Call_Account;
                To.Flags (Message_Queued) := True;
 
-               if To.Flags (Trace) then
+               if Traces (To_Process_Id, Rose.Trace_Flags.Calls)
+                 or else Traces (From_Process_Id, Rose.Trace_Flags.Calls)
+               then
                   Debug.Put (To_Process_Id);
                   Rose.Boot.Console.Put_Line (": message queued");
                   Rose.Invocation.Trace.Put (To.Queued_Params, True);
@@ -5480,6 +5516,14 @@ package body Rose.Kernel.Processes is
       P.Serving_Account := Account;
       P.Serving_Endpoint :=
         (if Account = Rose.Kernel.Accounts.No_Account then 0 else Endpoint);
+
+      --  A process that it creates while it serves the call is traced as
+      --  the caller's children are (ADR 0083, section 1).
+
+      P.Serving_Trace :=
+        (if Caller /= Null_Process_Id and then Is_Valid_Process_Id (Caller)
+         then Child_Trace (Caller)
+         else 0);
 
       Rose.Kernel.Accounts.Trace_Serve
         (Account  => Account,
@@ -5672,6 +5716,20 @@ package body Rose.Kernel.Processes is
       end if;
    end Set_Receive_Cap;
 
+   ---------------------
+   -- Set_Trace_Flags --
+   ---------------------
+
+   procedure Set_Trace_Flags
+     (Process : Process_Id;
+      Flags   : Rose.Words.Word)
+   is
+      use type Rose.Words.Word;
+   begin
+      Entry_Of (Process).Trace_Flags :=
+        Rose.Words.Word_8 (Flags and Rose.Trace_Flags.All_Flags);
+   end Set_Trace_Flags;
+
    -----------------
    -- Share_Pages --
    -----------------
@@ -5719,8 +5777,8 @@ package body Rose.Kernel.Processes is
                User          => True);
 
             if Log_Shared_Buffers
-              or else (Entry_Of (From_Process).Flags (Trace)
-                       and then Entry_Of (To_Process).Flags (Trace))
+              or else (Traces (From_Process, Rose.Trace_Flags.Calls)
+                       and then Traces (To_Process, Rose.Trace_Flags.Calls))
             then
                Debug.Put (From_Process);
                Rose.Boot.Console.Put (": share page with ");
@@ -5832,15 +5890,6 @@ package body Rose.Kernel.Processes is
       Rose.Kernel.Processes.Queue.Queue_Process (Process);
    end Start_Process;
 
-   -----------------
-   -- Start_Trace --
-   -----------------
-
-   procedure Start_Trace (Process : Process_Id) is
-   begin
-      Entry_Of (Process).Flags (Trace) := True;
-   end Start_Trace;
-
    -------------------
    -- Stop_Charging --
    -------------------
@@ -5863,15 +5912,6 @@ package body Rose.Kernel.Processes is
    begin
       Serve (Pid, Rose.Kernel.Accounts.No_Account, 0);
    end Stop_Serving;
-
-   ----------------
-   -- Stop_Trace --
-   ----------------
-
-   procedure Stop_Trace (Process : Process_Id) is
-   begin
-      Entry_Of (Process).Flags (Trace) := False;
-   end Stop_Trace;
 
    --------------------
    -- Swap_Processes --
@@ -6625,6 +6665,40 @@ package body Rose.Kernel.Processes is
       return Null_Process_Id;
    end To_Process_Id;
 
+   -----------------
+   -- Trace_Flags --
+   -----------------
+
+   function Trace_Flags (Process : Process_Id) return Rose.Words.Word is
+   begin
+      return Rose.Words.Word (Entry_Of (Process).Trace_Flags);
+   end Trace_Flags;
+
+   ------------
+   -- Traces --
+   ------------
+
+   function Traces
+     (Process : Process_Id;
+      Flag    : Rose.Words.Word)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Global : constant Boolean :=
+                 (case Flag is
+                     when Rose.Trace_Flags.Calls       => Log_Invocation,
+                     when Rose.Trace_Flags.Replies     => Log_Reply,
+                     when Rose.Trace_Flags.Page_Faults => Log_Page_Faults,
+                     when Rose.Trace_Flags.Port_IO     => Log_Port_IO,
+                     when Rose.Trace_Flags.Events      => Trace_Launch,
+                     when others                       => False);
+   begin
+      return Global
+        or else (Is_Valid_Process_Id (Process)
+                 and then (Rose.Words.Word (Entry_Of (Process).Trace_Flags)
+                           and Flag) /= 0);
+   end Traces;
+
    ----------------------
    -- Unblock_And_Send --
    ----------------------
@@ -6671,7 +6745,7 @@ package body Rose.Kernel.Processes is
                      else not Is_Open_Call (To_Pid, Rec.Call))
          then
             if Log_Shared_Buffers
-              or else P.Flags (Trace)
+              or else Traces (From_Pid, Rose.Trace_Flags.Calls)
             then
                Debug.Put (From_Pid);
                Rose.Boot.Console.Put (" -> ");
@@ -6919,7 +6993,9 @@ package body Rose.Kernel.Processes is
       use type Rose.Invocation.Invocation_Error;
       W : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
-      if Trace_Launch or else W.Flags (Trace) then
+      if Traces (Pid, Rose.Trace_Flags.Events)
+        or else Traces (Pid, Rose.Trace_Flags.Calls)
+      then
          Debug.Put (Pid);
          Rose.Boot.Console.Put_Line
            (if Error = Rose.Invocation.Interrupted

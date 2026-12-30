@@ -31,7 +31,10 @@ package Rose.Kernel.Capabilities.Meta is
    Ignore_Signal_Operation         : constant := 2;
    Receive_On_Caps                 : constant Endpoint_Index := 16;
    Receive_On_Any_Cap              : constant Endpoint_Index := 17;
-   Enable_Kernel_Debug             : constant Endpoint_Index := 28;
+   --  Endpoint 28 was Enable_Kernel_Debug, which switched the logging of
+   --  every call and reply on or off for the whole system. It is retired
+   --  (ADR 0083, section 5): it fails as an unknown endpoint does, and
+   --  trace flags, set through the kernel cap Process_Trace, replace it.
    Rescind_Cap                     : constant Endpoint_Index := 29;
    Delete_Cap                      : constant Endpoint_Index := 30;
    Exit_Process                    : constant Endpoint_Index := 31;

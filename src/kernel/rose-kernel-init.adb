@@ -102,6 +102,9 @@ package body Rose.Kernel.Init is
       Log_Port_IO :=
         Rose.Kernel.Command_Line.Have_Argument ("log-port-io");
 
+      Log_Page_Faults :=
+        Rose.Kernel.Command_Line.Have_Argument ("log-page-faults");
+
       Trace_Launch :=
         Rose.Kernel.Command_Line.Have_Argument ("trace-launch");
 

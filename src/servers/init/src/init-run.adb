@@ -891,6 +891,16 @@ package body Init.Run is
               (Console_Stream_Cap, "init: accounting test failed" & NL);
          end if;
 
+         --  Trace flags, set while the system runs (ADR 0083; #2426).
+
+         if not Init.Self_Tests.Trace_Test
+           (Find_Cap        => Find_Cap,
+            Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: trace test failed" & NL);
+         end if;
+
          --  A persistent holder of bytes from the random driver, which
          --  says after a restore whether the driver refused to read until
          --  it was seeded again, and whether its bytes differ (#1877).

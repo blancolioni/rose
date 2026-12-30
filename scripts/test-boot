@@ -151,6 +151,20 @@ fi
 grep -q "accounting test: a released account can't be charged: ok" \
     "$CONSOLE" || fail "init's accounting test did not finish"
 
+# Init traces itself with calls and children, through the kernel's
+# Process_Trace, while it launches echo (ADR 0083; #2426). echo starts
+# with init's flags, since exec creates it while serving init's call, so
+# the kernel logs echo's calls to the serial port.
+grep "trace test:" "$CONSOLE" | tail -1
+if grep -q "trace test: .*: FAIL" "$CONSOLE"; then
+    grep "trace test: .*: FAIL" "$CONSOLE"
+    fail "init's trace test failed"
+fi
+grep -q "trace test: a process that doesn't exist is refused: ok" \
+    "$CONSOLE" || fail "init's trace test did not finish"
+grep -a -q "[0-9]/echo\[[A-Z]*\]: invoke:" "$WORK/serial" \
+    || fail "echo did not start with init's trace flags"
+
 # Init checks the system's packages against the registry during the
 # install (ADR 0077, section 2; #2192), and installs the test package, and
 # refuses broken copies of it (#2193).

@@ -184,6 +184,14 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  all the kernel's accounts are in use. This is the role
    --  Processes.Accounting_Service, which init gives the supervisor.
 
+   Process_Trace_Endpoint : constant Rose.Objects.Endpoint_Index := 35;
+   --  Set the trace flags (Rose.Trace_Flags) of the process whose object
+   --  id is data word 0 to data word 1, and reply with its flags before
+   --  that, or, sent one word, reply with its flags. Fail with
+   --  Invalid_Object if there is no such process, and with Request_Error
+   --  for no words, or for a bit that isn't a flag (ADR 0083, section 2;
+   --  #2426). Only init has this cap, for the observe server.
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);
