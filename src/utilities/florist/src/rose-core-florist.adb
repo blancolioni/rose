@@ -1,25 +1,38 @@
 with Ada.Characters.Handling;
+with Ada.Directories;
 with Ada.Exceptions;
-with Ada.Streams;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Ada.Unchecked_Deallocation;
 
 with System.Storage_Elements;
 
 with DCF.Streams;
 with Zip_Trees;
 
+with Florist_Build;
+
 with Rose.Capabilities;
+with Rose.Clock.Calendar;
 with Rose.Command_Line;
 with Rose.Command_Signatures;
 with Rose.Configuration;
 with Rose.Crypto.SHA_256;
 with Rose.Find_Elf_Section;
+with Rose.Interface_Level;
+with Rose.Packages.Index_Checks;
+with Rose.Packages.Indexes;
 with Rose.Packages.Manifests;
+with Rose.Packages.Requests;
 with Rose.Packages.Signatures;
 with Rose.Packages.Sources;
 with Rose.Packages.Versions;
+with Rose.Paths;
 
+with Rose.Interfaces.Files.Scheme;
+with Rose.Interfaces.Objects;
+with Rose.Interfaces.Streams.Readable;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 
 procedure Rose.Core.Florist
@@ -29,6 +42,14 @@ procedure Rose.Core.Florist
      Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
    Package_Library         : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class;
+   Http_Service            : in out
+     Rose.Interfaces.Network.Http.Http_Object'Class;
+   Remote_Hosts_Service    : in out
+     Rose.Interfaces.Network.Remote_Hosts.Remote_Hosts_Object'Class;
+   Resolver_Service        : in out
+     Rose.Interfaces.Network.Resolver.Resolver_Object'Class;
+   Clock_Service           : in out
+     Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Action                  : String;
    Name                    : String := "";
    Archive                 : in out
@@ -38,12 +59,19 @@ procedure Rose.Core.Florist
      Rose.Interfaces.Streams.Reader.Reader_Object'Class)
 is
 
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Rose.Clock
+   --  (#1455).
+
    use Ada.Strings.Unbounded;
    use type Ada.Streams.Stream_Element_Offset;
+   use type System.Storage_Elements.Storage_Array;
    use type System.Storage_Elements.Storage_Offset;
    use type Rose.Capabilities.Capability;
    use type Zip_Trees.Node_Id;
 
+   package Index_Checks renames Rose.Packages.Index_Checks;
+   package Indexes renames Rose.Packages.Indexes;
    package Manifests renames Rose.Packages.Manifests;
    package Package_Signatures renames Rose.Packages.Signatures;
    package Sources renames Rose.Packages.Sources;
@@ -69,6 +97,31 @@ is
    --  The user's own, in the package state, where a package's
    --  settings are overridden (ADR 0042, section 7).
 
+   Max_Sources : constant := 16;
+   Max_Keys    : constant := 8;
+   --  The most sources that florist installs from, and the most keys of
+   --  one source that it verifies an index with.
+
+   type Source_Record is
+      record
+         Name        : Unbounded_String;
+         Url         : Unbounded_String;
+         Owner       : Unbounded_String;
+         Keys        : Package_Signatures.Trusted_Key_Array (1 .. Max_Keys);
+         Key_Count   : Natural := 0;
+         Longest_Age : Natural := 0;
+      end record;
+   --  A well-formed source: its name, its url, whose it is, "system" or
+   --  "user", its keys, and its longest age in days, or 0 if it gives
+   --  none.
+
+   type Source_Array is array (1 .. Max_Sources) of Source_Record;
+
+   Found       : Source_Array;
+   Found_Count : Natural := 0;
+   --  The sources that Read_Sources found, in the order that florist
+   --  reads them.
+
    type Installed_Record is
       record
          Name    : Unbounded_String;
@@ -82,8 +135,16 @@ is
      with No_Return;
    --  Fail the command with Message, which the shell shows.
 
-   procedure Install;
-   --  florist install --archive ARCHIVE.
+   procedure Install
+     (From : in out Rose.Interfaces.Files.File.File_Object'Class);
+   --  Install the package whose archive is From: florist install
+   --  --archive ARCHIVE, and the archive that florist install NAME
+   --  downloads.
+
+   procedure Install_By_Name;
+   --  florist install [SOURCE:]NAME@VERSION: find the version in the
+   --  sources' indexes, download its archive into the cache, and install
+   --  it (ADR 0077, section 7; #2390).
 
    function Installed return Installed_Array;
    --  The packages that the system's layer has, in its order.
@@ -91,8 +152,6 @@ is
    procedure List;
    --  florist list.
 
-   procedure List_Sources;
-   --  florist sources: the system's sources, then the user's.
 
    function Lower (Text : String) return String
      renames Ada.Characters.Handling.To_Lower;
@@ -100,6 +159,11 @@ is
    function Needed_By (Package_Name, Major : String) return String;
    --  The packages that need Package_Name in Major, as "A 1, B 2", or ""
    --  if none do.
+
+   procedure Read_Sources (Show : Boolean);
+   --  Read the system's sources, then the user's, into Found. If Show,
+   --  write each one, as florist sources does. A source that isn't well
+   --  formed is named and skipped either way.
 
    procedure Remove;
    --  florist remove NAME[@MAJOR].
@@ -117,7 +181,9 @@ is
    -- Install --
    -------------
 
-   procedure Install is
+   procedure Install
+     (From : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
 
       Archive_Bytes : Bytes_Access;
       Stream        : DCF.Streams.Zipstream_Class_Access;
@@ -135,7 +201,7 @@ is
       --  The archive's entry Path, as text, or "" if it has none.
 
       procedure Read_Archive;
-      --  Read Archive into Archive_Bytes, and load Tree from them.
+      --  Read From into Archive_Bytes, and load Tree from them.
 
       procedure Show_Command (Command : String);
       --  Write what the command Command can reach: its arguments, its
@@ -249,9 +315,9 @@ is
 
       procedure Read_Archive is
          Size   : constant Ada.Streams.Stream_Element_Offset :=
-           Ada.Streams.Stream_Element_Offset (Archive.Size);
+           Ada.Streams.Stream_Element_Offset (From.Size);
          Reader : Rose.Interfaces.Streams.Releasable_Reader
-           .Releasable_Reader_Object'Class := Archive.Open_Reader;
+           .Releasable_Reader_Object'Class := From.Open_Reader;
          Next   : Ada.Streams.Stream_Element_Offset := 1;
          Last   : Ada.Streams.Stream_Element_Offset;
       begin
@@ -430,15 +496,6 @@ is
       end Show_Command;
 
    begin
-      if Archive.File_Cap = Rose.Capabilities.Null_Capability then
-         if Name /= "" then
-            Fail ("give the archive with --archive: florist install "
-                  & "--archive " & Name
-                  & " (installing by name comes with #2085)");
-         end if;
-         Fail ("no archive: give it with --archive PATH");
-      end if;
-
       Read_Archive;
 
       declare
@@ -528,7 +585,7 @@ is
             end if;
 
             begin
-               System_Packages_Service.Install (Archive);
+               System_Packages_Service.Install (From);
             exception
                when E : others =>
                   Fail ("the packages server refused "
@@ -541,6 +598,606 @@ is
          end;
       end;
    end Install;
+
+   ---------------------
+   -- Install_By_Name --
+   ---------------------
+
+   procedure Install_By_Name is
+
+      package Requests renames Rose.Packages.Requests;
+      use type Requests.Wanted_Kind;
+
+      Max_Download : constant := 64 * 1024 * 1024;
+      --  The most bytes that florist reads from a URL, an index or an
+      --  archive.
+
+      function Image (Value : Natural) return String;
+      --  Value in decimal, with no space before it.
+
+      function Series return String;
+      --  The running series, whose index florist reads.
+
+      Target : constant String := Florist_Build.Target;
+      --  The target that florist was built for, whose index it reads.
+
+      function Base_Url (Source : Source_Record) return String;
+      --  Where Source's files for this series and target are: its url,
+      --  then SERIES/TARGET/.
+
+      function Cache_File
+        (Name : String)
+         return Rose.Interfaces.Files.File.File_Object'Class;
+      --  The file Name in //cache, to hand to the packages server.
+
+      procedure Check_Record
+        (Source     : Source_Record;
+         Item       : Indexes.Index;
+         Cache_Name : String;
+         Digest     : Rose.Crypto.SHA_256.Digest);
+      --  Check Item, Source's index, whose SHA-256 is Digest, against the
+      --  record of the highest index read from Source, and advance it:
+      --  the packages server keeps the system's sources' records, and
+      --  checks the copy in //cache under Cache_Name; a user's own are in
+      --  //state/florist/sources. Fails if Item is older than the record,
+      --  or has its sequence number and other bytes.
+
+      function Fetch (Url : String) return Bytes_Access;
+      --  What Url reads as, over http. Fails if it can't be read.
+
+      function Hash
+        (Bytes : Ada.Streams.Stream_Element_Array)
+         return Rose.Crypto.SHA_256.Digest;
+
+      procedure Install_From
+        (Source   : Source_Record;
+         Item     : Indexes.Index;
+         Position : Positive);
+      --  Download the archive of the version at Position in Item,
+      --  Source's index, into the cache, check it against the index's
+      --  hash, and install it.
+
+      function Read_File (Path : String) return String;
+      --  The bytes of the file Path, as text.
+
+      function Read_Index
+        (Source     : Source_Record;
+         Cache_Name : String)
+         return Indexes.Index;
+      --  Read Source's index for this series and target into the cache,
+      --  as Cache_Name.index and Cache_Name.signature, verify it, check
+      --  its age and its sequence number, and return it.
+
+      function Text_Of (Bytes : Ada.Streams.Stream_Element_Array)
+                        return String;
+
+      procedure Write_File
+        (Path  : String;
+         Bytes : Ada.Streams.Stream_Element_Array);
+      --  Make the file Path, with Bytes. Fails if it can't be written.
+
+      --------------
+      -- Base_Url --
+      --------------
+
+      function Base_Url (Source : Source_Record) return String is
+         Url : constant String := To_String (Source.Url);
+      begin
+         return Url & (if Url (Url'Last) = '/' then "" else "/")
+           & Series & "/" & Target & "/";
+      end Base_Url;
+
+      ----------------
+      -- Cache_File --
+      ----------------
+
+      function Cache_File
+        (Name : String)
+         return Rose.Interfaces.Files.File.File_Object'Class
+      is
+         Where : Rose.Paths.Location;
+      begin
+         Rose.Paths.Find ("//cache/" & Name, Where);
+         declare
+            Directory : constant not null access
+              Rose.Interfaces.Files.Directory.Directory_Object'Class :=
+                Rose.Paths.Directory (Where);
+            Index     : constant Natural :=
+              Directory.Find_Entry (Rose.Paths.Entry_Name (Where));
+         begin
+            if Index = 0 then
+               Rose.Paths.Release (Where);
+               Fail ("//cache/" & Name & " isn't there");
+            end if;
+            return File : constant Rose.Interfaces.Files.File
+              .File_Object'Class := Directory.Get_Ordinary_File (Index)
+            do
+               Rose.Paths.Release (Where);
+            end return;
+         end;
+      end Cache_File;
+
+      ------------------
+      -- Check_Record --
+      ------------------
+
+      procedure Check_Record
+        (Source     : Source_Record;
+         Item       : Indexes.Index;
+         Cache_Name : String;
+         Digest     : Rose.Crypto.SHA_256.Digest)
+      is
+         Name     : constant String := To_String (Source.Name);
+         Sequence : constant String := Indexes.Sequence (Item);
+      begin
+         if To_String (Source.Owner) = "system" then
+            declare
+               Index_File     : Rose.Interfaces.Files.File
+                 .File_Object'Class := Cache_File (Cache_Name & ".index");
+               Signature_File : Rose.Interfaces.Files.File
+                 .File_Object'Class :=
+                   Cache_File (Cache_Name & ".signature");
+            begin
+               System_Packages_Service.Check_Index
+                 (Index_File, Signature_File);
+            exception
+               when E : others =>
+                  Fail ("the packages server refused the index of "
+                        & Name & ": "
+                        & Ada.Exceptions.Exception_Message (E));
+            end;
+            return;
+         end if;
+
+         declare
+            Directory : constant String := "//state/florist/sources/" & Name;
+            Path      : constant String :=
+              Directory & "/" & Series & "-" & Target;
+            Recorded  : constant String :=
+              (if Ada.Directories.Exists (Path) then Read_File (Path)
+               else "");
+         begin
+            if Recorded /= "" and then not Index_Checks.Is_Record (Recorded)
+            then
+               Fail (Path & " isn't the record of an index: delete it to "
+                     & "start again");
+            end if;
+
+            case Index_Checks.Check_Sequence (Recorded, Sequence, Digest) is
+               when Index_Checks.First_Index | Index_Checks.Newer_Index =>
+                  declare
+                     Text  : constant String :=
+                       Index_Checks.Record_Text (Sequence, Digest);
+                     Bytes : Ada.Streams.Stream_Element_Array
+                       (1 .. Text'Length);
+                  begin
+                     for I in Bytes'Range loop
+                        Bytes (I) := Character'Pos
+                          (Text (Text'First + Natural (I) - 1));
+                     end loop;
+                     begin
+                        Ada.Directories.Create_Path (Directory);
+                     exception
+                        when E : others =>
+                           Fail ("can't make " & Directory & ": "
+                                 & Ada.Exceptions.Exception_Message (E));
+                     end;
+                     Write_File (Path, Bytes);
+                  end;
+               when Index_Checks.Same_Index =>
+                  null;
+               when Index_Checks.Older_Index =>
+                  Fail ("an older index of " & Name & ": sequence "
+                        & Sequence & ", and "
+                        & Index_Checks.Record_Sequence (Recorded)
+                        & " has been read");
+               when Index_Checks.Changed_Index =>
+                  Fail (Name & "'s index " & Sequence
+                        & " has changed since it was read");
+            end case;
+         end;
+      end Check_Record;
+
+      -----------
+      -- Fetch --
+      -----------
+
+      function Fetch (Url : String) return Bytes_Access is
+
+         procedure Free is
+           new Ada.Unchecked_Deallocation
+             (Ada.Streams.Stream_Element_Array, Bytes_Access);
+
+         Buffer : Bytes_Access :=
+           new Ada.Streams.Stream_Element_Array (1 .. Read_Size);
+         Count  : Ada.Streams.Stream_Element_Offset := 0;
+
+      begin
+         declare
+            Scheme   : Rose.Interfaces.Files.Scheme.Scheme_Object'Class :=
+              Http_Service.Get_Scheme
+                (Remote_Hosts_Service, Resolver_Service);
+            Readable : Rose.Interfaces.Streams.Readable
+              .Readable_Object'Class := Scheme.Get_Readable (Url);
+            Reader   : Rose.Interfaces.Streams.Releasable_Reader
+              .Releasable_Reader_Object'Class := Readable.Open_Reader;
+            Last     : Ada.Streams.Stream_Element_Offset;
+         begin
+            loop
+               if Count = Buffer'Last then
+                  if Buffer'Length >= Max_Download then
+                     Reader.Release;
+                     Fail (Url & " is longer than" & Max_Download'Image
+                           & " bytes");
+                  end if;
+                  declare
+                     Larger : constant Bytes_Access :=
+                       new Ada.Streams.Stream_Element_Array
+                         (1 .. 2 * Buffer'Length);
+                  begin
+                     Larger (1 .. Count) := Buffer.all;
+                     Free (Buffer);
+                     Buffer := Larger;
+                  end;
+               end if;
+               Reader.Read
+                 (Buffer (Count + 1 .. Ada.Streams.Stream_Element_Offset'Min
+                            (Buffer'Last, Count + Read_Size)),
+                  Last);
+               exit when Last <= Count;
+               Count := Last;
+            end loop;
+            Reader.Release;
+         end;
+
+         return Result : constant Bytes_Access :=
+           new Ada.Streams.Stream_Element_Array'(Buffer (1 .. Count))
+         do
+            Free (Buffer);
+         end return;
+      exception
+         when E : Rose.Interfaces.Objects.Invocation_Error
+            | Constraint_Error =>
+            Fail ("can't read " & Url & ": "
+                  & Ada.Exceptions.Exception_Message (E));
+      end Fetch;
+
+      ----------
+      -- Hash --
+      ----------
+
+      function Hash
+        (Bytes : Ada.Streams.Stream_Element_Array)
+         return Rose.Crypto.SHA_256.Digest
+      is
+         State  : Rose.Crypto.SHA_256.Context;
+         Result : Rose.Crypto.SHA_256.Digest;
+         Next   : Ada.Streams.Stream_Element_Offset := Bytes'First;
+      begin
+         Rose.Crypto.SHA_256.Initialize (State);
+         while Next <= Bytes'Last loop
+            declare
+               Last  : constant Ada.Streams.Stream_Element_Offset :=
+                 Ada.Streams.Stream_Element_Offset'Min
+                   (Bytes'Last, Next + Read_Size - 1);
+               Chunk : System.Storage_Elements.Storage_Array
+                 (1 .. System.Storage_Elements.Storage_Offset
+                         (Last - Next + 1));
+            begin
+               for I in Chunk'Range loop
+                  Chunk (I) := System.Storage_Elements.Storage_Element
+                    (Bytes (Next + Ada.Streams.Stream_Element_Offset
+                              (I - 1)));
+               end loop;
+               Rose.Crypto.SHA_256.Update (State, Chunk);
+               Next := Last + 1;
+            end;
+         end loop;
+         Rose.Crypto.SHA_256.Finish (State, Result);
+         return Result;
+      end Hash;
+
+      -----------
+      -- Image --
+      -----------
+
+      function Image (Value : Natural) return String is
+         Text : constant String := Natural'Image (Value);
+      begin
+         return Text (Text'First + 1 .. Text'Last);
+      end Image;
+
+      ------------------
+      -- Install_From --
+      ------------------
+
+      procedure Install_From
+        (Source   : Source_Record;
+         Item     : Indexes.Index;
+         Position : Positive)
+      is
+         Package_Name : constant String :=
+           Indexes.Package_Name (Item, Position);
+         Version      : constant String := Indexes.Version (Item, Position);
+         Archive_Name : constant String := Indexes.Archive (Item, Position);
+         Cache_Name   : constant String :=
+           To_String (Source.Name) & "-" & Archive_Name;
+      begin
+         if Indexes.Is_Withdrawn (Item, Position) then
+            Fail (Package_Name & " " & Version & " was withdrawn: "
+                  & Indexes.Reason (Item, Position)
+                  & (if Indexes.Replacement (Item, Position) = ""
+                     then ""
+                     else "; " & Indexes.Replacement (Item, Position)
+                     & " replaces it"));
+         end if;
+
+         declare
+            Bytes : constant Bytes_Access :=
+              Fetch (Base_Url (Source) & Archive_Name);
+         begin
+            if Hash (Bytes.all) /= Indexes.Archive_Hash (Item, Position) then
+               Fail ("the archive of " & Package_Name & " " & Version
+                     & " isn't the one that the index of "
+                     & To_String (Source.Name) & " names: its hash differs");
+            end if;
+            Write_File ("//cache/" & Cache_Name, Bytes.all);
+         end;
+
+         declare
+            Archive_File : Rose.Interfaces.Files.File.File_Object'Class :=
+              Cache_File (Cache_Name);
+         begin
+            Install (Archive_File);
+         end;
+      end Install_From;
+
+      ---------------
+      -- Read_File --
+      ---------------
+
+      function Read_File (Path : String) return String is
+         File : Ada.Streams.Stream_IO.File_Type;
+      begin
+         Ada.Streams.Stream_IO.Open
+           (File, Ada.Streams.Stream_IO.In_File, Path);
+         declare
+            Text : String (1 .. Natural (Ada.Streams.Stream_IO.Size (File)));
+         begin
+            String'Read (Ada.Streams.Stream_IO.Stream (File), Text);
+            Ada.Streams.Stream_IO.Close (File);
+            return Text;
+         end;
+      exception
+         when E : others =>
+            Fail ("can't read " & Path & ": "
+                  & Ada.Exceptions.Exception_Message (E));
+      end Read_File;
+
+      ----------------
+      -- Read_Index --
+      ----------------
+
+      function Read_Index
+        (Source     : Source_Record;
+         Cache_Name : String)
+         return Indexes.Index
+      is
+         use type Package_Signatures.Check_Result;
+
+         Name            : constant String := To_String (Source.Name);
+         Base            : constant String := Base_Url (Source);
+         Text_Bytes      : constant Bytes_Access := Fetch (Base & "index");
+         Signature_Bytes : constant Bytes_Access :=
+           Fetch (Base & "index.signature");
+         Item            : constant Indexes.Index :=
+           Indexes.To_Index (Text_Of (Text_Bytes.all));
+      begin
+         if not Indexes.Is_Valid (Item) then
+            Fail ("the index of " & Name & " can't be read: "
+                  & Indexes.Problem_Kind'Image (Indexes.Problem (Item))
+                  & " at line"
+                  & Natural'Image (Indexes.Problem_Line (Item)));
+         elsif Indexes.Source (Item) /= Name then
+            Fail ("the index of " & Name & " is of the source "
+                  & Indexes.Source (Item));
+         elsif Indexes.Series (Item) /= Series then
+            Fail ("the index of " & Name & " is for series "
+                  & Indexes.Series (Item) & ", not " & Series);
+         elsif Indexes.Target (Item) /= Target then
+            Fail ("the index of " & Name & " is for "
+                  & Indexes.Target (Item) & ", not " & Target);
+         end if;
+
+         declare
+            Signature : System.Storage_Elements.Storage_Array
+              (1 .. System.Storage_Elements.Storage_Offset
+                      (Signature_Bytes'Length));
+         begin
+            for I in Signature'Range loop
+               Signature (I) := System.Storage_Elements.Storage_Element
+                 (Signature_Bytes (Signature_Bytes'First
+                    + Ada.Streams.Stream_Element_Offset (I - 1)));
+            end loop;
+            if Indexes.Check_Signature
+              (Item, Signature, Source.Keys (1 .. Source.Key_Count))
+              /= Package_Signatures.Verified
+            then
+               Fail ("the index of " & Name
+                     & " isn't signed by one of its keys");
+            end if;
+         end;
+
+         Ada.Text_IO.Put_Line
+           (Name & ": index " & Indexes.Sequence (Item) & ", published "
+            & Indexes.Published (Item));
+
+         if Source.Longest_Age > 0 then
+            if Rose.Clock.Realtime_Is_Trusted then
+               declare
+                  Now : constant Rose.Clock.Calendar.Date_Time :=
+                    Rose.Clock.Calendar.To_Date_Time (Rose.Clock.Realtime);
+               begin
+                  if Index_Checks.Is_Too_Old
+                    (Indexes.Published (Item),
+                     Index_Checks.Time_Text
+                       (Now.Year, Now.Month, Now.Day,
+                        Now.Hour, Now.Minute, Now.Second),
+                     Source.Longest_Age)
+                  then
+                     Fail ("the index of " & Name & " is older than its "
+                           & "longest age," & Natural'Image
+                             (Source.Longest_Age)
+                           & " days");
+                  end if;
+               end;
+            else
+               Ada.Text_IO.Put_Line
+                 ("  the clock isn't trusted, so the index's age can't "
+                  & "be checked");
+            end if;
+         end if;
+
+         Write_File ("//cache/" & Cache_Name & ".index", Text_Bytes.all);
+         Write_File ("//cache/" & Cache_Name & ".signature",
+                     Signature_Bytes.all);
+         Check_Record (Source, Item, Cache_Name, Hash (Text_Bytes.all));
+         return Item;
+      end Read_Index;
+
+      ------------
+      -- Series --
+      ------------
+
+      function Series return String is
+      begin
+         return Image (Rose.Interface_Level.Series_Major) & "."
+           & Image (Rose.Interface_Level.Series_Minor);
+      end Series;
+
+      -------------
+      -- Text_Of --
+      -------------
+
+      function Text_Of (Bytes : Ada.Streams.Stream_Element_Array)
+                        return String
+      is
+      begin
+         return Text : String (1 .. Natural (Bytes'Length)) do
+            for I in Text'Range loop
+               Text (I) := Character'Val
+                 (Natural (Bytes (Bytes'First
+                    + Ada.Streams.Stream_Element_Offset (I - 1))));
+            end loop;
+         end return;
+      end Text_Of;
+
+      ----------------
+      -- Write_File --
+      ----------------
+
+      procedure Write_File
+        (Path  : String;
+         Bytes : Ada.Streams.Stream_Element_Array)
+      is
+         File : Ada.Streams.Stream_IO.File_Type;
+      begin
+         Ada.Streams.Stream_IO.Create
+           (File, Ada.Streams.Stream_IO.Out_File, Path);
+         Ada.Streams.Stream_IO.Write (File, Bytes);
+         Ada.Streams.Stream_IO.Close (File);
+      exception
+         when E : others =>
+            Fail ("can't write " & Path & ": "
+                  & Ada.Exceptions.Exception_Message (E));
+      end Write_File;
+
+   begin
+      if not Requests.Is_Request (Name) then
+         Fail (Name & " isn't a package and a version, as leander@1.6.0 "
+               & "or rose:leander@1.6.0");
+      elsif Requests.Wanted (Name) /= Requests.One_Version then
+         Fail ("name a version, as " & Requests.Name (Name)
+               & "@1.0.0: choosing one comes with #2085");
+      end if;
+
+      Read_Sources (Show => False);
+
+      declare
+         Wanted_Source  : constant String :=
+           (if Requests.Has_Source (Name) then Requests.Source (Name)
+            else "");
+         Wanted_Name    : constant String := Requests.Name (Name);
+         Wanted_Version : constant String := Requests.Version (Name);
+         Tried          : Natural := 0;
+         Final          : Boolean := False;
+         --  Set once a version is chosen: what fails after that ends
+         --  florist, rather than skipping the source.
+      begin
+         for S in 1 .. Found_Count loop
+            declare
+               Source      : Source_Record renames Found (S);
+               Source_Name : constant String := To_String (Source.Name);
+            begin
+               if Wanted_Source = "" or else Source_Name = Wanted_Source then
+                  Tried := Tried + 1;
+                  declare
+                     Item     : constant Indexes.Index :=
+                       Read_Index
+                         (Source, Source_Name & "-" & Series & "-" & Target);
+                     Position : Natural := 0;
+                  begin
+                     for I in 1 .. Indexes.Version_Count (Item) loop
+                        if Requests.Is_Named
+                          (Wanted_Name, Indexes.Package_Name (Item, I))
+                          and then Indexes.Version (Item, I) = Wanted_Version
+                        then
+                           if Position /= 0
+                             and then Indexes.Package_Name (Item, Position)
+                                        /= Indexes.Package_Name (Item, I)
+                           then
+                              Final := True;
+                              Fail (Wanted_Name & " could be "
+                                    & Indexes.Package_Name (Item, Position)
+                                    & " or " & Indexes.Package_Name (Item, I)
+                                    & ": name one in full");
+                           end if;
+                           Position := I;
+                        end if;
+                     end loop;
+
+                     if Position /= 0 then
+                        Final := True;
+                        Install_From (Source, Item, Position);
+                        return;
+                     end if;
+
+                     Ada.Text_IO.Put_Line
+                       ("  " & Source_Name & " doesn't have " & Wanted_Name
+                        & " " & Wanted_Version);
+                  end;
+               end if;
+            exception
+               when E : Rose.Command_Line.Command_Failed =>
+                  if Final or else Wanted_Source /= "" then
+                     raise;
+                  end if;
+                  Ada.Text_IO.Put_Line
+                    ("skipped the source " & Source_Name & ": "
+                     & Ada.Exceptions.Exception_Message (E));
+            end;
+         end loop;
+
+         if Wanted_Source /= "" and then Tried = 0 then
+            Fail ("no source is named " & Wanted_Source
+                  & ": florist sources lists them");
+         elsif Found_Count = 0 then
+            Fail ("no sources: florist installs packages only from "
+                  & "archives, with --archive");
+         end if;
+         Fail ("no source has " & Wanted_Name & " " & Wanted_Version);
+      end;
+   end Install_By_Name;
 
    ---------------
    -- Installed --
@@ -617,11 +1274,57 @@ is
       end loop;
    end List;
 
+   ---------------
+   -- Needed_By --
+   ---------------
+
+   function Needed_By (Package_Name, Major : String) return String is
+      Wanted   : constant String :=
+                   " " & Lower (Package_Name) & " " & Lower (Major);
+      Result   : Unbounded_String;
+      Position : Positive := 1;
+   begin
+      loop
+         declare
+            Need  : constant String :=
+                      System_Packages_Service.Need_At (Position);
+            Space : Natural := 0;
+            Count : Natural := 0;
+         begin
+            exit when Need = "";
+
+            --  "<name> <major> <needed name> <needed major>": the
+            --  needer is the text before the second space.
+
+            for I in Need'Range loop
+               if Need (I) = ' ' then
+                  Count := Count + 1;
+                  if Count = 2 then
+                     Space := I;
+                     exit;
+                  end if;
+               end if;
+            end loop;
+
+            if Space > 0
+              and then Lower (Need (Space .. Need'Last)) = Wanted
+            then
+               if Result /= Null_Unbounded_String then
+                  Append (Result, ", ");
+               end if;
+               Append (Result, Need (Need'First .. Space - 1));
+            end if;
+         end;
+         Position := Position + 1;
+      end loop;
+      return To_String (Result);
+   end Needed_By;
+
    ------------------
-   -- List_Sources --
+   -- Read_Sources --
    ------------------
 
-   procedure List_Sources is
+   procedure Read_Sources (Show : Boolean) is
 
       Max_Entries : constant := 32;
       --  The most sources, and the most keys of one source, that a layer
@@ -644,8 +1347,11 @@ is
         (Tree  : Rose.Capabilities.Capability;
          Path  : String;
          Owner : String);
-      --  Write the sources at Path in Tree, the system's or the user's
+      --  Read the sources at Path in Tree, the system's or the user's
       --  layer, as Owner says.
+
+      function Use_Of (Text : String) return Package_Signatures.Key_Use;
+      --  The use of a key, from the word that its text starts with.
 
       ---------
       -- Hex --
@@ -734,6 +1440,10 @@ is
             Key_Count : Natural := 0;
             Lines    : Unbounded_String;
             Problem  : Unbounded_String;
+            Source_Keys : Package_Signatures.Trusted_Key_Array
+              (1 .. Max_Keys);
+            Source_Key_Count : Natural := 0;
+            Age_Days : Natural := 0;
 
             procedure Add_Key (Key : String);
             --  Add the key Key to Keys, in order of its name.
@@ -802,6 +1512,12 @@ is
                               & ", id "
                               & Hex (Package_Signatures.Key_Id
                                 (Sources.Key_Point (Text))));
+                           if Source_Key_Count < Max_Keys then
+                              Source_Key_Count := Source_Key_Count + 1;
+                              Source_Keys (Source_Key_Count) :=
+                                (Point  => Sources.Key_Point (Text),
+                                 Use_As => Use_Of (Sources.Key_Use (Text)));
+                           end if;
                         when Sources.No_Point | Sources.Bad_Use =>
                            Problem := To_Unbounded_String
                              ("its key " & Key & " doesn't start with "
@@ -828,6 +1544,7 @@ is
                   if Sources.Is_Longest_Age (Age) then
                      Add_Line ("longest age: " & Age
                                & (if Age = "1" then " day" else " days"));
+                     Age_Days := Sources.Longest_Age (Age);
                   else
                      Problem := To_Unbounded_String
                        ("its longest-age isn't a number of days: " & Age);
@@ -840,9 +1557,22 @@ is
                return;
             end if;
 
-            Ada.Text_IO.Put_Line (Name & "  " & Url & "  (" & Owner & ")");
-            Ada.Text_IO.Put (To_String (Lines));
+            if Show then
+               Ada.Text_IO.Put_Line
+                 (Name & "  " & Url & "  (" & Owner & ")");
+               Ada.Text_IO.Put (To_String (Lines));
+            end if;
             Shown_Count := Shown_Count + 1;
+            if Found_Count < Max_Sources then
+               Found_Count := Found_Count + 1;
+               Found (Found_Count) :=
+                 (Name        => To_Unbounded_String (Name),
+                  Url         => To_Unbounded_String (Url),
+                  Owner       => To_Unbounded_String (Owner),
+                  Keys        => Source_Keys,
+                  Key_Count   => Source_Key_Count,
+                  Longest_Age => Age_Days);
+            end if;
             if Owner = "system" and then System_Count < Max_Entries then
                System_Count := System_Count + 1;
                System_Names (System_Count) := To_Unbounded_String (Name);
@@ -918,6 +1648,21 @@ is
                & Ada.Exceptions.Exception_Message (E));
       end List_Layer;
 
+      ------------
+      -- Use_Of --
+      ------------
+
+      function Use_Of (Text : String) return Package_Signatures.Key_Use is
+      begin
+         if Text = "release" then
+            return Package_Signatures.Release_Key;
+         elsif Text = "nightly" then
+            return Package_Signatures.Nightly_Key;
+         else
+            return Package_Signatures.Test_Key;
+         end if;
+      end Use_Of;
+
    begin
       if Package_Library.Directory_Cap
         /= Rose.Capabilities.Null_Capability
@@ -930,58 +1675,12 @@ is
          List_Layer (Package_State.Tree_Cap, User_Sources, "user");
       end if;
 
-      if Shown_Count = 0 then
+      if Show and then Shown_Count = 0 then
          Ada.Text_IO.Put_Line
            ("no sources: florist installs packages only from archives, "
             & "with --archive");
       end if;
-   end List_Sources;
-
-   ---------------
-   -- Needed_By --
-   ---------------
-
-   function Needed_By (Package_Name, Major : String) return String is
-      Wanted   : constant String :=
-                   " " & Lower (Package_Name) & " " & Lower (Major);
-      Result   : Unbounded_String;
-      Position : Positive := 1;
-   begin
-      loop
-         declare
-            Need  : constant String :=
-                      System_Packages_Service.Need_At (Position);
-            Space : Natural := 0;
-            Count : Natural := 0;
-         begin
-            exit when Need = "";
-
-            --  "<name> <major> <needed name> <needed major>": the
-            --  needer is the text before the second space.
-
-            for I in Need'Range loop
-               if Need (I) = ' ' then
-                  Count := Count + 1;
-                  if Count = 2 then
-                     Space := I;
-                     exit;
-                  end if;
-               end if;
-            end loop;
-
-            if Space > 0
-              and then Lower (Need (Space .. Need'Last)) = Wanted
-            then
-               if Result /= Null_Unbounded_String then
-                  Append (Result, ", ");
-               end if;
-               Append (Result, Need (Need'First .. Space - 1));
-            end if;
-         end;
-         Position := Position + 1;
-      end loop;
-      return To_String (Result);
-   end Needed_By;
+   end Read_Sources;
 
    ------------
    -- Remove --
@@ -1097,7 +1796,7 @@ is
 
 begin
    if Action = "sources" then
-      List_Sources;
+      Read_Sources (Show => True);
       return;
    end if;
 
@@ -1110,7 +1809,14 @@ begin
    end if;
 
    if Action = "install" then
-      Install;
+      if Archive.File_Cap /= Rose.Capabilities.Null_Capability then
+         Install (Archive);
+      elsif Name /= "" then
+         Install_By_Name;
+      else
+         Fail ("give a version to install, as florist install "
+               & "leander@1.6.0, or an archive, with --archive PATH");
+      end if;
    elsif Action = "remove" then
       Remove;
    elsif Action = "list" then

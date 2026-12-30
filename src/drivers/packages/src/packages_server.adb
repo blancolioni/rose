@@ -6,9 +6,12 @@ with System.Storage_Elements;
 with Rose.Crypto.SHA_256;
 with Rose.Interface_Level;
 with Rose.Objects;
+with Rose.Packages.Index_Checks;
+with Rose.Packages.Indexes;
 with Rose.Packages.Manifests;
 with Rose.Packages.Names;
 with Rose.Packages.Signatures;
+with Rose.Packages.Sources;
 with Rose.Packages.Versions;
 with Rose.Server;
 with Rose.System_Calls;
@@ -45,8 +48,11 @@ package body Packages_Server is
 
    package Maintenance renames Rose.Interfaces.Packages.Maintenance;
    package Maintenance_Server renames Maintenance.Server;
+   package Index_Checks renames Rose.Packages.Index_Checks;
+   package Indexes renames Rose.Packages.Indexes;
    package Manifests renames Rose.Packages.Manifests;
    package Signatures renames Rose.Packages.Signatures;
+   package Sources renames Rose.Packages.Sources;
    package Versions renames Rose.Packages.Versions;
 
    package Directories renames Rose.Interfaces.Files.Directory;
@@ -63,7 +69,7 @@ package body Packages_Server is
    package Writer_Clients renames Writers.Client;
    package Restorables renames Rose.Interfaces.Processes.Restorable.Server;
 
-   Format : constant Rose.Words.Word_32 := 3;
+   Format : constant Rose.Words.Word_32 := 4;
    --  The version of this server's part of the state:
    --
    --    the system's Packages.Maintenance object's identifier
@@ -78,15 +84,17 @@ package body Packages_Server is
    --    that it has used, and each one
    --    the number of the library's folders that it can link into, and
    --    each one's path and whether the server made it
+   --    the number of index records, and each one's source, series,
+   --    target and record (#2390)
    --
    --  Each package's caps are named: its library tree, "<n>.library", if
    --  it has one, and its commands' launch caps, "<n>.command.<m>". The
    --  archive is found by its name in system/packages, so no cap to it is
-   --  kept. Each folder's Linking_Directory is "folder.<n>". Format 2 had
-   --  no folders, and format 1 had the first identifier and a count of 0,
-   --  and reads as an empty table. Cap_Set_Service,
-   --  Exec, Commands, Archives and Library are the command's arguments,
-   --  which Rose.Replacement hands over (#901).
+   --  kept. Each folder's Linking_Directory is "folder.<n>". Format 3 had
+   --  no index records, format 2 had no folders, and format 1 had the
+   --  first identifier and a count of 0, and reads as an empty table.
+   --  Cap_Set_Service, Exec, Commands, Archives and Library are the
+   --  command's arguments, which Rose.Replacement hands over (#901).
 
    Installing_Name : constant String := "installing.zip";
    --  The name of the copy of an archive while it is checked, before it
@@ -100,6 +108,11 @@ package body Packages_Server is
 
    Exec_Name_Length : constant := 64;
    --  The longest name that exec gives a program (#2075).
+
+   Sources_Path : constant String := "rose/core/florist/settings/sources";
+   --  The system's package sources, below the library: the settings of
+   --  florist's package that the build installs (ADR 0077, section 7;
+   --  #2389), which are what the packages server trusts an index by.
 
    Context  : aliased Rose.Server.Server_Context;
    Commands : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client;
@@ -222,6 +235,27 @@ package body Packages_Server is
    --  gives the folders that it made through Library_Admin. A folder that
    --  the server made goes again once it is empty.
 
+   --  The records of the system's sources' indexes (ADR 0077, section 7;
+   --  #2390).
+
+   type Index_Record is
+      record
+         Source : Unbounded_String;
+         Series : Unbounded_String;
+         Target : Unbounded_String;
+         Text   : Unbounded_String;
+      end record;
+
+   package Index_Record_Vectors is
+     new Ada.Containers.Vectors (Positive, Index_Record);
+
+   Index_Records : Index_Record_Vectors.Vector;
+   --  For each of the system's sources, series and target whose index
+   --  has been checked, the record of the newest (Index_Checks): its
+   --  sequence number and the SHA-256 of its text. Every user's florist
+   --  checks against the same record, so no one is handed an index older
+   --  than one that anyone on the system has read.
+
    --  The system's layer (ADR 0077, section 2).
 
    type Layer_Object is
@@ -274,6 +308,11 @@ package body Packages_Server is
      (Item     : in out Layer_Object;
       Position : Positive)
       return String;
+
+   overriding procedure Check_Index
+     (Item      : in out Layer_Object;
+      Index     : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Signature : in out Rose.Interfaces.Files.File.File_Object'Class);
 
    overriding procedure Install
      (Item    : in out Layer_Object;
@@ -389,6 +428,13 @@ package body Packages_Server is
    --  not File's own cap: for a client of a cap that the server's handler
    --  deletes itself, as it does an argument's when the call fails.
 
+   function File_Text
+     (File : in out File_Clients.File_Client;
+      Name : String)
+      return String;
+   --  The text of File, which Name names in a failure's message: at most
+   --  Most_Text_Bytes.
+
    function Hash_Of
      (File : in out File_Clients.File_Client)
       return Rose.Crypto.SHA_256.Digest;
@@ -422,6 +468,10 @@ package body Packages_Server is
    --  whose Linking_Directory is Link. Closing it deletes the caps of
    --  those operations, and not Link, which the server keeps.
 
+   procedure Open_Library (Root : out Directory_Clients.Directory_Client);
+   --  Root, a client of the library's directory operations, each bound
+   --  from Library_Root: closing it deletes them, and not Library_Root.
+
    function Parent_Of (Path : String) return String;
    --  Path without its last name: "language" for "language/leander", and
    --  "" for "language".
@@ -444,7 +494,14 @@ package body Packages_Server is
    --  The bytes of the file Name in Root, as a string. Raise
    --  Constraint_Error if it isn't an ordinary file or is too long.
 
+   function Record_Of (Source, Series, Target : String) return Natural;
+   --  The position of the record of the source, series and target in
+   --  Index_Records, or 0 if there is none.
+
    function Registry_Has (Name : String) return Boolean;
+
+   function Running_Series return String;
+   --  The running series, as a manifest or an index gives it: "0.6".
    --  The base system's registry has a command called Name.
 
    procedure Retire (Name : String);
@@ -455,6 +512,14 @@ package body Packages_Server is
       Right : String)
       return Boolean;
    --  Left is Right.
+
+   function Source_Keys
+     (Source : String)
+      return Signatures.Trusted_Key_Array;
+   --  The keys of Source, if it is one of the system's sources: listed in
+   --  the order of the settings below Sources_Path, with each key that
+   --  is well formed in its keys. An empty array if it isn't one, or has
+   --  no key.
 
    function Table_Names return String_Vectors.Vector;
    --  The names that the table's commands are found by, in alphabetical
@@ -521,6 +586,169 @@ package body Packages_Server is
       return Rose.Packages.Names.Dashed_Name (Name, Major) & "-" & Version
         & ".zip";
    end Archive_Name;
+
+   -----------------
+   -- Check_Index --
+   -----------------
+
+   overriding procedure Check_Index
+     (Item      : in out Layer_Object;
+      Index     : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Signature : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+      pragma Unreferenced (Item);
+      Index_File     : File_Clients.File_Client;
+      Signature_File : File_Clients.File_Client;
+      Index_Open     : Boolean := False;
+      Signature_Open : Boolean := False;
+
+      procedure Close_All (Succeeded : Boolean);
+      --  Close the clients of the two files. Their caps are the caller's
+      --  arguments, which the handler deletes itself if the call fails,
+      --  so then only the caps for their operations go.
+
+      ---------------
+      -- Close_All --
+      ---------------
+
+      procedure Close_All (Succeeded : Boolean) is
+      begin
+         if Index_Open then
+            if Succeeded then
+               Index_File.Close;
+            else
+               Forget_Operations (Index_File);
+            end if;
+            Index_Open := False;
+         end if;
+         if Signature_Open then
+            if Succeeded then
+               Signature_File.Close;
+            else
+               Forget_Operations (Signature_File);
+            end if;
+            Signature_Open := False;
+         end if;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end Close_All;
+
+   begin
+      Index_File.Open (Index.File_Cap);
+      Index_Open := True;
+      Signature_File.Open (Signature.File_Cap);
+      Signature_Open := True;
+
+      declare
+         Text  : constant String := File_Text (Index_File, "the index");
+         Read  : constant Indexes.Index := Indexes.To_Index (Text);
+         Bytes : System.Storage_Elements.Storage_Array
+           (1 .. Most_Signature_Bytes);
+         Last  : System.Storage_Elements.Storage_Offset;
+      begin
+         Read_Bytes (Signature_File, Bytes, Last);
+
+         if not Indexes.Is_Valid (Read) then
+            raise Constraint_Error
+              with "packages: the index isn't valid: "
+              & Indexes.Problem_Kind'Image (Indexes.Problem (Read))
+              & " at line " & Image (Indexes.Problem_Line (Read));
+         elsif Indexes.Series (Read) /= Running_Series then
+            raise Constraint_Error
+              with "packages: the index is for series "
+              & Indexes.Series (Read) & ", not " & Running_Series;
+         elsif Indexes.Target (Read) /= Packages_Build.Target then
+            raise Constraint_Error
+              with "packages: the index is for "
+              & Indexes.Target (Read) & ", not " & Packages_Build.Target;
+         end if;
+
+         declare
+            Source   : constant String := Indexes.Source (Read);
+            Keys     : constant Signatures.Trusted_Key_Array :=
+              Source_Keys (Source);
+            Digest   : Rose.Crypto.SHA_256.Digest;
+            Position : constant Natural :=
+              Record_Of (Source, Running_Series, Packages_Build.Target);
+            Recorded : constant String :=
+              (if Position = 0 then ""
+               else To_String (Index_Records (Position).Text));
+            Sequence : constant String := Indexes.Sequence (Read);
+         begin
+            if Keys'Length = 0 then
+               raise Constraint_Error
+                 with "packages: " & Source
+                 & " isn't one of the system's sources";
+            end if;
+
+            case Indexes.Check_Signature (Read, Bytes (1 .. Last), Keys) is
+               when Signatures.Verified =>
+                  null;
+               when Signatures.Wrong_Length | Signatures.Untrusted_Key =>
+                  raise Constraint_Error
+                    with "packages: the index isn't signed by a key of "
+                    & Source;
+               when others =>
+                  raise Constraint_Error
+                    with "packages: the index's signature doesn't verify";
+            end case;
+
+            declare
+               Bytes : System.Storage_Elements.Storage_Array
+                 (1 .. Text'Length);
+            begin
+               for I in Text'Range loop
+                  Bytes (System.Storage_Elements.Storage_Offset
+                           (I - Text'First + 1)) :=
+                    Character'Pos (Text (I));
+               end loop;
+               Digest := Rose.Crypto.SHA_256.Hash (Bytes);
+            end;
+
+            if Recorded /= ""
+              and then not Index_Checks.Is_Record (Recorded)
+            then
+               raise Constraint_Error
+                 with "packages: the record of " & Source & " is damaged";
+            end if;
+
+            case Index_Checks.Check_Sequence (Recorded, Sequence, Digest) is
+               when Index_Checks.First_Index =>
+                  Index_Records.Append
+                    (Index_Record'
+                       (Source => To_Unbounded_String (Source),
+                        Series => To_Unbounded_String (Running_Series),
+                        Target => To_Unbounded_String
+                          (Packages_Build.Target),
+                        Text   => To_Unbounded_String
+                          (Index_Checks.Record_Text (Sequence, Digest))));
+               when Index_Checks.Newer_Index =>
+                  Index_Records (Position).Text :=
+                    To_Unbounded_String
+                      (Index_Checks.Record_Text (Sequence, Digest));
+               when Index_Checks.Same_Index =>
+                  null;
+               when Index_Checks.Older_Index =>
+                  raise Constraint_Error
+                    with "packages: an older index of " & Source
+                    & ": sequence " & Sequence & ", and "
+                    & Index_Checks.Record_Sequence (Recorded)
+                    & " has been read";
+               when Index_Checks.Changed_Index =>
+                  raise Constraint_Error
+                    with "packages: " & Source & "'s index "
+                    & Sequence & " has changed since it was read";
+            end case;
+         end;
+      end;
+
+      Close_All (True);
+   exception
+      when others =>
+         Close_All (False);
+         raise;
+   end Check_Index;
 
    ----------------
    -- Check_Tree --
@@ -784,6 +1012,35 @@ package body Packages_Server is
       return "s:" & Rose.Packages.Names.Dashed_Name (Name, Major) & ":"
         & Version & ":" & Command;
    end Exec_Name;
+
+   ---------------
+   -- File_Text --
+   ---------------
+
+   function File_Text
+     (File : in out File_Clients.File_Client;
+      Name : String)
+      return String
+   is
+      Size : constant System.Storage_Elements.Storage_Count := File.Size;
+   begin
+      if Size > Most_Text_Bytes then
+         raise Constraint_Error with "packages: " & Name & " is too long";
+      end if;
+
+      declare
+         Bytes : System.Storage_Elements.Storage_Array (1 .. Size);
+         Last  : System.Storage_Elements.Storage_Offset;
+      begin
+         Read_Bytes (File, Bytes, Last);
+         return Result : String (1 .. Natural (Last)) do
+            for I in Result'Range loop
+               Result (I) := Character'Val
+                 (Bytes (System.Storage_Elements.Storage_Offset (I)));
+            end loop;
+         end return;
+      end;
+   end File_Text;
 
    ----------
    -- Find --
@@ -1807,6 +2064,39 @@ package body Packages_Server is
            Bound (Linking.Add_Read_Only_Directory_Endpoint));
    end Open_Folder;
 
+   ------------------
+   -- Open_Library --
+   ------------------
+
+   procedure Open_Library (Root : out Directory_Clients.Directory_Client) is
+      None : constant Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+
+      function Bound
+        (Id : Rose.Objects.Endpoint_Id)
+         return Rose.Capabilities.Capability
+      is (Rose.System_Calls.Bound_Cap (Library_Root, Id));
+
+   begin
+      Directory_Clients.Open_Cap_Set
+        (Client             => Root,
+         Entry_Count        => Bound (Linking.Entry_Count_Endpoint),
+         Entry_Name         => None,
+         Entry_Kind_Of      => None,
+         Find_Entry         => Bound (Linking.Find_Entry_Endpoint),
+         Get_Branch         => None,
+         Get_Leaf           => None,
+         Created            => None,
+         Modified           => None,
+         Entry_File_Kind    => Bound (Linking.Entry_File_Kind_Endpoint),
+         Entry_Size         => None,
+         Entry_Created      => None,
+         Entry_Modified     => None,
+         Get_Ordinary_File  => None,
+         Get_Directory      => Bound (Linking.Get_Directory_Endpoint),
+         Get_Special_Reader => None);
+   end Open_Library;
+
    ---------------
    -- Parent_Of --
    ---------------
@@ -1925,7 +2215,7 @@ package body Packages_Server is
 
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= 1 and then Version /= Format then
+      if Version not in 1 | 3 | Format then
          raise Rose.Replacement.Bad_State with "packages: unknown format";
       end if;
 
@@ -2017,6 +2307,25 @@ package body Packages_Server is
          end loop;
       end if;
 
+      if Version >= 4 then
+         Natural'Read (Stream, Count);
+         for R in 1 .. Count loop
+            declare
+               Item : Index_Record;
+            begin
+               Item.Source := Next_Text;
+               Item.Series := Next_Text;
+               Item.Target := Next_Text;
+               Item.Text := Next_Text;
+               if not Index_Checks.Is_Record (To_String (Item.Text)) then
+                  raise Rose.Replacement.Bad_State
+                    with "packages: an index record is damaged";
+               end if;
+               Index_Records.Append (Item);
+            end;
+         end loop;
+      end if;
+
       Taken_Over := True;
    end Read_State;
 
@@ -2046,31 +2355,37 @@ package body Packages_Server is
       end;
 
       declare
-         Size : constant System.Storage_Elements.Storage_Count := File.Size;
+         Text : constant String := File_Text (File, Name);
       begin
-         if Size > Most_Text_Bytes then
-            raise Constraint_Error with "packages: " & Name & " is too long";
-         end if;
-
-         declare
-            Bytes  : System.Storage_Elements.Storage_Array (1 .. Size);
-            Last   : System.Storage_Elements.Storage_Offset;
-         begin
-            Read_Bytes (File, Bytes, Last);
-            File.Close;
-            return Result : String (1 .. Natural (Last)) do
-               for I in Result'Range loop
-                  Result (I) := Character'Val
-                    (Bytes (System.Storage_Elements.Storage_Offset (I)));
-               end loop;
-            end return;
-         end;
-      exception
-         when others =>
-            File.Close;
-            raise;
+         File.Close;
+         return Text;
       end;
+   exception
+      when others =>
+         File.Close;
+         raise;
    end Read_Text;
+
+   ---------------
+   -- Record_Of --
+   ---------------
+
+   function Record_Of (Source, Series, Target : String) return Natural is
+   begin
+      for I in 1 .. Index_Records.Last_Index loop
+         declare
+            Item : Index_Record renames Index_Records (I);
+         begin
+            if To_String (Item.Source) = Source
+              and then To_String (Item.Series) = Series
+              and then To_String (Item.Target) = Target
+            then
+               return I;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Record_Of;
 
    ------------------
    -- Registry_Has --
@@ -2193,6 +2508,16 @@ package body Packages_Server is
          null;
    end Retire;
 
+   --------------------
+   -- Running_Series --
+   --------------------
+
+   function Running_Series return String is
+   begin
+      return Image (Rose.Interface_Level.Series_Major) & "."
+        & Image (Rose.Interface_Level.Series_Minor);
+   end Running_Series;
+
    ---------------
    -- Same_Text --
    ---------------
@@ -2205,6 +2530,201 @@ package body Packages_Server is
    begin
       return To_String (Left) = Right;
    end Same_Text;
+
+   -----------------
+   -- Source_Keys --
+   -----------------
+
+   function Source_Keys
+     (Source : String)
+      return Signatures.Trusted_Key_Array
+   is
+      use type Sources.Key_Check;
+
+      No_Keys : Signatures.Trusted_Key_Array (1 .. 0);
+
+      function Below
+        (Directory : in out Directory_Clients.Directory_Client;
+         Path      : String)
+         return Signatures.Trusted_Key_Array;
+      --  The keys, from Directory, whose path below the library is Path:
+      --  Directory is closed, and each directory below it is opened in
+      --  turn, down to Sources_Path, where the source's keys are read.
+
+      function Keys_Of
+        (Directory : in out Directory_Clients.Directory_Client)
+         return Signatures.Trusted_Key_Array;
+      --  The keys of the source, from Directory, the settings' sources:
+      --  none if it isn't in their order.
+
+      function Use_Of (Text : String) return Signatures.Key_Use;
+      --  The key use whose name is Text: test, release or nightly.
+
+      -----------
+      -- Below --
+      -----------
+
+      function Below
+        (Directory : in out Directory_Clients.Directory_Client;
+         Path      : String)
+         return Signatures.Trusted_Key_Array
+      is
+         Slash : Natural := 0;
+      begin
+         if Path = "" then
+            return Result : constant Signatures.Trusted_Key_Array :=
+              Keys_Of (Directory)
+            do
+               Directory.Close;
+            end return;
+         end if;
+
+         for I in Path'Range loop
+            if Path (I) = '/' then
+               Slash := I;
+               exit;
+            end if;
+         end loop;
+
+         declare
+            Name  : constant String :=
+              (if Slash = 0 then Path else Path (Path'First .. Slash - 1));
+            Rest  : constant String :=
+              (if Slash = 0 then "" else Path (Slash + 1 .. Path'Last));
+            Index : constant Natural := Directory.Find_Entry (Name);
+            Child : Directory_Clients.Directory_Client;
+         begin
+            if Index = 0
+              or else Directory.Entry_File_Kind (Index)
+                        /= Directories.Directory
+            then
+               Directory.Close;
+               return No_Keys;
+            end if;
+
+            declare
+               Found : Directories.Directory_Object'Class :=
+                 Directory.Get_Directory (Index);
+            begin
+               Child.Open (Found.Directory_Cap);
+            end;
+            Directory.Close;
+            return Below (Child, Rest);
+         end;
+      end Below;
+
+      -------------
+      -- Keys_Of --
+      -------------
+
+      function Keys_Of
+        (Directory : in out Directory_Clients.Directory_Client)
+         return Signatures.Trusted_Key_Array
+      is
+         function Leaf (Text : String) return String
+         is (if Text'Length > 0 and then Text (Text'Last) = Character'Val (10)
+             then Text (Text'First .. Text'Last - 1) else Text);
+         --  Text without the line feed that ends a leaf's file.
+
+         Order  : constant String :=
+           (if Directory.Find_Entry ("order") = 0 then ""
+            else Leaf (Read_Text (Directory, "order")));
+         Listed : Boolean := False;
+      begin
+         for I in 1 .. Sources.Word_Count (Order) loop
+            Listed := Listed or else Sources.Word (Order, I) = Source;
+         end loop;
+         if not Listed then
+            return No_Keys;
+         end if;
+
+         declare
+            Index : constant Natural := Directory.Find_Entry (Source);
+            Entry_Dir : Directory_Clients.Directory_Client;
+            Keys_Dir  : Directory_Clients.Directory_Client;
+         begin
+            if Index = 0
+              or else Directory.Entry_File_Kind (Index)
+                        /= Directories.Directory
+            then
+               return No_Keys;
+            end if;
+            declare
+               Found : Directories.Directory_Object'Class :=
+                 Directory.Get_Directory (Index);
+            begin
+               Entry_Dir.Open (Found.Directory_Cap);
+            end;
+
+            declare
+               Keys_Index : constant Natural :=
+                 Entry_Dir.Find_Entry ("keys");
+            begin
+               if Keys_Index = 0
+                 or else Entry_Dir.Entry_File_Kind (Keys_Index)
+                           /= Directories.Directory
+               then
+                  Entry_Dir.Close;
+                  return No_Keys;
+               end if;
+               declare
+                  Found : Directories.Directory_Object'Class :=
+                    Entry_Dir.Get_Directory (Keys_Index);
+               begin
+                  Keys_Dir.Open (Found.Directory_Cap);
+               end;
+               Entry_Dir.Close;
+            end;
+
+            declare
+               Count  : constant Natural := Keys_Dir.Entry_Count;
+               Result : Signatures.Trusted_Key_Array (1 .. Count);
+               Last   : Natural := 0;
+            begin
+               for I in 1 .. Count loop
+                  if Keys_Dir.Entry_File_Kind (I)
+                    = Directories.Ordinary_File
+                  then
+                     declare
+                        Text : constant String :=
+                          Leaf (Read_Text (Keys_Dir, Keys_Dir.Entry_Name (I)));
+                     begin
+                        if Sources.Check_Key (Text) = Sources.Valid_Key then
+                           Last := Last + 1;
+                           Result (Last) :=
+                             (Point  => Sources.Key_Point (Text),
+                              Use_As => Use_Of (Sources.Key_Use (Text)));
+                        end if;
+                     end;
+                  end if;
+               end loop;
+               Keys_Dir.Close;
+               return Result (1 .. Last);
+            end;
+         end;
+      end Keys_Of;
+
+      ------------
+      -- Use_Of --
+      ------------
+
+      function Use_Of (Text : String) return Signatures.Key_Use is
+      begin
+         if Text = "release" then
+            return Signatures.Release_Key;
+         elsif Text = "nightly" then
+            return Signatures.Nightly_Key;
+         else
+            return Signatures.Test_Key;
+         end if;
+      end Use_Of;
+
+      Root : Directory_Clients.Directory_Client;
+
+   begin
+      Open_Library (Root);
+      return Below (Root, Sources_Path);
+   end Source_Keys;
 
    ------------------
    -- Start_Server --
@@ -2346,6 +2866,14 @@ package body Packages_Server is
          String'Output (Stream, To_String (Folders (F).Path));
          Boolean'Write (Stream, Folders (F).Made);
          Named.Add ("folder." & Image (F), Folders (F).Link);
+      end loop;
+
+      Natural'Write (Stream, Natural (Index_Records.Length));
+      for Item of Index_Records loop
+         String'Output (Stream, To_String (Item.Source));
+         String'Output (Stream, To_String (Item.Series));
+         String'Output (Stream, To_String (Item.Target));
+         String'Output (Stream, To_String (Item.Text));
       end loop;
    end Write_State;
 
