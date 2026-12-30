@@ -9,6 +9,8 @@ add versions and withdraw them, with a sequence number exactly one
 higher: a version that names other bytes, a version that is no longer
 withdrawn or is withdrawn otherwise, and a version dropped, unless it
 is a nightly one more than thirty days older than NEW, are all refused.
+Even then, a package's newest version in a major stays, unless it was
+withdrawn or NEW lists a newer one in that major (#2454).
 
 With --key, each index's signature must be by one of the keys, public
 or private files. Each archive that NEW adds must be beside it, with

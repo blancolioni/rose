@@ -1490,12 +1490,31 @@ def droppable(version, published):
     return nightly_date(version) < cutoff.strftime("%Y%m%d")
 
 
+def keeps_nightly(old, new, key):
+    """Whether rose-nightly keeps KEY, (package, version), which OLD, an
+    Index, lists, in NEW, the Index that follows it, however old KEY's
+    version is: unless it was withdrawn in OLD, a package's newest
+    version in a major stays until NEW lists a newer one in that major
+    that isn't withdrawn. So a package that doesn't change stays, and a
+    package leaves rose-nightly only once it is withdrawn (#2454)."""
+    package, version = key
+    if old.releases[key].withdrawn is not None:
+        return False
+    major = major_of(version)
+    return not any(
+        p == package and major_of(v) == major
+        and parse_version(v) > parse_version(version)
+        and release.withdrawn is None
+        for (p, v), release in new.releases.items())
+
+
 def index_change_problems(old, new):
     """The problems of NEW as the index that follows OLD, both Index:
     anything but adding versions and withdrawing them, with a sequence
     number exactly one higher. A withdrawn version keeps its reason, and
     its replacement once it has one; only a nightly version more than
-    NIGHTLY_DAYS old is dropped. A package's about and keywords lines
+    NIGHTLY_DAYS old is dropped, and never one that keeps_nightly keeps
+    (#2454). A package's about and keywords lines
     change only with its describing version, and once an index has them,
     the next one has them too (#2421)."""
     problems = []
@@ -1518,6 +1537,9 @@ def index_change_problems(old, new):
         if after is None:
             if not droppable(version, when):
                 problems.append("%s %s is dropped" % key)
+            elif keeps_nightly(old, new, key):
+                problems.append("%s %s is dropped, but it is the newest "
+                                "of its major" % key)
             continue
         if (after.path, after.digest) != (before.path, before.digest):
             problems.append("%s %s names other bytes" % key)

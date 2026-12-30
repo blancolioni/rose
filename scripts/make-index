@@ -26,7 +26,8 @@ names one archive.
 
 make-index drops a version only with --drop-old-nightlies, which drops
 each nightly version more than thirty days older than the new index,
-unless a version that stays names it as its replacement, and removes
+unless a version that stays names it as its replacement, or it is its
+package's newest in its major and isn't withdrawn (#2454), and removes
 its archive from DIRECTORY. Only rose-nightly does that (#2087).
 
 Each package's about and keywords lines come from the manifest of its
@@ -219,7 +220,8 @@ def main():
                  if release.withdrawn is not None
                  and release.withdrawn.replacement is not None}
         for version in old.keys():
-            if pf.droppable(version[1], when) and version not in named:
+            if (pf.droppable(version[1], when) and version not in named
+                    and not pf.keeps_nightly(old, new, version)):
                 dropped.append(new.releases.pop(version).path)
 
     # Each package's about and keywords lines (#2421).

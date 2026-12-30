@@ -17,7 +17,9 @@ of its major that rose-nightly already has: when the two manifests are the
 same but for the version, the archive is left out. The index is written
 even when nothing is added, so that its time of publishing shows that the
 nightly build still runs, which a longest age of seven days checks.
-Nightly versions more than thirty days old are dropped. With no published
+Nightly versions more than thirty days old are dropped, but never a
+package's newest in a major that isn't withdrawn, so a package that
+doesn't change stays (#2454). With no published
 index, the first one is made, with sequence number 1.
 
 TIME is the time of publishing, as YYYY-MM-DDTHH:MM:SSZ, and now by
