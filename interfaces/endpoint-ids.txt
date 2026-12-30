@@ -345,6 +345,7 @@
 16#929D_7029_DEAC_9F8A#  rose.interfaces.processes.observer.get_cap_server(in object_id; in word; out object_id; out word)
 16#47E1_8775_87EC_F436#  interface rose.interfaces.processes.observing
 16#F9E7_CCEA_545F_C878#  rose.interfaces.processes.observing.observe(in word_64) return interface rose.interfaces.processes.observer
+16#0EC1_88B8_C635_2CCB#  rose.interfaces.processes.observing.trace(in word_64) return interface rose.interfaces.processes.tracer
 16#C353_4F25_4299_7779#  interface rose.interfaces.processes.process
 16#D79B_C2CA_81C9_6FBC#  rose.interfaces.processes.process.heap_interface return interface rose.interfaces.processes.heap
 16#D969_D83E_E234_B149#  rose.interfaces.processes.process.bank return interface rose.interfaces.storage.bank
@@ -389,6 +390,9 @@
 16#A527_1FFE_532D_F591#  rose.interfaces.processes.system_statistics.get_memory(out word_64; out word_64; out word_64)
 16#53B9_B1B2_F4D7_874C#  rose.interfaces.processes.system_statistics.get_storage(out word_64; out word_64)
 16#B87F_FB9D_4D69_D649#  rose.interfaces.processes.system_statistics.get_storage_transfers(out word_64; out word_64)
+16#949F_83AE_136F_19A5#  interface rose.interfaces.processes.tracer
+16#1BEA_28E0_BEBE_D5FE#  rose.interfaces.processes.tracer.set_trace(in object_id; in word)
+16#89B7_64DC_FE85_8077#  rose.interfaces.processes.tracer.get_trace(in object_id) return word
 16#5CC8_A3B0_E92C_239B#  interface rose.interfaces.records.sequence
 16#9CC7_5154_F8EE_3902#  rose.interfaces.records.sequence.type_id return endpoint
 16#83E0_FF0E_9EEE_67D6#  rose.interfaces.records.sequence.row_count return natural
