@@ -29,6 +29,7 @@ with Rose.Interfaces.Packages.User_Layers.Client;
 with Rose.Interfaces.Users.User.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Processes.Observer.Client;
+with Rose.Interfaces.Processes.Tracer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Store.Client;
 with Rose.Limits;
@@ -2093,6 +2094,76 @@ package body Init.Self_Tests is
                 not Ways.Has_Error
                 and then Views.Next_Process (Empty_View, 0) = 0
                 and then not Views.Has_Error);
+
+         --  Tracers of the same scopes (ADR 0083, section 2; #2428): the
+         --  test bank's sets and reads the probe's flags, and is refused
+         --  for idle, outside it; the root's reads idle's. After Release,
+         --  every operation fails.
+
+         declare
+            use type Rose.Words.Word;
+            package Tracers renames Rose.Interfaces.Processes.Tracer.Client;
+            Probe_Tracer : Tracers.Tracer_Client :=
+                             Ways.Trace (Way, Probe_Token);
+            Root_Tracer  : Tracers.Tracer_Client;
+            Flags        : Rose.Words.Word;
+
+            procedure Trace_Check (Name : String; Ok : Boolean);
+            --  Report the tracer check Name, and fail the test if it did
+            --  not hold.
+
+            -----------------
+            -- Trace_Check --
+            -----------------
+
+            procedure Trace_Check (Name : String; Ok : Boolean) is
+            begin
+               Report_Check (Standard_Output, "tracer", Name, Ok);
+               Passed := Passed and then Ok;
+            end Trace_Check;
+
+         begin
+            Trace_Check ("a test bank's token gives a tracer",
+                   not Ways.Has_Error);
+            Trace_Check ("the probe has no flags",
+                   Tracers.Get_Trace (Probe_Tracer, First) = 0
+                   and then not Tracers.Has_Error);
+            Tracers.Set_Trace (Probe_Tracer, First, 3);
+            Trace_Check ("set the probe's flags", not Tracers.Has_Error);
+            Trace_Check ("they read back",
+                   Tracers.Get_Trace (Probe_Tracer, First) = 3
+                   and then not Tracers.Has_Error);
+            Tracers.Set_Trace (Probe_Tracer, First, 64);
+            Trace_Check ("a bit that isn't a flag is refused",
+                   Tracers.Has_Error);
+            Tracers.Set_Trace (Probe_Tracer, Idle_Oid, 1);
+            Trace_Check ("idle, outside the scope, is refused",
+                   Tracers.Has_Error);
+            Flags := Tracers.Get_Trace (Probe_Tracer, Idle_Oid);
+            Trace_Check ("so are idle's flags", Tracers.Has_Error);
+
+            Root_Tracer := Ways.Trace (Way, Root_Token);
+            Trace_Check ("the root bank's token gives a tracer",
+                   not Ways.Has_Error);
+            Flags := Tracers.Get_Trace (Root_Tracer, Idle_Oid);
+            Trace_Check ("the root's tracer reads idle's flags",
+                   not Tracers.Has_Error and then Flags = 0);
+            Trace_Check ("and the probe's",
+                   Tracers.Get_Trace (Root_Tracer, First) = 3
+                   and then not Tracers.Has_Error);
+            Tracers.Release (Root_Tracer);
+
+            Tracers.Set_Trace (Probe_Tracer, First, 0);
+            Trace_Check ("clear the probe's flags", not Tracers.Has_Error);
+            Tracers.Release (Probe_Tracer);
+            Flags := Tracers.Get_Trace (Probe_Tracer, First);
+            Trace_Check ("a released tracer's Get_Trace is refused",
+                   Tracers.Has_Error);
+            Tracers.Set_Trace (Probe_Tracer, First, 1);
+            Trace_Check ("and its Set_Trace", Tracers.Has_Error);
+            Tracers.Close (Probe_Tracer);
+            Tracers.Close (Root_Tracer);
+         end;
 
          Views.Release (Probe_View);
          First := Views.Next_Process (Probe_View, 0);

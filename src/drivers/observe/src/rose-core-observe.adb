@@ -6,6 +6,7 @@ procedure Rose.Core.Observe
        .Bank_Constructor_Object'Class;
    Process_Readings        : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    Process_Caps            : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Process_Trace           : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    Memory_Observer_Service : in out
      Rose.Interfaces.Processes.Memory_Observer.Memory_Observer_Object'Class;
    Store_Observer_Service  : in out
@@ -25,6 +26,7 @@ begin
      (Cap_Set_Service  => Cap_Set_Service.Bank_Constructor_Cap,
       Process_Readings => Process_Readings.Cap_Cap,
       Process_Caps     => Process_Caps.Cap_Cap,
+      Process_Trace    => Process_Trace.Cap_Cap,
       Memory_Observer  => Memory_Observer_Service.Memory_Observer_Cap,
       Store_Observer   => Store_Observer_Service.Store_Observer_Cap,
       Log_Observer     => Log_Observer_Service.Log_Observer_Cap,

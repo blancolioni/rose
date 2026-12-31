@@ -12,7 +12,8 @@ with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Observing.Server;
 with Rose.Interfaces.Processes.System_Statistics.Server;
-with Rose.Interfaces.Processes.Tracer;
+with Rose.Interfaces.Processes.Tracer.Client;
+with Rose.Interfaces.Processes.Tracer.Server;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 
@@ -29,6 +30,7 @@ package body Observe_Server is
      Rose.Interfaces.Processes.Observer.Server;
    package Observing_Server renames
      Rose.Interfaces.Processes.Observing.Server;
+   package Tracer_Server renames Rose.Interfaces.Processes.Tracer.Server;
    package Memory renames Rose.Interfaces.Processes.Memory_Observer.Client;
    package Storage renames Rose.Interfaces.Storage.Store_Observer.Client;
    package Logs renames Rose.Interfaces.Checkpoints.Log_Observer.Client;
@@ -39,6 +41,11 @@ package body Observe_Server is
                     Rose.Capabilities.Null_Capability;
    Caps_Cap     : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
+   Trace_Cap    : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+   --  The kernel's Process_Trace cap (ADR 0083, section 2), which sets
+   --  and reads a process's trace flags. A version that took over from
+   --  one launched without it has none, and its tracers fail.
    Mem_Client   : Memory.Memory_Observer_Client;
    Store_Client : Storage.Store_Observer_Client;
    Log_Client   : Logs.Log_Observer_Client;
@@ -251,21 +258,88 @@ package body Observe_Server is
       Server     : out Rose.Objects.Object_Id;
       Identifier : out Rose.Words.Word);
 
+   function Scoped_Reading
+     (In_Use  : Boolean;
+      Scope   : Rose.Words.Word;
+      Root    : Boolean;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Process_Readings.Process_Reading;
+   --  Process's reading, for an observer or a tracer of Scope, or of
+   --  every process if Root. Raise if the observer or tracer isn't
+   --  In_Use, or Process isn't in its scope or in the kernel's table: the
+   --  same error for both, so that it can't tell a process outside its
+   --  scope from one that doesn't exist.
+
    function Checked_Reading
      (Item    : Observer_Object'Class;
       Process : Rose.Objects.Object_Id)
-      return Rose.Process_Readings.Process_Reading;
-   --  Process's reading. Raise if Item has been released, or Process
-   --  isn't in its scope or in the kernel's table: the same error for
-   --  both, so that an observer can't tell a process outside its scope
-   --  from one that doesn't exist.
+      return Rose.Process_Readings.Process_Reading
+   is (Scoped_Reading (Item.In_Use, Item.Scope, Item.Root, Process));
+   --  Process's reading, through Item.
 
-   Max_Observers : constant := 32;
+   Max_Resources : constant := 32;
+   --  The observers and tracers in use at once, together (ADR 0083,
+   --  section 2).
 
    type Observer_Array is
-     array (1 .. Max_Observers) of aliased Observer_Object;
+     array (1 .. Max_Resources) of aliased Observer_Object;
 
    Observers : Observer_Array;
+
+   --  A tracer of the processes in bank Scope, or of every process if
+   --  Root (ADR 0083, section 2): it sets and reads the trace flags of
+   --  the processes that an observer of the same scope sees, through the
+   --  kernel's Process_Trace cap. Observing.Trace hands out a free one,
+   --  and Release frees it again, which ends every cap to it. The flags
+   --  that it set stay set.
+
+   type Tracer_Object is
+     limited new Tracer_Server.Tracer_Interface with
+      record
+         In_Use : Boolean := False;
+         Scope  : Rose.Words.Word := 0;
+         Root   : Boolean := False;
+      end record;
+
+   overriding function Tracer_Cap
+     (Item : in out Tracer_Object)
+      return Rose.Capabilities.Capability
+   is (Tracer_Server.Cap_Of (Context, Item));
+
+   overriding function Resource_Cap
+     (Item : in out Tracer_Object)
+      return Rose.Capabilities.Capability
+   is (Tracer_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Processes.Tracer.Resource_Interface));
+
+   overriding procedure Release (Item : in out Tracer_Object);
+
+   overriding procedure Set_Trace
+     (Item    : in out Tracer_Object;
+      Process : Rose.Objects.Object_Id;
+      Flags   : Rose.Words.Word);
+
+   overriding function Get_Trace
+     (Item    : in out Tracer_Object;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Words.Word;
+
+   function Kernel_Trace
+     (Process   : Rose.Objects.Object_Id;
+      Set       : Boolean;
+      New_Flags : Rose.Words.Word)
+      return Rose.Words.Word;
+   --  Process's flags, from the kernel's Process_Trace cap, after setting
+   --  them to New_Flags if Set. Raise if the kernel refuses.
+
+   type Tracer_Array is
+     array (1 .. Max_Resources) of aliased Tracer_Object;
+
+   Tracers : Tracer_Array;
+
+   function In_Use_Count return Natural;
+   --  The observers and tracers in use.
 
    --  The way in, which anyone may hold: it gives an observer only for a
    --  bank's Observer_Token.
@@ -287,13 +361,13 @@ package body Observe_Server is
      (Item  : in out Observing_Object;
       Token : Rose.Words.Word_64)
       return Rose.Interfaces.Processes.Tracer.Tracer_Object'Class;
-   --  Not served yet: it fails, until observe serves tracers (ADR 0083,
-   --  section 2; #2428).
 
    The_Observing : aliased Observing_Object;
 
-   Format : constant Rose.Words.Word_32 := 1;
-   --  The version of this server's part of the state (#1094).
+   Format : constant Rose.Words.Word_32 := 2;
+   --  The version of this server's part of the state (#1094). Format 2
+   --  adds the tracers (#2428); a version that takes over from one that
+   --  wrote format 1 has none in use.
 
    Taken_Over : Boolean := False;
    --  Read_State has read the state of the version that this one takes
@@ -305,6 +379,9 @@ package body Observe_Server is
    Observer_Ids  : array (Observer_Array'Range)
      of Rose.Objects.Capability_Identifier := (others => 0);
    --  The identifiers of the observers in use, which holders' caps name.
+   Tracer_Ids    : array (Tracer_Array'Range)
+     of Rose.Objects.Capability_Identifier := (others => 0);
+   --  And of the tracers in use.
 
    -----------------
    -- Checked_Cap --
@@ -329,35 +406,6 @@ package body Observe_Server is
       return Reading;
    end Checked_Cap;
 
-   ---------------------
-   -- Checked_Reading --
-   ---------------------
-
-   function Checked_Reading
-     (Item    : Observer_Object'Class;
-      Process : Rose.Objects.Object_Id)
-      return Rose.Process_Readings.Process_Reading
-   is
-      Reading : Rose.Process_Readings.Process_Reading;
-      Found   : Boolean := False;
-   begin
-      if not Item.In_Use then
-         raise Constraint_Error with "observe: the observer was released";
-      end if;
-
-      if Item.Root
-        or else Storage.In_Scope (Store_Client, Process, Item.Scope)
-      then
-         Find_Reading (Process, Reading, Found);
-      end if;
-
-      if not Found then
-         raise Constraint_Error with "observe: no such process";
-      end if;
-
-      return Reading;
-   end Checked_Reading;
-
    -------------------
    -- Create_Server --
    -------------------
@@ -366,6 +414,7 @@ package body Observe_Server is
      (Cap_Set_Service  : Rose.Capabilities.Capability;
       Process_Readings : Rose.Capabilities.Capability;
       Process_Caps     : Rose.Capabilities.Capability;
+      Process_Trace    : Rose.Capabilities.Capability;
       Memory_Observer  : Rose.Capabilities.Capability;
       Store_Observer   : Rose.Capabilities.Capability;
       Log_Observer     : Rose.Capabilities.Capability;
@@ -377,6 +426,7 @@ package body Observe_Server is
    begin
       Readings_Cap := Process_Readings;
       Caps_Cap := Process_Caps;
+      Trace_Cap := Process_Trace;
       Memory.Open (Mem_Client, Memory_Observer);
       Storage.Open (Store_Client, Store_Observer);
       Have_Log := Log_Observer /= Rose.Capabilities.Null_Capability;
@@ -392,6 +442,12 @@ package body Observe_Server is
             if Observers (Index).In_Use then
                Observer_Server.Attach
                  (Context, Observers (Index)'Access, Observer_Ids (Index));
+            end if;
+         end loop;
+         for Index in Tracers'Range loop
+            if Tracers (Index).In_Use then
+               Tracer_Server.Attach
+                 (Context, Tracers (Index)'Access, Tracer_Ids (Index));
             end if;
          end loop;
       else
@@ -690,6 +746,82 @@ package body Observe_Server is
       Age_Ticks := Reading.Age_Ticks;
    end Get_Times;
 
+   ---------------
+   -- Get_Trace --
+   ---------------
+
+   overriding function Get_Trace
+     (Item    : in out Tracer_Object;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Words.Word
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Scoped_Reading (Item.In_Use, Item.Scope, Item.Root,
+                                  Process);
+      pragma Unreferenced (Reading);
+   begin
+      return Kernel_Trace (Process, Set => False, New_Flags => 0);
+   end Get_Trace;
+
+   ------------------
+   -- In_Use_Count --
+   ------------------
+
+   function In_Use_Count return Natural is
+      Result : Natural := 0;
+   begin
+      for Observer of Observers loop
+         if Observer.In_Use then
+            Result := Result + 1;
+         end if;
+      end loop;
+      for Tracer of Tracers loop
+         if Tracer.In_Use then
+            Result := Result + 1;
+         end if;
+      end loop;
+      return Result;
+   end In_Use_Count;
+
+   ------------------
+   -- Kernel_Trace --
+   ------------------
+
+   function Kernel_Trace
+     (Process   : Rose.Objects.Object_Id;
+      Set       : Boolean;
+      New_Flags : Rose.Words.Word)
+      return Rose.Words.Word
+   is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Trace_Cap = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error with "observe: no such process";
+      end if;
+
+      --  The callers have found Process in the kernel's table, so its
+      --  object id fits a word, as Read_Cap sends it. The kernel's cap
+      --  takes the object id and, to set them, the new
+      --  flags, and replies with the flags before (#2426).
+
+      Rose.System_Calls.Initialize_Send (Params, Trace_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Process));
+      if Set then
+         Rose.System_Calls.Send_Word (Params, New_Flags);
+      end if;
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+      then
+         raise Constraint_Error with "observe: the kernel refused";
+      end if;
+
+      return (if Set then New_Flags else Params.Data (0));
+   end Kernel_Trace;
+
    --------------
    -- Next_Cap --
    --------------
@@ -806,6 +938,10 @@ package body Observe_Server is
       Storage.Find_Token (Store_Client, Token, Bank, Root);
       if Bank = 0 then
          raise Constraint_Error with "observe: the token names no bank";
+      end if;
+
+      if In_Use_Count >= Max_Resources then
+         raise Constraint_Error with "observe: no room for another observer";
       end if;
 
       for Index in Observers'Range loop
@@ -939,7 +1075,7 @@ package body Observe_Server is
       Version : Rose.Words.Word_32;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 .. Format then
          raise Rose.Replacement.Bad_State with "observe: unknown format";
       end if;
 
@@ -955,6 +1091,18 @@ package body Observe_Server is
               (Stream, Observer_Ids (Index));
          end if;
       end loop;
+
+      if Version >= 2 then
+         for Index in Tracers'Range loop
+            Boolean'Read (Stream, Tracers (Index).In_Use);
+            if Tracers (Index).In_Use then
+               Rose.Words.Word'Read (Stream, Tracers (Index).Scope);
+               Boolean'Read (Stream, Tracers (Index).Root);
+               Rose.Objects.Capability_Identifier'Read
+                 (Stream, Tracer_Ids (Index));
+            end if;
+         end loop;
+      end if;
 
       Taken_Over := True;
    end Read_State;
@@ -1015,6 +1163,69 @@ package body Observe_Server is
       end if;
    end Release;
 
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Tracer_Object) is
+   begin
+      if Item.In_Use then
+         Tracer_Server.Detach (Context, Item'Unchecked_Access);
+         Item.In_Use := False;
+         Item.Scope := 0;
+         Item.Root := False;
+      end if;
+   end Release;
+
+   --------------------
+   -- Scoped_Reading --
+   --------------------
+
+   function Scoped_Reading
+     (In_Use  : Boolean;
+      Scope   : Rose.Words.Word;
+      Root    : Boolean;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Process_Readings.Process_Reading
+   is
+      Reading : Rose.Process_Readings.Process_Reading;
+      Found   : Boolean := False;
+   begin
+      if not In_Use then
+         raise Constraint_Error with "observe: it was released";
+      end if;
+
+      if Root or else Storage.In_Scope (Store_Client, Process, Scope) then
+         Find_Reading (Process, Reading, Found);
+      end if;
+
+      if not Found then
+         raise Constraint_Error with "observe: no such process";
+      end if;
+
+      return Reading;
+   end Scoped_Reading;
+
+   ---------------
+   -- Set_Trace --
+   ---------------
+
+   overriding procedure Set_Trace
+     (Item    : in out Tracer_Object;
+      Process : Rose.Objects.Object_Id;
+      Flags   : Rose.Words.Word)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Scoped_Reading (Item.In_Use, Item.Scope, Item.Root,
+                                  Process);
+      pragma Unreferenced (Reading);
+      Old     : constant Rose.Words.Word :=
+                  Kernel_Trace (Process, Set => True, New_Flags => Flags);
+      pragma Unreferenced (Old);
+   begin
+      null;
+   end Set_Trace;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -1033,10 +1244,31 @@ package body Observe_Server is
       Token : Rose.Words.Word_64)
       return Rose.Interfaces.Processes.Tracer.Tracer_Object'Class
    is
-      pragma Unreferenced (Item, Token);
+      pragma Unreferenced (Item);
+      Bank : Rose.Words.Word;
+      Root : Boolean;
    begin
-      return (raise Constraint_Error
-                with "observe: tracers are not served yet");
+      Storage.Find_Token (Store_Client, Token, Bank, Root);
+      if Bank = 0 then
+         raise Constraint_Error with "observe: the token names no bank";
+      end if;
+
+      if In_Use_Count >= Max_Resources then
+         raise Constraint_Error with "observe: no room for another tracer";
+      end if;
+
+      for Index in Tracers'Range loop
+         if not Tracers (Index).In_Use then
+            Tracers (Index).In_Use := True;
+            Tracers (Index).Scope := Bank;
+            Tracers (Index).Root := Root;
+            Tracer_Server.Attach (Context, Tracers (Index)'Access);
+            return Rose.Interfaces.Processes.Tracer.Client.From_Cap
+              (Tracer_Server.Cap_Of (Context, Tracers (Index)));
+         end if;
+      end loop;
+
+      raise Constraint_Error with "observe: no room for another tracer";
    end Trace;
 
    -----------------
@@ -1068,6 +1300,19 @@ package body Observe_Server is
               (Stream,
                Observer_Server.Identifier_Of
                  (Context, Observers (Index)'Access));
+         end if;
+      end loop;
+
+      --  And the same for each tracer (format 2).
+
+      for Index in Tracers'Range loop
+         Boolean'Write (Stream, Tracers (Index).In_Use);
+         if Tracers (Index).In_Use then
+            Rose.Words.Word'Write (Stream, Tracers (Index).Scope);
+            Boolean'Write (Stream, Tracers (Index).Root);
+            Rose.Objects.Capability_Identifier'Write
+              (Stream,
+               Tracer_Server.Identifier_Of (Context, Tracers (Index)'Access));
          end if;
       end loop;
    end Write_State;

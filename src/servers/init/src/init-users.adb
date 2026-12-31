@@ -90,6 +90,14 @@ package body Init.Users is
    --  given later: the client's Close would delete that too. The
    --  installer is short of caps (#667), so none are left behind.
 
+   function Root_Of
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability;
+      Tracer    : Boolean)
+      return Rose.Capabilities.Capability;
+   --  A tracer of the root bank if Tracer, or else an observer of it, as
+   --  Root_Observer and Root_Tracer say.
+
    -----------
    -- Allow --
    -----------
@@ -759,13 +767,14 @@ package body Init.Users is
       end loop;
    end Read_Line;
 
-   -------------------
-   -- Root_Observer --
-   -------------------
+   -------------
+   -- Root_Of --
+   -------------
 
-   function Root_Observer
+   function Root_Of
      (Storage   : Rose.Capabilities.Capability;
-      Observing : Rose.Capabilities.Capability)
+      Observing : Rose.Capabilities.Capability;
+      Tracer    : Boolean)
       return Rose.Capabilities.Capability
    is
       package Banks renames Rose.Interfaces.Storage.Bank.Client;
@@ -796,12 +805,15 @@ package body Init.Users is
         (Stores.Get_Add_Backing_Store_Cap (Store));
       Rose.System_Calls.Delete_Cap (Stores.Get_Get_Root_Bank_Cap (Store));
 
-      --  The observer's client would make a cap for each of its
-      --  endpoints, which the broker makes for itself, so init asks
+      --  The observer's or tracer's client would make a cap for each of
+      --  its endpoints, which the broker makes for itself, so init asks
       --  for the interface alone.
 
       Ways.Open (Way, Observing);
-      Rose.System_Calls.Initialize_Send (Call, Ways.Get_Observe_Cap (Way));
+      Rose.System_Calls.Initialize_Send
+        (Call,
+         (if Tracer then Ways.Get_Trace_Cap (Way)
+          else Ways.Get_Observe_Cap (Way)));
       Rose.System_Calls.Send_Word (Call, Token);
       Rose.System_Calls.Receive_Caps (Call, 1);
       Rose.System_Calls.Invoke_Capability (Call);
@@ -809,8 +821,29 @@ package body Init.Users is
          Result := Rose.Invocation.Sent_Cap (Call, 0);
       end if;
       Rose.System_Calls.Delete_Cap (Ways.Get_Observe_Cap (Way));
+      Rose.System_Calls.Delete_Cap (Ways.Get_Trace_Cap (Way));
       return Result;
-   end Root_Observer;
+   end Root_Of;
+
+   -------------------
+   -- Root_Observer --
+   -------------------
+
+   function Root_Observer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is (Root_Of (Storage, Observing, Tracer => False));
+
+   -----------------
+   -- Root_Tracer --
+   -----------------
+
+   function Root_Tracer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is (Root_Of (Storage, Observing, Tracer => True));
 
    ----------------
    -- Start_Auth --
@@ -1398,7 +1431,8 @@ package body Init.Users is
       --  declares them, each named (ADR 0052): Create_Endpoint,
       --  Rescind_Cap, which ends the caps to a released observer,
       --  Cap_Set_Service, for its handover to a new version (#1094), the
-      --  kernel's Process_Readings and Process_Caps, and the observer
+      --  kernel's Process_Readings, Process_Caps and Process_Trace (ADR
+      --  0083, section 2), and the observer
       --  interfaces of mem, the store and the log server (#1930); and
       --  its results Statistics,
       --  Observing and Control. Control is its Replaceable interface,
@@ -1406,7 +1440,7 @@ package body Init.Users is
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      --  Eight caps are more than one invocation carries, so Send_Caps
+      --  Nine caps are more than one invocation carries, so Send_Caps
       --  sends them, as many as it takes.
 
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
@@ -1414,6 +1448,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Process_Readings");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Process_Caps");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Process_Trace");
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Processes.Memory_Observer_Service");
       Rose.Launch_Calls.Add_Name
@@ -1427,6 +1462,7 @@ package body Init.Users is
           Cap_Sets,
           Rose.Init_Capabilities.Process_Readings_Cap,
           Rose.Init_Capabilities.Process_Caps_Cap,
+          Rose.Init_Capabilities.Process_Trace_Cap,
           Mem_Observer,
           Store_Observer,
           Log_Observer));
@@ -1626,6 +1662,8 @@ package body Init.Users is
       Params     : aliased Rose.Invocation.Invocation_Record;
       Observer   : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
+      Tracer     : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
 
 
    begin
@@ -1647,11 +1685,13 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/utilities/rights/rose-core-rights.idl
-      --  declares them, each named (ADR 0052). There are seven, more than
+      --  declares them, each named (ADR 0052). There are nine, more than
       --  an invocation carries, so they are named first and sent with
-      --  Send_Caps (#234).
+      --  Send_Caps (#234). The tracer of the root bank is for the
+      --  System_Tracer_Service role (ADR 0083, section 2).
 
       Observer := Root_Observer (Storage, Observing);
+      Tracer := Root_Tracer (Storage, Observing);
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Add_Name
@@ -1664,6 +1704,9 @@ package body Init.Users is
         (Rose.Launch_Manifests.Cap_Entry,
          "Processes.System_Observer_Service");
       Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry,
+         "Processes.System_Tracer_Service");
+      Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry, "Network.Local_Ports_Service");
       Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry,
@@ -1674,18 +1717,21 @@ package body Init.Users is
         (Rose.Launch_Manifests.Cap_Entry, "Time.Time_Servers_Admin_Service");
       Rose.System_Calls.Send_Caps
         (Params,
-         (Create_Endpoint, Console, Clock_Admin, Observer, Local_Ports,
-          Packages, Zones_Admin, Servers_Admin));
+         (Create_Endpoint, Console, Clock_Admin, Observer, Tracer,
+          Local_Ports, Packages, Zones_Admin, Servers_Admin));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
 
-      --  The launch sent the broker its own copy of the observer.
+      --  The launch sent the broker its own copies of the observer and
+      --  the tracer.
 
-      if Observer /= Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Delete_Cap (Observer);
-      end if;
+      for Cap of Rose.Capabilities.Capability_Array'(Observer, Tracer) loop
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end loop;
 
       if Params.Control.Flags (Rose.Invocation.Error)
         or else not Params.Control.Flags (Rose.Invocation.Send_Words)

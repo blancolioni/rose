@@ -346,6 +346,13 @@ package Init.Users is
    --  doesn't give one. Storage and Observing stay init's; the observer is
    --  the caller's.
 
+   function Root_Tracer
+     (Storage   : Rose.Capabilities.Capability;
+      Observing : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  A tracer of the root bank, which sets every process's trace flags
+   --  (ADR 0083, section 2), as Root_Observer gives an observer.
+
    procedure Start_Rights
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -365,10 +372,11 @@ package Init.Users is
    --  clock's Clock_Admin interface, which it holds as its
    --  Clock_Admin_Service role. Storage is the store's interface and
    --  Observing observe's: the broker holds an observer of the root bank
-   --  as its System_Observer_Service role (ADR 0054, section 2), or the
-   --  null cap if observe isn't running. Local_Ports is net's, which it
-   --  holds as its Local_Ports_Service role (#1441), or the null cap if
-   --  net isn't running. Packages is the system's Packages.Maintenance,
+   --  as its System_Observer_Service role (ADR 0054, section 2), and a
+   --  tracer of it as its System_Tracer_Service role (ADR 0083, section
+   --  2), or null caps if observe isn't running. Local_Ports is net's,
+   --  which it holds as its Local_Ports_Service role (#1441), or the null
+   --  cap if net isn't running. Packages is the system's Packages.Maintenance,
    --  which it holds as its System_Packages_Service role (ADR 0077,
    --  section 2; #2192), or the null cap if packages isn't running.
    --  Zones_Admin is zones's, which it holds as its Zones_Admin_Service
