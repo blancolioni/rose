@@ -4616,6 +4616,60 @@ package body Init.Self_Tests is
         and then Params.Data (0) = Completed;
    end Start_Random_Holder;
 
+   ----------------------------
+   -- Start_Suspended_Holder --
+   ----------------------------
+
+   function Start_Suspended_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "hold_suspended");
+      Probe_Cap  : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "process_probe");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Launch_Cap = Rose.Capabilities.Null_Capability
+        or else Probe_Cap = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its roles' caps, as src/utilities/hold_suspended/
+      --  rose-core-hold_suspended.idl declares them: Create_Endpoint,
+      --  Standard_Output, and its argument Probe_Launch. The command
+      --  replies once its probe is suspended.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Probe_Launch");
+      Rose.System_Calls.Send_Caps
+        (Params, (Create_Endpoint, Standard_Output, Probe_Cap));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+        and then Params.Data (0) = Completed;
+   end Start_Suspended_Holder;
+
    -----------------------
    -- Start_Task_Holder --
    -----------------------

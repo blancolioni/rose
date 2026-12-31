@@ -9,4 +9,16 @@ interface Processes.Kernel_Process : Common.Named, Caps.Cap is
    --  sends the signal, and never waits. The kernel refuses the other
    --  named signals and the process's own bits.
 
+   procedure Suspend;
+   --  Stop the process from being scheduled, whatever it is doing (ADR
+   --  0006, section 3; #1074). It can't see, handle or refuse it. A reply
+   --  or message that arrives meanwhile waits until it is continued. A
+   --  checkpoint saves it. The kernel refuses to suspend its idle
+   --  process.
+
+   procedure Continue;
+   --  Let a suspended process be scheduled again, from where it stopped.
+   --  It does nothing to a process that isn't suspended. Named Continue,
+   --  since Resume is mem's, after a fault.
+
 end Processes.Kernel_Process;

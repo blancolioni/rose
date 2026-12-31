@@ -1584,7 +1584,7 @@ package body Mem.Processes is
         Rose.Interfaces.Processes.Kernel_Process.Client;
 
       pragma Compile_Time_Error
-        (Rose.Interfaces.Processes.Kernel_Process.Subprogram_Count /= 6,
+        (Rose.Interfaces.Processes.Kernel_Process.Subprogram_Count /= 8,
          "Kernel_Process has another operation: delete its cap below too");
 
       Destroy : constant Rose.Capabilities.Capability :=
@@ -1595,6 +1595,10 @@ package body Mem.Processes is
                   Client.Get_Fault_Cap (Process);
       Signal  : constant Rose.Capabilities.Capability :=
                   Client.Get_Signal_Cap_Cap (Process);
+      Suspend : constant Rose.Capabilities.Capability :=
+                  Client.Get_Suspend_Cap (Process);
+      Go_On   : constant Rose.Capabilities.Capability :=
+                  Client.Get_Continue_Cap (Process);
    begin
       Rose.System_Calls.Delete_Cap (Client.Get_Name_Cap (Process));
       Rose.System_Calls.Delete_Cap (Client.Get_Get_Object_Id_Cap (Process));
@@ -1607,7 +1611,9 @@ package body Mem.Processes is
          Get_Object_Id => Rose.Capabilities.Null_Capability,
          Resume        => Resume,
          Fault         => Fault,
-         Signal_Cap    => Signal);
+         Signal_Cap    => Signal,
+         Suspend       => Suspend,
+         Continue      => Go_On);
    end Keep_Used_Caps;
 
    ------------------
@@ -2820,6 +2826,24 @@ package body Mem.Processes is
            (Process_Banks, Released_Cap);
       end if;
    end Set_Released;
+
+   -------------------
+   -- Set_Suspended --
+   -------------------
+
+   procedure Set_Suspended
+     (Process   : Process_Id;
+      Suspended : Boolean)
+   is
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
+   begin
+      if Suspended then
+         Rose.Interfaces.Processes.Kernel_Process.Client.Suspend (P.Process);
+      else
+         Rose.Interfaces.Processes.Kernel_Process.Client.Continue
+           (P.Process);
+      end if;
+   end Set_Suspended;
 
    -----------------
    -- Shared_Page --

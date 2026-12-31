@@ -95,6 +95,13 @@ package Mem.Processes is
    procedure Resume_Process
      (Process         : Process_Id);
 
+   procedure Set_Suspended
+     (Process   : Process_Id;
+      Suspended : Boolean);
+   --  Suspend Process, or continue it, through its kernel cap, for its
+   --  launcher (Process_Control.Suspend and Continue; ADR 0006, section
+   --  3; #1074).
+
    procedure Kill_Process
      (Process   : Process_Id;
       Bank_Gone : Boolean);

@@ -42,6 +42,7 @@ with Tests.Smoke;
 with Tests.Stack;
 with Tests.Strings;
 with Tests.Streams;
+with Tests.Suspension;
 with Tests.Text;
 with Tests.Timers;
 with Tests.Times;
@@ -74,6 +75,7 @@ package Tests.Suite is
                    Tests.Processes.Process_Limit_Test'Access,
                    Tests.Processes.Signal_Test'Access,
                    Tests.Interrupts.Interrupt_Test'Access,
+                   Tests.Suspension.Suspend_Test'Access,
                    Tests.Server.Endpoint_Limit_Test'Access,
                    Tests.Server.Offset_Buffer_Test'Access,
                    Tests.Server.Large_Buffer_Test'Access,

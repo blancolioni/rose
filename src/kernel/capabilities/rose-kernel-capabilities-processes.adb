@@ -47,7 +47,11 @@ package body Rose.Kernel.Capabilities.Processes is
                    (Kernel_Process.Fault_Endpoint,
                     Process_Cap, Faulted_Process_Endpoint),
                    (Kernel_Process.Signal_Cap_Endpoint,
-                    Process_Cap, Named_Signal_Cap_Endpoint)];
+                    Process_Cap, Named_Signal_Cap_Endpoint),
+                   (Kernel_Process.Suspend_Endpoint,
+                    Process_Cap, Suspend_Process_Endpoint),
+                   (Kernel_Process.Continue_Endpoint,
+                    Process_Cap, Continue_Process_Endpoint)];
       --  The interface itself, and its members.
 
       Count   : constant Natural :=
@@ -210,6 +214,32 @@ package body Rose.Kernel.Capabilities.Processes is
                  (Rose.Invocation.Reply     => True,
                   Rose.Invocation.Send_Caps => True,
                   others                    => False);
+               Rose.Kernel.Processes.Set_Current_State
+                 (Current_Pid, Rose.Kernel.Processes.Ready);
+            end;
+
+         when Suspend_Process_Endpoint | Continue_Process_Endpoint =>
+
+            --  The idle process is the one that is always ready, so the
+            --  scheduler always has a process to choose. A process that
+            --  suspends itself isn't chosen again once it is ready.
+
+            declare
+               use type Rose.Objects.Endpoint_Index;
+               Suspend : constant Boolean :=
+                           Cap.Header.Endpoint = Suspend_Process_Endpoint;
+            begin
+               if Suspend
+                 and then Pid = Rose.Kernel.Processes.Idle_Process_Id
+               then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Request_Error);
+                  return;
+               end if;
+
+               Rose.Kernel.Processes.Set_Suspended (Pid, Suspend);
+               Params.Control.Flags :=
+                 (Rose.Invocation.Reply => True, others => False);
                Rose.Kernel.Processes.Set_Current_State
                  (Current_Pid, Rose.Kernel.Processes.Ready);
             end;

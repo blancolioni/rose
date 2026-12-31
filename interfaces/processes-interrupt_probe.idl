@@ -84,4 +84,13 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  positions in Rose.Invocation.Invocation_Error, the first in bits 0
    --  to 7 and the second in bits 8 to 15.
 
+   procedure Count (Region : Capability; Server : Capability);
+   --  Map Region, a Storage.Region_Access, as a shared segment, and set
+   --  its first word to 0. Then reply, call Server with a writable
+   --  buffer as Call_Server does, and wait for the reply. After it, add
+   --  one to the region's first word, again and again, until the probe
+   --  is destroyed. The self tests' suspension test reads the count
+   --  through its own mapping of the region, without calling the probe,
+   --  which it suspends (ADR 0006, section 3; #1074).
+
 end Processes.Interrupt_Probe;

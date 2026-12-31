@@ -121,6 +121,11 @@ package body Probe_Server is
    Mapped : System.Address := System.Null_Address;
    --  Where Map_Region mapped its region.
 
+   Pending_Count : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The server that Count asked the probe to call once it has replied,
+   --  before it counts.
+
    procedure On_Terminate;
    --  The handler of Terminate.
 
@@ -141,6 +146,11 @@ package body Probe_Server is
    procedure Crowd_Pending_Server;
    --  Call Pending_Crowd as Crowd_Server says, and record what the
    --  lending calls returned.
+
+   procedure Count_Forever;
+   --  Call Pending_Count as Call_Server does, and then count in the
+   --  first word of the region that Count mapped, until the probe is
+   --  destroyed.
 
    procedure Call_Pending_Named;
    --  Ask Pending_Named's Name through a generated client, and record
@@ -234,6 +244,11 @@ package body Probe_Server is
    overriding procedure Map_Region
      (Item   : in out Probe_Object;
       Region : Rose.Capabilities.Capability);
+
+   overriding procedure Count
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability;
+      Server : Rose.Capabilities.Capability);
 
    overriding function Read_Region
      (Item : in out Probe_Object)
@@ -443,6 +458,48 @@ package body Probe_Server is
          Took_Bits := Took_Bits or 2;
       end if;
    end Compute_Until_Interrupt;
+
+   -----------
+   -- Count --
+   -----------
+
+   overriding procedure Count
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability;
+      Server : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+      Shared : Rose.Interfaces.Storage.Region_Access
+        .Region_Access_Object'Class :=
+          Rose.Interfaces.Storage.Region_Access.Client.From_Cap (Region);
+   begin
+      Mapped := Rose.Shared_Regions.Map (Shared);
+      declare
+         First : Rose.Words.Word_32
+           with Import, Volatile, Address => Mapped;
+      begin
+         First := 0;
+      end;
+      Pending_Count := Server;
+   end Count;
+
+   -------------------
+   -- Count_Forever --
+   -------------------
+
+   procedure Count_Forever is
+      use type Rose.Words.Word_32;
+      First : Rose.Words.Word_32
+        with Import, Volatile, Address => Mapped;
+   begin
+      Pending_Server := Pending_Count;
+      Pending_Count := Rose.Capabilities.Null_Capability;
+      Call_Pending_Server;
+
+      loop
+         First := First + 1;
+      end loop;
+   end Count_Forever;
 
    --------------------------
    -- Crowd_Pending_Server --
@@ -694,6 +751,10 @@ package body Probe_Server is
 
          if Pending_Compute /= Rose.Capabilities.Null_Capability then
             Compute_Until_Interrupt;
+         end if;
+
+         if Pending_Count /= Rose.Capabilities.Null_Capability then
+            Count_Forever;
          end if;
 
          exit when Done;

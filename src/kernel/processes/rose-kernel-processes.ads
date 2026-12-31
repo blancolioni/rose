@@ -29,6 +29,9 @@ package Rose.Kernel.Processes is
    type Process_Id is private;
    Null_Process_Id : constant Process_Id;
 
+   Idle_Process_Id : constant Process_Id;
+   --  The kernel's idle process, which is always ready to run.
+
    function To_Process_Id
      (Oid : Rose.Objects.Object_Id)
       return Process_Id;
@@ -57,6 +60,18 @@ package Rose.Kernel.Processes is
 
    procedure Kill_Process
      (Process : Process_Id);
+
+   function Is_Suspended (Pid : Process_Id) return Boolean;
+   --  True if Pid is suspended: it isn't scheduled, whatever its state,
+   --  until it is continued (ADR 0006, section 3; #1074).
+
+   procedure Set_Suspended
+     (Process   : Process_Id;
+      Suspended : Boolean);
+   --  Suspend Process, or continue it. A suspended process keeps its
+   --  state: one that is given a reply, or is woken, is ready but isn't
+   --  chosen, and goes on from there when it is continued. Suspension is
+   --  a process flag, so a checkpoint saves it.
 
    function Traces
      (Process : Process_Id;
@@ -1055,7 +1070,7 @@ private
       Persistent, Checkpoint_Page_Fault, Fault_Pending, Restore_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
       Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending,
-      Ended_By_Interrupt, Sending_Open_Call);
+      Ended_By_Interrupt, Sending_Open_Call, Suspended);
    --  Flags are saved in a checkpoint by position, so new ones go last.
    --  Retired_Trace is never set: it was a process's one trace flag
    --  until ADR 0083 gave each process a word of them (Trace_Flags),
@@ -1075,12 +1090,15 @@ private
    --  default action ended the process, and the calls waiting for it fail
    --  with Interrupted, not Closed, so that a shell can tell Ctrl-C from
    --  a crash (#1076). Sending_Open_Call: the process waits for a
-   --  receiver to take its open call (#1068).
+   --  receiver to take its open call (#1068). Suspended: the process
+   --  isn't chosen to run until it is continued (ADR 0006, section 3;
+   --  #1074).
 
    type Process_Flag_Array is array (Process_Flag) of Boolean;
 
    type Process_Id is new Rose.Words.Word;
    Null_Process_Id : constant Process_Id := 0;
+   Idle_Process_Id : constant Process_Id := 1;
    Next_Pid : Process_Id := 1;
    --  Where New_Process starts looking for a free entry.
 

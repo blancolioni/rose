@@ -488,6 +488,17 @@ package Init.Self_Tests is
    --  each time it is restored. True if it was launched and its caps were
    --  made.
 
+   function Start_Suspended_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_suspended command, found through Find_Cap, with
+   --  Create_Endpoint, Standard_Output and a launcher of process_probe
+   --  for its roles (ADR 0006, section 3; #1074). It keeps a probe
+   --  suspended, and checks at each restore that it still is. True if it
+   --  was launched and suspended its probe.
+
    function Start_Timer_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
