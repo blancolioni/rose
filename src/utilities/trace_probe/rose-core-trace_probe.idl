@@ -1,0 +1,19 @@
+command Rose.Core.Trace_Probe
+  : Streams.Standard_Output, Processes.Session_Observer_Service,
+    Processes.Session_Tracer_Service,
+    optional Processes.System_Tracer_Service
+  with Summary     => "Check the tracer roles, for the boot tests.",
+       Description => """
+          Trace_probe is a test command, which only a test install has.
+          It checks the tracers that petal and the rights broker give
+          (ADR 0083, section 2; #2429). It finds its own process through
+          the session's observer, sets its own trace flags through the
+          session's tracer and reads them back, and checks that the
+          session's tracer refuses the kernel's idle process, which is
+          outside the session. Under "sudo debug" it is given the system
+          tracer too, which reads idle's flags and sets its own. It
+          clears its flags before it ends, and writes a line for each
+          check, ending in ok or FAIL.
+          """
+is
+end Rose.Core.Trace_Probe;

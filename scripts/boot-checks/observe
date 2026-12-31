@@ -10,3 +10,7 @@ echo == sudo-inspect
 sudo observe inspect partition | cat
 echo == holds
 holds | cat
+echo == trace-probe
+trace_probe
+echo == sudo-trace-probe
+sudo debug trace_probe
