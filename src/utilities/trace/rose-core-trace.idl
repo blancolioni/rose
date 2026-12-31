@@ -1,0 +1,35 @@
+command Rose.Core.Trace
+  : Streams.Standard_Output,
+    Processes.Session_Observer_Service,
+    Processes.User_Observer_Service,
+    optional Processes.System_Observer_Service,
+    Processes.Session_Tracer_Service,
+    Processes.User_Tracer_Service,
+    optional Processes.System_Tracer_Service
+  with Summary     => "Set or show a process's trace flags.",
+       Description => """
+          Trace sets the trace flags of PROCESS to the FLAGs, which are
+          calls, replies, page-faults, port-io, events and children, and
+          the kernel then logs what they cover to the serial log and the
+          console (ADR 0083). "trace PROCESS off" clears them, and
+          "trace PROCESS" alone shows them. PROCESS is a process's object
+          id, as ps gives it, or its name, which applies to every process
+          of that name. It writes a line for each process, with its
+          name, its object id and its flags. The tracer is of petal's own
+          bank; with -u, of the user's bank; or under "sudo debug", of
+          the root bank. A name is found by the observer of the same
+          bank, so a name outside the user's bank needs
+          "sudo observe,debug", and an object id needs only "sudo debug".
+          Setting "calls children" on petal traces every command that it
+          launches from then on.
+          """
+is
+   Process : String
+     with Help => "the process's object id, or its name";
+   Flags : String_List
+     with Help => "the flags to set, or off to clear them";
+   User : Boolean := False
+     with Short_Name  => 'u',
+          Short_Value => True,
+          Help        => "look in all of the user's sessions";
+end Rose.Core.Trace;

@@ -1293,6 +1293,65 @@ if in_section "^petal: "; then
     fail "petal reported an error running sudo debug trace_probe"
 fi
 
+# The trace command (ADR 0083, section 4; #2430). trace writes each
+# process's name, object id and flags to the console; the kernel logs
+# what the flags cover to the serial log, where a process is PID/NAME.
+# With calls children on petal, the uptime that petal launches next
+# starts traced, and its calls are logged. trace sees only the session's
+# processes by default, so mem is out of its scope. Under sudo
+# observe,debug it finds mem by name through the system observer and
+# traces it with the system tracer; sudo debug alone gives no observer,
+# so a name is refused. mem is the pager and never faults itself, so its
+# calls are traced, not its page faults.
+echo "Checking the trace command"
+check_section trace-petal 120
+in_section "^petal [0-9]*: calls children$" \
+    || { show_section; fail "trace did not set petal's flags"; }
+in_section "^petal [0-9]*: none$" \
+    || { show_section; fail "trace petal off did not clear petal's flags"; }
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running trace"
+fi
+grep -a -q "[0-9]/uptime\[[A-Z]*\] -> .*: sending message" "$WORK/serial" \
+    || fail "uptime's calls were not logged after trace petal calls children"
+
+check_section trace-scope 120
+in_section "no process 'mem' that trace can see" \
+    || { show_section; fail "trace mem was not refused without sudo"; }
+
+check_section sudo-trace 120
+in_section "^mem [0-9]*: calls$" \
+    || { show_section; fail "sudo observe,debug trace did not set mem's flags"; }
+in_section "^mem [0-9]*: none$" \
+    || { show_section; fail "sudo observe,debug trace mem off did not clear mem's flags"; }
+
+check_section sudo-trace-name 120
+in_section "finding 'mem' by name needs sudo observe,debug" \
+    || { show_section; fail "sudo debug trace found mem by name without an observer"; }
+
+# boot-checks/observe launches trace seven times, and nothing else
+# does. The fourth, the refused trace mem, ran untraced, so none of its
+# calls to mem are logged; the sixth, sudo observe,debug trace mem off,
+# ran while mem was traced, so they are.
+trace_pid () {
+    grep -a -o "kernel: create process [0-9]*/trace\[" "$WORK/serial" \
+        | sed -n "$1s/[^0-9]*\([0-9]*\).*/\1/p"
+}
+mem_calls_from () {
+    grep -a -q "] $1/trace\[[A-Z]*\] -> [0-9]*/mem\[[A-Z]*\]: sending message" \
+        "$WORK/serial"
+}
+untraced=$(trace_pid 4)
+traced=$(trace_pid 6)
+[ -n "$untraced" ] && [ -n "$traced" ] \
+    || fail "the serial log does not show the trace commands' processes"
+mem_calls_from "$traced" \
+    || fail "mem's calls were not logged after sudo observe,debug trace mem calls"
+if mem_calls_from "$untraced"; then
+    fail "mem's calls were logged before mem was traced"
+fi
+
 # The display's default settings (ADR 0051, section 4; #705), which
 # everyone can read: the colour, the placement, and the image, which is
 # GRUB's splash as QOI, 1,410,675 bytes. A text-only install has none

@@ -81,7 +81,7 @@ This means that a user who traces their own command sees the lines only if they 
 - the user's, with `-u`;
 - the system's, under `sudo debug`.
 
-So `sudo debug trace mem page-faults` traces mem's page faults, and `trace petal calls children` traces every command that the session's petal launches from then on.
+A name is found by the observer of the same scope, as `inspect` finds it. The system observer is in the category `observe`, so finding a system process by name needs both categories: `sudo observe,debug trace mem calls` traces the calls to and from mem. Naming a system process is observing it, so `debug` alone doesn't give it; with `sudo debug` alone, `trace` takes an object id. `trace petal calls children` traces every command that the session's petal launches from then on.
 
 ### 5. `Enable_Kernel_Debug` is retired
 
