@@ -163,7 +163,8 @@ package Rose.Command_Signatures is
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
       Status_Service_Cap, Resolver_Service_Cap, Http_Service_Cap,
       System_Statistics_Service_Cap, Session_Observer_Service_Cap,
-      User_Observer_Service_Cap,
+      User_Observer_Service_Cap, Session_Tracer_Service_Cap,
+      User_Tracer_Service_Cap,
       Window_Service_Cap, Surface_Service_Cap, Interpreter_Service_Cap,
       Zone_Service_Cap, Zones_Service_Cap, Random_Service_Cap,
       Installed_Service_Cap, User_Packages_Cap,
@@ -190,7 +191,8 @@ package Rose.Command_Signatures is
    --  (#198), an observer of petal's own bank that petal gets for the
    --  command for the Session_Observer_Service role (ADR 0054, section
    --  2), and one of the user's bank for the User_Observer_Service role
-   --  (#1446),
+   --  (#1446), tracers of the same scopes for the Session_Tracer_Service
+   --  and User_Tracer_Service roles (ADR 0083, section 2),
    --  the console's Window_Opener for the session for the
    --  Window_Service role, or the null cap when there is none (#1270), a
    --  surface of the display server that petal opens for the command for

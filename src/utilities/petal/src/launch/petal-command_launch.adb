@@ -19,6 +19,7 @@ with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
+with Rose.Interfaces.Processes.Tracer.Client;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Readable.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
@@ -174,13 +175,20 @@ package body Petal.Command_Launch is
      array (Observer_Scope)
      of Rose.Interfaces.Processes.Observer.Client.Observer_Client;
 
+   type Tracer_Clients is
+     array (Observer_Scope)
+     of Rose.Interfaces.Processes.Tracer.Client.Tracer_Client;
+   --  The tracers for the Session_Tracer_Service and User_Tracer_Service
+   --  roles, of the same scopes as the observers (ADR 0083, section 2).
+
    type Scope_Flags is array (Observer_Scope) of Boolean;
 
    Observer_Tokens : array (Observer_Scope) of Rose.Words.Word_64 :=
                        (others => 0);
    Have_Token      : Scope_Flags := (others => False);
    --  The Observer_Token of each scope's bank, which petal asks for the
-   --  first time a command has the scope's role: its own bank's, and the
+   --  first time a command has one of the scope's roles, an observer's or
+   --  a tracer's: its own bank's, and the
    --  user's, which the session's User gives. A restore makes a token
    --  name nothing, and then petal asks again.
 
@@ -435,6 +443,11 @@ package body Petal.Command_Launch is
          --  which petal releases when the command ends, so that no
          --  command can release another's, and none keeps one once it
          --  has ended (ADR 0054, section 2).
+         Tracers       : Tracer_Clients;
+         Have_Tracer   : Scope_Flags := (others => False);
+         --  The tracers for the command's Session_Tracer_Service and
+         --  User_Tracer_Service roles, given and released as the
+         --  observers are (ADR 0083, section 2).
          Server_Banks  : Server_Bank_Array;
          Server_Caps   : Server_Cap_Array :=
            (others => Rose.Capabilities.Null_Capability);
@@ -970,6 +983,8 @@ package body Petal.Command_Launch is
    --  their caps.
 
    procedure Release_Observer_Of (H : in out Held_Resources);
+   --  Release the observers and the tracers in H, if the command was
+   --  given any, and delete petal's caps to them.
    --  Release the observer in H, if the command was given one, and delete
    --  petal's caps to it. The command may have released it already,
    --  which makes the release fail.
@@ -1486,6 +1501,8 @@ package body Petal.Command_Launch is
       Have_Bank       : Boolean renames H.Have_Bank;
       Command_Observers : Observer_Clients renames H.Observers;
       Have_Observer   : Scope_Flags renames H.Have_Observer;
+      Command_Tracers : Tracer_Clients renames H.Tracers;
+      Have_Tracer     : Scope_Flags renames H.Have_Tracer;
 
       Gave_Console : Boolean := False;
       --  The command has the Console role.
@@ -1568,11 +1585,14 @@ package body Petal.Command_Launch is
       --  has no bank, or can't make one below it.
 
       function New_Command_Observer
-        (Scope : Observer_Scope)
+        (Scope  : Observer_Scope;
+         Tracer : Boolean := False)
          return Rose.Capabilities.Capability;
       --  Ask observe for Command_Observers (Scope), an observer of petal's
-      --  own bank or of the user's, and return its cap. Fail if petal has
-      --  no Observing, or no bank or User, or observe gives no observer.
+      --  own bank or of the user's, and return its cap, or, if Tracer,
+      --  for Command_Tracers (Scope), a tracer of the same scope (ADR
+      --  0083, section 2). Fail if petal has no Observing, or no bank or
+      --  User, or observe gives none.
 
       function New_Command_Surface return Rose.Capabilities.Capability;
       --  Ask the console for Command_Surface, and return its cap, or the
@@ -1584,8 +1604,8 @@ package body Petal.Command_Launch is
       --  petal's caps to it.
 
       procedure Release_Command_Observer;
-      --  Release Command_Observer, if the command was given one, and
-      --  delete petal's caps to it.
+      --  Release the command's observers and tracers, if it was given
+      --  any, and delete petal's caps to them.
 
       procedure Release_Command_Surface;
       --  Release Command_Surface, if the command was given one, and
@@ -2079,14 +2099,16 @@ package body Petal.Command_Launch is
       --------------------------
 
       function New_Command_Observer
-        (Scope : Observer_Scope)
+        (Scope  : Observer_Scope;
+         Tracer : Boolean := False)
          return Rose.Capabilities.Capability
       is
 
          function Observe return Boolean;
          --  Open Command_Observers (Scope) with observe's observer for
-         --  the scope's token, or return False if observe refuses: the
-         --  token names no bank since a restore, or observe has no room.
+         --  the scope's token, or Command_Tracers (Scope) with its tracer
+         --  if Tracer, or return False if observe refuses: the token
+         --  names no bank since a restore, or observe has no room.
 
          function Token return Rose.Words.Word_64;
          --  Ask the scope's bank for its token: petal's own bank, or the
@@ -2098,14 +2120,25 @@ package body Petal.Command_Launch is
 
          function Observe return Boolean is
          begin
-            declare
-               Found : Rose.Interfaces.Processes.Observer
-                 .Observer_Object'Class :=
-                   Observing.Observe (Observer_Tokens (Scope));
-            begin
-               Rose.Interfaces.Processes.Observer.Client.Open
-                 (Command_Observers (Scope), Found.Observer_Cap);
-            end;
+            if Tracer then
+               declare
+                  Found : Rose.Interfaces.Processes.Tracer
+                    .Tracer_Object'Class :=
+                      Observing.Trace (Observer_Tokens (Scope));
+               begin
+                  Rose.Interfaces.Processes.Tracer.Client.Open
+                    (Command_Tracers (Scope), Found.Tracer_Cap);
+               end;
+            else
+               declare
+                  Found : Rose.Interfaces.Processes.Observer
+                    .Observer_Object'Class :=
+                      Observing.Observe (Observer_Tokens (Scope));
+               begin
+                  Rose.Interfaces.Processes.Observer.Client.Open
+                    (Command_Observers (Scope), Found.Observer_Cap);
+               end;
+            end if;
             return True;
          exception
             when Invocation_Error =>
@@ -2147,7 +2180,8 @@ package body Petal.Command_Launch is
                           Petal.Session.User_Cap
                             = Rose.Capabilities.Null_Capability)
          then
-            Fail ("petal has no observer to give the command");
+            Fail (if Tracer then "petal has no tracer to give the command"
+                  else "petal has no observer to give the command");
             return Rose.Capabilities.Null_Capability;
          end if;
 
@@ -2162,8 +2196,16 @@ package body Petal.Command_Launch is
          end if;
 
          if not Opened then
-            Fail ("observe gave petal no observer for the command");
+            Fail (if Tracer
+                  then "observe gave petal no tracer for the command"
+                  else "observe gave petal no observer for the command");
             return Rose.Capabilities.Null_Capability;
+         end if;
+
+         if Tracer then
+            Have_Tracer (Scope) := True;
+            return Rose.Interfaces.Processes.Tracer.Client.Get_Interface_Cap
+              (Command_Tracers (Scope));
          end if;
 
          Have_Observer (Scope) := True;
@@ -4475,6 +4517,12 @@ package body Petal.Command_Launch is
                   when User_Observer_Service_Cap =>
                      Caps (Role.Cap_Index + 1) :=
                        New_Command_Observer (User_Scope);
+                  when Session_Tracer_Service_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       New_Command_Observer (Session_Scope, Tracer => True);
+                  when User_Tracer_Service_Cap =>
+                     Caps (Role.Cap_Index + 1) :=
+                       New_Command_Observer (User_Scope, Tracer => True);
                   when Window_Service_Cap =>
 
                      --  Null when the console has no display server, which
@@ -5195,6 +5243,18 @@ package body Petal.Command_Launch is
             Rose.Interfaces.Processes.Observer.Client.Forget
               (H.Observers (Scope));
             H.Have_Observer (Scope) := False;
+         end if;
+
+         if H.Have_Tracer (Scope) then
+            begin
+               H.Tracers (Scope).Release;
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+            Rose.Interfaces.Processes.Tracer.Client.Forget
+              (H.Tracers (Scope));
+            H.Have_Tracer (Scope) := False;
          end if;
       end loop;
    end Release_Observer_Of;

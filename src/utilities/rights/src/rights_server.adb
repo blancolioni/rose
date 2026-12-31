@@ -19,6 +19,8 @@ with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Processes.Tracer.Client;
+with Rose.Interfaces.Processes.Tracer.Server;
 with Rose.Interfaces.Time.Clock_Admin.Client;
 with Rose.Interfaces.Time.Clock_Admin.Server;
 with Rose.Interfaces.Time.Time_Servers_Admin.Client;
@@ -40,6 +42,7 @@ package body Rights_Server is
 
    package Clock_Admin_Server renames Rose.Interfaces.Time.Clock_Admin.Server;
    package Observer_Server renames Rose.Interfaces.Processes.Observer.Server;
+   package Tracer_Server renames Rose.Interfaces.Processes.Tracer.Server;
    package Ports_Server renames Rose.Interfaces.Network.Local_Ports.Server;
    package Maintenance renames Rose.Interfaces.Packages.Maintenance;
    package Packages_Server renames Maintenance.Server;
@@ -53,6 +56,7 @@ package body Rights_Server is
    --  and a category (ADR 0021, section 1). The category is in the
    --  role's declaration (interfaces/time-clock_admin_service.idl,
    --  interfaces/processes-system_observer_service.idl,
+   --  interfaces/processes-system_tracer_service.idl,
    --  interfaces/network-local_ports_service.idl and
    --  interfaces/packages-system_packages_service.idl and
    --  interfaces/time-zones_admin_service.idl), where petal
@@ -61,12 +65,13 @@ package body Rights_Server is
    --  has its own copy, here. The broker's copy is the one that decides.
 
    type Role_Kind is
-     (No_Role, Clock_Role, Observer_Role, Ports_Role, Packages_Role,
-      Zones_Role, Ntp_Role);
+     (No_Role, Clock_Role, Observer_Role, Tracer_Role, Ports_Role,
+      Packages_Role, Zones_Role, Ntp_Role);
 
    function Role_Of (Name : String) return Role_Kind
    is (if Name = "Clock_Admin_Service" then Clock_Role
        elsif Name = "System_Observer_Service" then Observer_Role
+       elsif Name = "System_Tracer_Service" then Tracer_Role
        elsif Name = "Local_Ports_Service" then Ports_Role
        elsif Name = "System_Packages_Service" then Packages_Role
        elsif Name = "Zones_Admin_Service" then Zones_Role
@@ -78,6 +83,7 @@ package body Rights_Server is
           when No_Role       => "",
           when Clock_Role    => "time",
           when Observer_Role => "observe",
+          when Tracer_Role   => "debug",
           when Ports_Role    => "network",
           when Packages_Role => "packages",
           when Zones_Role    => "time",
@@ -281,6 +287,38 @@ package body Rights_Server is
 
    type Observer_Grant_Access is access all Observer_Grant;
 
+   --  A grant of System_Tracer_Service (ADR 0083, section 2), under
+   --  sudo debug. Release ends the grant, as Finish does, and not the
+   --  tracer that the broker holds. Flags that it set stay set.
+
+   type Tracer_Grant is
+     new Tracer_Server.Tracer_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Resource_Cap
+     (Item : in out Tracer_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Tracer_Cap
+     (Item : in out Tracer_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Release (Item : in out Tracer_Grant);
+
+   overriding procedure Set_Trace
+     (Item    : in out Tracer_Grant;
+      Process : Rose.Objects.Object_Id;
+      Flags   : Rose.Words.Word);
+
+   overriding function Get_Trace
+     (Item    : in out Tracer_Grant;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Words.Word;
+
+   type Tracer_Grant_Access is access all Tracer_Grant;
+
    --  A grant of Local_Ports_Service (ADR 0007, section 3; #1441). The
    --  Local_Port that Get_Local_Port returns is net's own, so a port
    --  that a grant gave goes on working after the grant ends: revoking
@@ -423,6 +461,10 @@ package body Rights_Server is
    Real_Observer : Rose.Interfaces.Processes.Observer.Client.Observer_Client;
    Have_Observer : Boolean := False;
    --  The observer of the root bank, which init gives the broker, or none
+   --  if observe isn't running.
+   Real_Tracer   : Rose.Interfaces.Processes.Tracer.Client.Tracer_Client;
+   Have_Tracer   : Boolean := False;
+   --  The tracer of the root bank, which init gives the broker, or none
    --  if observe isn't running.
    Real_Ports    : Rose.Interfaces.Network.Local_Ports.Client
      .Local_Ports_Client;
@@ -580,14 +622,16 @@ package body Rights_Server is
       Zones       : Rose.Capabilities.Capability;
       Ntp         : Rose.Capabilities.Capability)
    is
-      pragma Unreferenced (Tracer);
-      --  The broker holds the tracer, but doesn't grant it until #2429.
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
       if Observer /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Processes.Observer.Client.Open
            (Real_Observer, Observer);
          Have_Observer := True;
+      end if;
+      if Tracer /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Processes.Tracer.Client.Open (Real_Tracer, Tracer);
+         Have_Tracer := True;
       end if;
       if Local_Ports /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Network.Local_Ports.Client.Open
@@ -845,6 +889,20 @@ package body Rights_Server is
       Real_Observer.Get_Times (Process, CPU_Ticks, Age_Ticks);
    end Get_Times;
 
+   ---------------
+   -- Get_Trace --
+   ---------------
+
+   overriding function Get_Trace
+     (Item    : in out Tracer_Grant;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Words.Word
+   is
+   begin
+      Check (Item.Number);
+      return Real_Tracer.Get_Trace (Process);
+   end Get_Trace;
+
    -------------------
    -- Get_User_Name --
    -------------------
@@ -1088,6 +1146,17 @@ package body Rights_Server is
       Revoke (Index);
    end Release;
 
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Tracer_Grant) is
+      Index : constant Natural := Find_Grant (Item.Number);
+   begin
+      Check (Item.Number);
+      Revoke (Index);
+   end Release;
+
    ------------
    -- Remove --
    ------------
@@ -1143,14 +1212,15 @@ package body Rights_Server is
       Held     : constant Boolean :=
                    Kind = Clock_Role
                    or else (Kind = Observer_Role and then Have_Observer)
+                   or else (Kind = Tracer_Role and then Have_Tracer)
                    or else (Kind = Ports_Role and then Have_Ports)
                    or else (Kind = Packages_Role and then Have_Packages)
                    or else (Kind = Zones_Role and then Have_Zones)
                    or else (Kind = Ntp_Role and then Have_Ntp);
-      --  The broker holds the role's cap: the observer only if observe
-      --  is running, the ports only if net is, the system's packages
-      --  only if packages is, the system's zone only if zones is, and
-      --  the time servers only if ntp is.
+      --  The broker holds the role's cap: the observer and the tracer
+      --  only if observe is running, the ports only if net is, the
+      --  system's packages only if packages is, the system's zone only if
+      --  zones is, and the time servers only if ntp is.
       Allowed  : Boolean := False;
       Slot     : Natural := 0;
 
@@ -1239,6 +1309,14 @@ package body Rights_Server is
                Observer_Server.Attach (Context, Proxy);
                Granted := Observer_Server.Cap_Of (Context, Proxy.all);
             end;
+         when Tracer_Role =>
+            declare
+               Proxy : constant Tracer_Grant_Access :=
+                         new Tracer_Grant'(Number => Next_Number);
+            begin
+               Tracer_Server.Attach (Context, Proxy);
+               Granted := Tracer_Server.Cap_Of (Context, Proxy.all);
+            end;
          when Ports_Role =>
             declare
                Proxy : constant Ports_Grant_Access :=
@@ -1291,6 +1369,17 @@ package body Rights_Server is
    is (Observer_Server.Cap_Of
          (Context, Item,
           Rose.Interfaces.Processes.Observer.Resource_Interface));
+
+   ------------------
+   -- Resource_Cap --
+   ------------------
+
+   overriding function Resource_Cap
+     (Item : in out Tracer_Grant)
+      return Rose.Capabilities.Capability
+   is (Tracer_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Processes.Tracer.Resource_Interface));
 
    --------------------
    -- Restorable_Cap --
@@ -1414,6 +1503,20 @@ package body Rights_Server is
       Real_Zones.Set_System_Zone (Zone);
    end Set_System_Zone;
 
+   ---------------
+   -- Set_Trace --
+   ---------------
+
+   overriding procedure Set_Trace
+     (Item    : in out Tracer_Grant;
+      Process : Rose.Objects.Object_Id;
+      Flags   : Rose.Words.Word)
+   is
+   begin
+      Check (Item.Number);
+      Real_Tracer.Set_Trace (Process, Flags);
+   end Set_Trace;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -1431,6 +1534,15 @@ package body Rights_Server is
      (Item : in out Ntp_Grant)
       return Rose.Capabilities.Capability
    is (Servers_Admin_Server.Cap_Of (Context, Item));
+
+   ----------------
+   -- Tracer_Cap --
+   ----------------
+
+   overriding function Tracer_Cap
+     (Item : in out Tracer_Grant)
+      return Rose.Capabilities.Capability
+   is (Tracer_Server.Cap_Of (Context, Item));
 
    ---------------------
    -- Zones_Admin_Cap --
