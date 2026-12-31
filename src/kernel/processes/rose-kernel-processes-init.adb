@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Trace_Flags;
 with Rose.Arch;
 with Rose.Words;
 
@@ -161,7 +162,9 @@ package body Rose.Kernel.Processes.Init is
            Init_Caps.Install_Image_Cap    =>
              Layout (Physical_Memory_Cap, Memory.Install_Image),
            Init_Caps.Account_Service_Cap  =>
-             Kernel (Kernel_Caps.Create_Account_Endpoint));
+             Kernel (Kernel_Caps.Create_Account_Endpoint),
+           Init_Caps.Process_Trace_Cap    =>
+             Kernel (Kernel_Caps.Process_Trace_Endpoint));
 
    begin
       for Index in Layouts'Range loop
@@ -563,7 +566,7 @@ package body Rose.Kernel.Processes.Init is
             use Rose.Objects;
          begin
             if Trace_Object_Id = Proc.Oid then
-               Proc.Flags (Trace) := True;
+               Proc.Trace_Flags := Rose.Trace_Flags.All_But_Children;
             end if;
          end;
 

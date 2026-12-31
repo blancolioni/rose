@@ -1,3 +1,4 @@
+with Rose.Trace_Flags;
 with Rose.Words;
 
 with Rose.Kernel.Processes;
@@ -297,7 +298,11 @@ package body Rose.Kernel.Capabilities.Endpoint is
          end;
       end if;
 
-      if Trace_Launch
+      if (Rose.Kernel.Processes.Traces
+            (Rose.Kernel.Processes.Current_Process_Id,
+             Rose.Trace_Flags.Events)
+          or else Rose.Kernel.Processes.Traces
+            (Pid, Rose.Trace_Flags.Events))
         and then Rose.Kernel.Processes.Is_Command_Endpoint
                    (Pid, Endpoint_Index)
       then

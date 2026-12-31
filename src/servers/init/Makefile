@@ -73,6 +73,8 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-processes-observer-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-observing.o \
 	$(BUILDDIR)/rose-interfaces-processes-observing-client.o \
+	$(BUILDDIR)/rose-interfaces-processes-tracer.o \
+	$(BUILDDIR)/rose-interfaces-processes-tracer-client.o \
 	$(BUILDDIR)/rose-interfaces-common-named-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions-client.o \

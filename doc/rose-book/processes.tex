@@ -433,6 +433,43 @@ Stop & Charges the caller again to what it was charged to before \code{Charge} \
 \bottomrule
 \end{longtable}
 
+\subsection{Trace Flags}
+\label{trace-flags}
+
+The kernel can log what one process does, while the system runs (\adr{0083}).
+Each process has a word of trace flags, in \code{Rose.Trace\_Flags}, and the kernel writes a line to the serial log and the console for each event that a flag covers:
+
+\begin{longtable}{@{}L{0.07}L{0.17}L{0.72}@{}}
+\caption{Trace flags}\\
+\toprule
+\textbf{Bit} & \textbf{Flag} & \textbf{What the kernel logs} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Bit} & \textbf{Flag} & \textbf{What the kernel logs} \\
+\midrule
+\endhead
+1 & \code{calls} & Each call and send that the process makes, and each message delivered to it \\
+2 & \code{replies} & Each reply that the process sends or receives \\
+4 & \code{page-faults} & Each page fault of the process \\
+8 & \code{port-io} & Each architecture call that the process makes \\
+16 & \code{events} & The kernel's launch events for the process, and the events it sends with \code{Rose.Trace} \\
+32 & \code{children} & Nothing itself: a process that it creates starts with the same flags \\
+\bottomrule
+\end{longtable}
+
+A call is logged if either end is traced.
+\code{children} follows creation as an account does: a process that a server creates while it serves the call of a process with \code{children} starts with that process's flags, so setting \code{calls children} on petal traces every command that it launches from then on.
+The flags aren't saved in a checkpoint, and after a restore every process has none.
+
+The kernel's command line still sets a flag for every process, for tracing a boot: \code{log-invocation} is \code{calls}, \code{log-reply} \code{replies}, \code{log-page-faults} \code{page-faults}, \code{log-port-io} \code{port-io} and \code{trace-launch} \code{events}.
+\code{trace-object-id=N} gives the process with object id N every flag but \code{children}, from its start.
+
+Setting and reading a process's flags by its object id is the kernel capability \code{Process\_Trace}, which only init has (\issue{2426}).
+Sent the object id and a word of flags, it sets them, and replies with the flags the process had; sent the object id alone, it replies with them.
+It fails for a process that doesn't exist, or a bit that isn't a flag.
+\code{Enable\_Kernel\_Debug}, the meta endpoint that switched the logging of every call on or off for the whole system, and that any process could call, is retired: it fails as an unknown endpoint does.
+
 \section{Example}
 \label{_example}
 

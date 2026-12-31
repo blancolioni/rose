@@ -1,3 +1,4 @@
+with Rose.Trace_Flags;
 with Rose.Words;
 with Rose.Kernel.Accounts;
 with Rose.Kernel.Clock;
@@ -239,7 +240,8 @@ package body Rose.Kernel.Processes.Queue is
 
    procedure Resume_Current_Process is
       Log         : constant Boolean :=
-                      Log_Reply or else Trace (Current_Process_Id);
+                      Traces (Current_Process_Id,
+                              Rose.Trace_Flags.Replies);
       Log_Details : constant Boolean := False;
    begin
       Invocation_Reply := (if Current_Process.Flags (Invoke_Reply)

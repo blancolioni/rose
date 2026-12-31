@@ -1,0 +1,6 @@
+--  A tracer of the processes of the session that runs the command: petal
+--  and its commands (ADR 0083, section 2). Public: a user can always
+--  trace their own processes, which they can already end. Petal makes one
+--  for each command that has the role, and releases it when the command
+--  ends.
+role Processes.Session_Tracer_Service : Processes.Tracer;
