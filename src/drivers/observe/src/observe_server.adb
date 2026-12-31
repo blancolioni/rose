@@ -12,6 +12,7 @@ with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Observing.Server;
 with Rose.Interfaces.Processes.System_Statistics.Server;
+with Rose.Interfaces.Processes.Tracer;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 
@@ -281,6 +282,13 @@ package body Observe_Server is
      (Item  : in out Observing_Object;
       Token : Rose.Words.Word_64)
       return Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+
+   overriding function Trace
+     (Item  : in out Observing_Object;
+      Token : Rose.Words.Word_64)
+      return Rose.Interfaces.Processes.Tracer.Tracer_Object'Class;
+   --  Not served yet: it fails, until observe serves tracers (ADR 0083,
+   --  section 2; #2428).
 
    The_Observing : aliased Observing_Object;
 
@@ -1015,6 +1023,21 @@ package body Observe_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   -----------
+   -- Trace --
+   -----------
+
+   overriding function Trace
+     (Item  : in out Observing_Object;
+      Token : Rose.Words.Word_64)
+      return Rose.Interfaces.Processes.Tracer.Tracer_Object'Class
+   is
+      pragma Unreferenced (Item, Token);
+   begin
+      return (raise Constraint_Error
+                with "observe: tracers are not served yet");
+   end Trace;
 
    -----------------
    -- Write_State --

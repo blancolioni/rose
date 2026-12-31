@@ -1,0 +1,40 @@
+--  What the kernel logs for the processes in one bank's scope: their
+--  trace flags (ADR 0083, sections 1 and 2). The observe server serves
+--  it, and makes one for each Observing.Trace, from the same scopes as
+--  observers (Processes.Observer). A process is named by its object id.
+--
+--  The flags are the bits of a word (Rose.Trace_Flags):
+--
+--     1  calls        each call and send that the process makes, and
+--                     each message delivered to it
+--     2  replies      each reply that the process sends or receives
+--     4  page-faults  each page fault of the process
+--     8  port-io      each architecture call that the process makes
+--    16  events       the kernel's launch events for the process, and
+--                     the events that it sends with Rose.Trace
+--    32  children     nothing itself: a process that it creates, or
+--                     that a server creates while serving its call,
+--                     starts with the same flags
+--
+--  The kernel writes what a flag covers to its log, on the serial port
+--  and the console, as the command line's log flags do; nothing reads it
+--  back. A call is logged if either end is traced. The flags aren't saved
+--  in a checkpoint: after a restore every process has none.
+--
+--  Both operations fail if Process isn't in the scope, or has ended. Once
+--  the tracer is released, both fail.
+
+interface Processes.Tracer : Common.Resource is
+
+   procedure Set_Trace
+     (Process : Object_Id;
+      Flags   : Word);
+   --  Set Process's trace flags to Flags. Fails if Flags has a bit that
+   --  isn't a flag.
+
+   function Get_Trace
+     (Process : Object_Id)
+      return Word;
+   --  Process's trace flags.
+
+end Processes.Tracer;
