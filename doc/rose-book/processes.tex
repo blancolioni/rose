@@ -465,10 +465,52 @@ The flags aren't saved in a checkpoint, and after a restore every process has no
 The kernel's command line still sets a flag for every process, for tracing a boot: \code{log-invocation} is \code{calls}, \code{log-reply} \code{replies}, \code{log-page-faults} \code{page-faults}, \code{log-port-io} \code{port-io} and \code{trace-launch} \code{events}.
 \code{trace-object-id=N} gives the process with object id N every flag but \code{children}, from its start.
 
-Setting and reading a process's flags by its object id is the kernel capability \code{Process\_Trace}, which only init has (\issue{2426}).
+Setting and reading a process's flags by its object id is the kernel capability \code{Process\_Trace}, which only \code{observe} holds (\issue{2426}, \issue{2428}).
 Sent the object id and a word of flags, it sets them, and replies with the flags the process had; sent the object id alone, it replies with them.
 It fails for a process that doesn't exist, or a bit that isn't a flag.
 \code{Enable\_Kernel\_Debug}, the meta endpoint that switched the logging of every call on or off for the whole system, and that any process could call, is retired: it fails as an unknown endpoint does.
+
+\subsection{Tracing a Process}
+\label{tracing}
+
+\code{trace PROCESS FLAG...} sets a process's trace flags to the flags named, \code{trace PROCESS off} clears them, and \code{trace PROCESS} alone shows them (\adr{0083}, section 4; \issue{2430}).
+PROCESS is an object id, as \code{ps} gives it, or a name, which applies to every process of that name.
+\code{trace} writes a line for each process, with its name, its object id and the flags it has now.
+
+The authority comes from a tracer, which \code{observe} serves for a bank, as it serves observers.
+\code{trace} takes the session's tracer by default, the user's with \code{-u}, and the root bank's under \code{sudo debug}.
+You can always trace your own processes: you can already end them.
+The system's tracer has the category \code{debug}, not \code{observe}, because the log lines of a system server's calls carry every user's data words.
+A name is found by the observer of the same bank, so finding a system process by name needs both, \code{sudo observe,debug}; an object id needs only \code{sudo debug}.
+
+The lines go to the kernel's log on the serial port, where a process is written as its process id and name, not to the shell.
+Nothing reads them back, so a trace is seen by whoever can read the log.
+A short-lived command is usually gone before \code{trace} could name it, so trace the petal that will launch it instead, with \code{children}:
+
+\begin{lstlisting}
+petal> trace petal calls children
+petal 1117: calls children
+petal> uptime
+(in the serial log)
+256/uptime[I] -> 5/mem[R]: sending message: cap=0
+...
+petal> trace petal off
+petal 1117: none
+\end{lstlisting}
+
+Tracing a system server works the same way:
+
+\begin{lstlisting}
+petal> sudo observe,debug trace mem calls
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+rights: alice asked for System_Tracer_Service (debug) with sudo: granted
+mem 4: calls
+petal> sudo observe,debug trace mem off
+mem 4: none
+\end{lstlisting}
+
+A process's line in the log uses the kernel's process id, which isn't its object id: \code{mem} is object 4 and process 5 here.
+Without \code{sudo}, \code{trace mem} fails: \code{mem} isn't in the session's bank, so there is no process of that name that the session's observer sees.
 
 \section{Example}
 \label{_example}

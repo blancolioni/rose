@@ -298,6 +298,7 @@ stats              bin      save
 ps                 bin      save
 inspect            bin      save
 holds              bin      save
+trace              bin      save
 # trace_probe checks the tracer roles for the boot tests (ADR 0083,
 # section 2; #2429): only a test install installs it.
 trace_probe        bin      save    test_only

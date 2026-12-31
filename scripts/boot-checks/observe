@@ -14,3 +14,15 @@ echo == trace-probe
 trace_probe
 echo == sudo-trace-probe
 sudo debug trace_probe
+echo == trace-petal
+trace petal calls children
+uptime
+trace petal off
+trace petal
+echo == trace-scope
+trace mem
+echo == sudo-trace
+sudo observe,debug trace mem calls
+sudo observe,debug trace mem off
+echo == sudo-trace-name
+sudo debug trace mem
