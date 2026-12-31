@@ -133,7 +133,16 @@ interface Screens.Session_Console : Screens.Surface_Console is
    procedure Set_Sink (Sink : interface Entropy.Sink);
    --  The random driver's Entropy.Sink, which a window's petal gives
    --  the commands with the Entropy.Sink_Service role (ADR 0016,
-   --  section 4; #1875). It may be null. It comes last, as Set_Random
-   --  does, and a console from before it doesn't answer it.
+   --  section 4; #1875). It may be null. It comes after the others, as
+   --  Set_Random does, and a console from before it doesn't answer it.
+
+   procedure Set_User_Packages (Packages : interface Packages.Maintenance);
+   --  The session user's own layer of packages, which a window's petal
+   --  gives the commands with the Packages.User_Packages role, such as
+   --  florist, and binds library roles from in place of Set_Packages's
+   --  (ADR 0077, sections 2 and 3; #2083). It may be null, as it
+   --  is without packages. The supervisor calls it with Set_Session,
+   --  before Start_Session, and End_Session forgets it. It comes last,
+   --  and a console from before it doesn't answer it.
 
 end Screens.Session_Console;

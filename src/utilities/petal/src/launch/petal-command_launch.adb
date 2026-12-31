@@ -139,6 +139,11 @@ package body Petal.Command_Launch is
    --  The random driver's Entropy.Sink, for the Entropy.Sink_Service
    --  role (#1875), or null.
 
+   User_Layer_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The user's own layer of packages, for the Packages.User_Packages
+   --  role (#2083), or null.
+
    Accounting_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The kernel cap that makes accounts (ADR 0081, section 5; #2365), or
@@ -4453,6 +4458,12 @@ package body Petal.Command_Launch is
                      --  As for Random_Service: null without random.
 
                      Caps (Role.Cap_Index + 1) := Sink_Cap;
+                  when User_Packages_Cap =>
+
+                     --  Without packages, null, as for Installed_Service:
+                     --  florist says it can't install (#2083).
+
+                     Caps (Role.Cap_Index + 1) := User_Layer_Cap;
                   when System_Statistics_Service_Cap =>
                      if Stats_Cap = Rose.Capabilities.Null_Capability then
                         Fail ("petal has no statistics to give the command");
@@ -6483,6 +6494,15 @@ package body Petal.Command_Launch is
    begin
       Sink_Cap := Sink;
    end Set_Sink;
+
+   -----------------------
+   -- Set_User_Packages --
+   -----------------------
+
+   procedure Set_User_Packages (Layer : Rose.Capabilities.Capability) is
+   begin
+      User_Layer_Cap := Layer;
+   end Set_User_Packages;
 
    ------------------
    -- Start_Server --

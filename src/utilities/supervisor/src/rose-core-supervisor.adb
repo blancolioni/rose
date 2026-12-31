@@ -41,6 +41,8 @@ procedure Rose.Core.Supervisor
      .Session_Console_Object'Class;
    Lock             : in out Rose.Interfaces.Screens.Session_Lock
      .Session_Lock_Object'Class;
+   User_Layers      : in out Rose.Interfaces.Packages.User_Layers
+     .User_Layers_Object'Class;
    Control          : out Rose.Capabilities.Capability)
 is
 begin
@@ -73,5 +75,6 @@ begin
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
       Lock     => Lock.Session_Lock_Cap,
+      Layers   => User_Layers.User_Layers_Cap,
       Control  => Control);
 end Rose.Core.Supervisor;

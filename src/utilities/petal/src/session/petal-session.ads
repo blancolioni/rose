@@ -110,6 +110,14 @@ package Petal.Session is
    --  package command's roles and library roles with a major. Without
    --  it, every command is bound as the base system's.
 
+   procedure Set_Layer (Layer : Rose.Capabilities.Capability);
+   --  Bind a package command's roles, and library roles with a major,
+   --  from the Packages.Installed view of Layer, the user's own layer of
+   --  packages, a Packages.Maintenance, in place of Set_Packages's: the
+   --  layer answers from the user's packages, then the system's (ADR
+   --  0077, section 3; #2083). Nothing if Layer is null, or has no such
+   --  view. Called before anything is bound.
+
    function Packages_Installed return Rose.Capabilities.Capability;
    --  The cap that Set_Packages kept, for the commands with the
    --  Packages.Installed_Service role, or the null cap. The caller

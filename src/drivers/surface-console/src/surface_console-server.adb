@@ -41,6 +41,7 @@ with Rose.Interfaces.Time.Timer;
 with Rose.Interfaces.Time.Zones;
 with Rose.Interfaces.Entropy.Random;
 with Rose.Interfaces.Packages.Installed;
+with Rose.Interfaces.Packages.Maintenance;
 with Rose.Interfaces.Entropy.Sink;
 with Rose.Interfaces.Users.Rights;
 with Rose.Interfaces.Users.User;
@@ -256,6 +257,10 @@ package body Surface_Console.Server is
    overriding procedure Set_Sink
      (Item : in out Console;
       Sink : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class);
+   overriding procedure Set_User_Packages
+     (Item     : in out Console;
+      Packages : in out
+        Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class);
 
    overriding function Session_Console_Cap
      (Item : in out Console)
@@ -1457,6 +1462,20 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Display.Set_System (System.Fixed_Directory_Cap);
    end Set_System_Directory;
+
+   -----------------------
+   -- Set_User_Packages --
+   -----------------------
+
+   overriding procedure Set_User_Packages
+     (Item     : in out Console;
+      Packages : in out
+        Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_User_Packages (Packages.Maintenance_Cap);
+   end Set_User_Packages;
 
    -----------------
    -- Set_Viewing --

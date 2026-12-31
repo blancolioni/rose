@@ -39,6 +39,8 @@ procedure Rose.Core.Petal
      Rose.Interfaces.Entropy.Random.Random_Object'Class;
    Installed_Service : in out
      Rose.Interfaces.Packages.Installed.Installed_Object'Class;
+   User_Packages  : in out
+     Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class;
    Sink_Service   : in out Rose.Interfaces.Entropy.Sink.Sink_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
@@ -74,6 +76,11 @@ begin
    --  roles, and a library role with a major, from the packages
    --  server's Packages.Installed, and gives it to the commands with
    --  the Packages.Installed_Service role (ADR 0077, section 2; #2078).
+   --  It gives the user's own layer to the commands with the
+   --  Packages.User_Packages role, such as florist, and binds library
+   --  roles from the layer's Packages.Installed view in place of the
+   --  system's, since the layer answers from the user's packages, then
+   --  the system's (#2083). Both are null without packages.
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
@@ -106,6 +113,9 @@ begin
    Standard.Petal.Zones.Set_Zones (Zones_Service.Zones_Cap);
    Standard.Petal.Command_Launch.Set_Random (Random_Service.Random_Cap);
    Standard.Petal.Session.Set_Packages (Installed_Service.Installed_Cap);
+   Standard.Petal.Command_Launch.Set_User_Packages
+     (User_Packages.Maintenance_Cap);
+   Standard.Petal.Session.Set_Layer (User_Packages.Maintenance_Cap);
    Standard.Petal.Command_Launch.Set_Sink (Sink_Service.Sink_Cap);
    Standard.Petal.Command_Launch.Set_Accounting
      (Accounting_Service.Cap_Cap);

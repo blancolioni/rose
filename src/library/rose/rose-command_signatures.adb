@@ -335,6 +335,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Installed_Service"
                            then Installed_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "User_Packages"
+                           then User_Packages_Cap
+                           elsif Key = "cap"
                              and then Name = "Sink_Service"
                            then Sink_Service_Cap
                            elsif Key = "cap"
