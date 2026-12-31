@@ -27,12 +27,16 @@ with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Packages.Library_Admin.Server;
+with Rose.Interfaces.Packages.Maintenance.Client;
 with Rose.Interfaces.Packages.Maintenance.Server;
+with Rose.Interfaces.Packages.User_Layers.Server;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
+with Rose.Interfaces.Users.User;
 
 with Packages_Build;
 
@@ -68,33 +72,52 @@ package body Packages_Server is
    package Writers renames Rose.Interfaces.Streams.Releasable_Writer;
    package Writer_Clients renames Writers.Client;
    package Restorables renames Rose.Interfaces.Processes.Restorable.Server;
+   package Layers_Server renames Rose.Interfaces.Packages.User_Layers.Server;
+   package Kinded_Clients renames
+     Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 
-   Format : constant Rose.Words.Word_32 := 4;
+   Format : constant Rose.Words.Word_32 := 5;
    --  The version of this server's part of the state:
    --
    --    the system's Packages.Maintenance object's identifier
    --    the Restorable object's identifier
-   --    the number of packages in the system's table, and each package:
-   --      its name, major and version, the id of the key that signed it,
-   --      whether it has a library tree, the number of its commands and
-   --      each command's name, and the number of packages that it needs
-   --      and each one's name and major
-   --    whether an install is pending, and if it is, the package's name
-   --    and major, the name of its archive, and the number of exec names
-   --    that it has used, and each one
+   --    the system's table and its pending install, as a layer's are
+   --    written below
    --    the number of the library's folders that it can link into, and
    --    each one's path and whether the server made it
    --    the number of index records, and each one's source, series,
    --    target and record (#2390)
+   --    the User_Layers object's identifier (#2083)
+   --    the number of users' layers, and each one's number, its user's
+   --    name, its Packages.Maintenance object's identifier, whether it
+   --    has made its archives directory, and its table and pending
+   --    install
    --
-   --  Each package's caps are named: its library tree, "<n>.library", if
-   --  it has one, and its commands' launch caps, "<n>.command.<m>". The
-   --  archive is found by its name in system/packages, so no cap to it is
-   --  kept. Each folder's Linking_Directory is "folder.<n>". Format 3 had
-   --  no index records, format 2 had no folders, and format 1 had the
-   --  first identifier and a count of 0, and reads as an empty table.
+   --  A layer's table is the number of its packages, and each package:
+   --  its name, major and version, the id of the key that signed it,
+   --  whether it has a library tree, the number of its commands and each
+   --  command's name, and the number of packages that it needs and each
+   --  one's name and major. Its pending install is whether one is, and if
+   --  it is, the package's name and major, the name of its archive, and
+   --  the number of exec names that it has used, and each one.
+   --
+   --  Each package's caps are named, with the layer's prefix, "" for the
+   --  system and "u<number>." for a user's: its library tree,
+   --  "<n>.library", if it has one, and its commands' launch caps,
+   --  "<n>.command.<m>". The archive is found by its name in the layer's
+   --  archives directory, so no cap to it is kept. A user's layer's caps
+   --  are its user's home, "u<number>.home", the user's packages bank,
+   --  "u<number>.bank", and its archives directory, "u<number>.archives",
+   --  once it has made it. Each folder's Linking_Directory is
+   --  "folder.<n>". Format 4 had no users' layers, format 3 had no index
+   --  records, format 2 had no folders, and format 1 had the first
+   --  identifier and a count of 0, and reads as an empty table.
    --  Cap_Set_Service, Exec, Commands, Archives and Library are the
    --  command's arguments, which Rose.Replacement hands over (#901).
+
+   Packages_Folder : constant String := "packages";
+   --  The directory in a user's home that holds the archives of the
+   --  user's own packages (ADR 0077, section 3).
 
    Installing_Name : constant String := "installing.zip";
    --  The name of the copy of an archive while it is checked, before it
@@ -119,14 +142,11 @@ package body Packages_Server is
    --  The base system's registry, which a lookup asks first.
 
    Exec     : Rose.Interfaces.Processes.Exec.Client.Exec_Client;
-   Archives : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
-     .Kinded_Writable_Directory_Client;
    Library_Root : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
-   --  Exec, to install and retire programs; system/packages, where the
-   --  archives are kept, as files of the zip kind; and the library's
-   --  Linking_Directory, below which each package's library tree is
-   --  linked.
+   --  Exec, to install and retire programs, and the library's
+   --  Linking_Directory, below which each of the system's packages'
+   --  library trees is linked.
 
    Last_Found   : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -138,9 +158,11 @@ package body Packages_Server is
    Taken_Over    : Boolean := False;
    System_Id     : Rose.Objects.Capability_Identifier := 0;
    Restorable_Id : Rose.Objects.Capability_Identifier := 0;
+   Layers_Id     : Rose.Objects.Capability_Identifier := 0;
    --  Set by Read_State: the identifiers of the system's object, which
-   --  holders' caps name, and of the Restorable object, which the kernel
-   --  calls after a restore, or 0 if the old version had none.
+   --  holders' caps name, of the Restorable object, which the kernel
+   --  calls after a restore, and of the User_Layers object, or 0 if the
+   --  old version had none.
 
    Buffer : Ada.Streams.Stream_Element_Array (1 .. 4096);
    --  For copying and reading the bytes of files.
@@ -191,9 +213,6 @@ package body Packages_Server is
    package Package_Vectors is
      new Ada.Containers.Vectors (Positive, Package_Record);
 
-   Table : Package_Vectors.Vector;
-   --  The packages, in the order in which they were installed.
-
    type Pending_Record is
       record
          Active  : Boolean := False;
@@ -202,14 +221,13 @@ package body Packages_Server is
          Archive : Unbounded_String;
          Names   : String_Vectors.Vector;
       end record;
-
-   Pending : Pending_Record;
    --  The install that has begun to change things, if Active: the
-   --  package's name and major, the name of its archive in
-   --  system/packages, and the names it has given exec. It is cleared
-   --  once the package is in the table and its library is linked, and
-   --  undone if the install fails or the system is restored before the
-   --  package reached the table (ADR 0077, section 5).
+   --  package's name and major, the name of its archive in the layer's
+   --  archives directory, and the names it has given exec. It is cleared
+   --  once the package is in the table and, for the system, its library
+   --  is linked, and undone if the install fails or the system is
+   --  restored before the package reached the table (ADR 0077, section
+   --  5).
 
    --  The library's folders (ADR 0077, section 9; #2397).
 
@@ -256,10 +274,41 @@ package body Packages_Server is
    --  checks against the same record, so no one is handed an index older
    --  than one that anyone on the system has read.
 
-   --  The system's layer (ADR 0077, section 2).
+   --  The layers (ADR 0077, sections 2 and 3): the system's, and each
+   --  user's (#2083).
 
    type Layer_Object is
-     limited new Maintenance_Server.Maintenance_Interface with null record;
+     limited new Maintenance_Server.Maintenance_Interface with
+      record
+         Number   : Natural := 0;
+         User     : Unbounded_String;
+         Home     : Kinded_Clients.Kinded_Writable_Directory_Client;
+         Bank     : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+         Archives : Kinded_Clients.Kinded_Writable_Directory_Client;
+         Made     : Boolean := False;
+         Table    : Package_Vectors.Vector;
+         Pending  : Pending_Record;
+         Id       : Rose.Objects.Capability_Identifier := 0;
+      end record;
+   --  A layer of packages. Number is 0 for the system's, and a user's
+   --  own number, from 1, for a user's, whose name is User. Home is the
+   --  user's home, as its Kinded_Writable_Directory, and Bank the user's
+   --  packages bank, from which exec reserves the pages of the user's
+   --  programs (#2076): neither is open for the system. Id is the
+   --  identifier that a user's layer had in the state that this version
+   --  took over, which holders' caps name. Archives is the
+   --  directory of the layer's archives, files of the zip kind:
+   --  system/packages, or for a user home/packages, which the server
+   --  makes the first time that it installs a package for the user, as
+   --  only a directory's maker is given it as a Kinded_Writable_Directory;
+   --  Made is True once it has. Table has the layer's packages, in the
+   --  order in which they were installed, and Pending its install.
+
+   type Layer_Access is access all Layer_Object;
+
+   function Is_System (Layer : Layer_Object'Class) return Boolean
+   is (Layer.Number = 0);
 
    overriding function Lookup_Cap
      (Item : in out Layer_Object)
@@ -325,6 +374,30 @@ package body Packages_Server is
 
    The_System : aliased Layer_Object;
 
+   package Layer_Vectors is
+     new Ada.Containers.Vectors (Positive, Layer_Access);
+
+   Users : Layer_Vectors.Vector;
+   --  The users' layers, in the order in which they were made: each one's
+   --  Number is its position. A layer stays as long as the server does.
+
+   --  The users' layers' maker (#2083).
+
+   type Layers_Object is
+     limited new Layers_Server.User_Layers_Interface with null record;
+
+   overriding function User_Layers_Cap
+     (Item : in out Layers_Object)
+      return Rose.Capabilities.Capability
+   is (Layers_Server.Cap_Of (Context, Item));
+
+   overriding function For_User
+     (Item : in out Layers_Object;
+      User : in out Rose.Interfaces.Users.User.User_Object'Class)
+      return Maintenance.Maintenance_Object'Class;
+
+   The_Layers : aliased Layers_Object;
+
    --  The kernel's call after a restore.
 
    type Restorable_Object is
@@ -359,14 +432,14 @@ package body Packages_Server is
    type Seen_Array is array (Positive range <>) of Boolean;
    --  For each entry of a manifest, whether the archive has it.
 
-   procedure Abandon;
-   --  Undo the pending install: retire the names it gave exec, delete its
-   --  archive, remove the folders that it made and left empty, and clear
-   --  it. Nothing that fails here is reported, since it may not have got
-   --  that far.
+   procedure Abandon (Layer : in out Layer_Object);
+   --  Undo Layer's pending install: retire the names it gave exec, delete
+   --  its archive, remove the folders that it made and left empty, and
+   --  clear it. Nothing that fails here is reported, since it may not
+   --  have got that far.
 
    function Archive_Name (Name, Major, Version : String) return String;
-   --  The name of a package's archive in system/packages:
+   --  The name of a package's archive in a layer's archives directory:
    --  "<name>-<major>-<version>.zip", with the name as
    --  Rose.Packages.Names.Dashed_Name gives it.
 
@@ -386,8 +459,15 @@ package body Packages_Server is
         .Writable_File_Client);
    --  Write the bytes of Archive to Target.
 
-   procedure Delete_Archive (Name : String);
-   --  Delete the file Name in system/packages, if there is one.
+   procedure Delete_Archive (Layer : in out Layer_Object; Name : String);
+   --  Delete the file Name in Layer's archives directory, if there is one.
+
+   procedure Ensure_Archives (Layer : in out Layer_Object);
+   --  Make a user's layer's archives directory, home/packages, if it
+   --  hasn't one, or the user has deleted it since. It fails if the home
+   --  has a packages entry that the server didn't make, since only a
+   --  directory's maker is given it as a Kinded_Writable_Directory, which
+   --  archives need.
 
    function Ensure_Folder (Path : String) return Rose.Capabilities.Capability;
    --  The Linking_Directory of the library's folder Path, made now, with
@@ -395,23 +475,28 @@ package body Packages_Server is
    --  none: the library's own for "". It fails if the library has an
    --  entry of that name that the server can't link into.
 
-   function Exec_Name (Name, Major, Version, Command : String) return String;
+   function Exec_Name
+     (Layer                         : Layer_Object;
+      Name, Major, Version, Command : String)
+      return String;
    --  The name that exec has the program of Command, of the package Name
-   --  at Version, in Major, by: "s:<name>-<major>:<version>:<command>"
-   --  (ADR 0077, section 2), "s" for the system's layer.
+   --  at Version, in Major, in Layer, by:
+   --  "<layer>:<name>-<major>:<version>:<command>" (ADR 0077, section 2),
+   --  with "s" for the system's layer and "u<number>" for a user's.
 
    procedure Find_In_Table
-     (Name          : String;
+     (Layer         : Layer_Object;
+      Name          : String;
       Package_Index : out Natural;
       Command_Index : out Natural);
-   --  The package and the command that Name finds in the table, or 0 for
-   --  both. A qualified name, "<package>.<command>" in lower case, names
-   --  its package, and a command's own name names the first package
+   --  The package and the command that Name finds in Layer's table, or 0
+   --  for both. A qualified name, "<package>.<command>" in lower case,
+   --  names its package, and a command's own name names the first package
    --  installed that has it. Of that package, Name finds the newest major
    --  that has the command, or with "@<major>" after it, as in
    --  "leander@1", that major (ADR 0077, section 9; #2084). A command's
-   --  own name with a major finds nothing if the registry has the name,
-   --  as the name alone would find the registry's command.
+   --  own name with a major finds nothing if an earlier layer has the
+   --  name, as the name alone would find the earlier layer's command.
 
    function Find_Folder (Path : String) return Natural;
    --  The index of the folder Path in Folders, or 0.
@@ -420,8 +505,11 @@ package body Packages_Server is
    --  The Linking_Directory of the library's folder Path that the server
    --  has, or null: the library's own for "".
 
-   function Find_Package (Name, Major : String) return Natural;
-   --  The index in Table of the package Name in Major, or 0.
+   function Find_Package
+     (Layer       : Layer_Object;
+      Name, Major : String)
+      return Natural;
+   --  The index in Layer's table of the package Name in Major, or 0.
 
    procedure Forget_Operations (File : in out File_Clients.File_Client);
    --  Delete the caps for File's operations, which its client made, but
@@ -444,22 +532,28 @@ package body Packages_Server is
    --  Value in decimal, without a space.
 
    procedure Install_Commands
-     (Root      : in out Directory_Clients.Directory_Client;
+     (Layer     : in out Layer_Object;
+      Root      : in out Directory_Clients.Directory_Client;
       Manifest  : Manifests.Manifest;
       Installed : in out Package_Record);
    --  Install each command of Manifest in exec, from bin/<command> in
-   --  Root, under its exec name, which is first added to Pending, and add
-   --  it to Installed with its Launch.
+   --  Root, under its exec name, which is first added to Layer's pending
+   --  install, and add it to Installed with its Launch. A user's
+   --  programs are reserved from the user's packages bank.
+
+   function Layer_Of (Number : Natural) return Layer_Access;
+   --  The layer whose Number is Number: the system's for 0.
 
    function Leaf_Of (Path : String) return String;
    --  The last name of Path: "leander" for "language/leander".
 
    procedure Link_Library (Index : Positive);
-   --  Link the library tree of the package Table (Index), if it has one,
+   --  Link the library tree of the system's package Index, if it has one,
    --  into the folder of its package, as its major, read-only: such as
    --  language/leander/1 (ADR 0077, section 9). A failure isn't
    --  reported: the package is in the table, and Library still gives its
-   --  tree.
+   --  tree. A user's packages are never linked: their libraries are found
+   --  through their user's layer (section 3).
 
    procedure Open_Folder
      (Folder : out Linking_Clients.Linking_Directory_Client;
@@ -498,11 +592,37 @@ package body Packages_Server is
    --  The position of the record of the source, series and target in
    --  Index_Records, or 0 if there is none.
 
+   procedure Read_Table
+     (Stream  : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named   : Rose.Replacement.Named_Caps;
+      Layer   : in out Layer_Object;
+      Prefix  : String);
+   --  Read Layer's table and pending install, as Write_Table wrote them.
+
    function Registry_Has (Name : String) return Boolean;
+   --  The base system's registry has a command called Name.
+
+   procedure Resolve
+     (Layer         : Layer_Object;
+      Name          : String;
+      Owner         : out Natural;
+      Package_Index : out Natural;
+      Command_Index : out Natural);
+   --  The command that Name finds in the packages that Layer sees, after
+   --  the registry: Package_Index is 0 if it finds none, and otherwise the
+   --  package's index in the table of the layer whose Number is Owner. The
+   --  system's packages are looked in first, and then, for a user's
+   --  layer, the user's own, so that no user's package hides a system's
+   --  command, except that the user's copy of the same package and major,
+   --  signed by the same key, is found in place of the system's (ADR
+   --  0077, section 2).
+
+   procedure Restore_Pending (Layer : in out Layer_Object);
+   --  After a restore, undo Layer's pending install if the package never
+   --  reached its table, or finish it if it did.
 
    function Running_Series return String;
    --  The running series, as a manifest or an index gives it: "0.6".
-   --  The base system's registry has a command called Name.
 
    procedure Retire (Name : String);
    --  Retire exec's program Name, if exec has one.
@@ -521,18 +641,27 @@ package body Packages_Server is
    --  is well formed in its keys. An empty array if it isn't one, or has
    --  no key.
 
-   function Table_Names return String_Vectors.Vector;
-   --  The names that the table's commands are found by, in alphabetical
-   --  order, each once: every command's qualified name, and each
-   --  command's own name that the registry doesn't have, and each of
-   --  these with "@<major>" for a major that Find_In_Table finds only so
-   --  (#2084).
+   function Table_Names (Layer : Layer_Object) return String_Vectors.Vector;
+   --  The names that the commands of the packages that Layer sees are
+   --  found by, in alphabetical order, each once: every command's
+   --  qualified name, and each command's own name that the registry
+   --  doesn't have, and each of these with "@<major>" for a major that
+   --  Resolve finds only so (#2084).
+
+   procedure Write_Table
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps;
+      Layer  : Layer_Object;
+      Prefix : String);
+   --  Write Layer's table and pending install, naming its packages' caps
+   --  with Prefix before them.
 
    -------------
    -- Abandon --
    -------------
 
-   procedure Abandon is
+   procedure Abandon (Layer : in out Layer_Object) is
+      Pending : Pending_Record renames Layer.Pending;
    begin
       if not Pending.Active then
          return;
@@ -543,10 +672,10 @@ package body Packages_Server is
       end loop;
 
       if Length (Pending.Archive) > 0 then
-         Delete_Archive (To_String (Pending.Archive));
+         Delete_Archive (Layer, To_String (Pending.Archive));
       end if;
 
-      if Length (Pending.Name) > 0 then
+      if Is_System (Layer) and then Length (Pending.Name) > 0 then
          Prune_Folders
            (Rose.Packages.Names.Package_Path (To_String (Pending.Name)));
       end if;
@@ -897,12 +1026,14 @@ package body Packages_Server is
       Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability;
       Library_Admin   : out Rose.Capabilities.Capability;
+      User_Layers     : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
       Packages_Server.Commands.Open (Commands);
       Packages_Server.Exec.Open (Exec);
-      Packages_Server.Archives.Open (Archives);
+      The_System.Archives.Open (Archives);
+      The_System.Made := True;
       Library_Root := Library;
 
       if Taken_Over then
@@ -911,6 +1042,13 @@ package body Packages_Server is
          Maintenance_Server.Attach (Context, The_System'Access);
       end if;
 
+      --  Each user's layer that the state had, with its identifier, which
+      --  its holders' caps name.
+
+      for Layer of Users loop
+         Maintenance_Server.Attach (Context, Layer, Layer.Id);
+      end loop;
+
       if Restorable_Id /= 0 then
          Restorables.Attach (Context, The_Restorable'Access, Restorable_Id);
       else
@@ -918,12 +1056,14 @@ package body Packages_Server is
       end if;
 
       Admin_Server.Attach (Context, The_Admin'Access);
+      Layers_Server.Attach (Context, The_Layers'Access, Layers_Id);
 
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Cap_Set_Service);
 
       System := The_System.Maintenance_Cap;
       Library_Admin := The_Admin.Library_Admin_Cap;
+      User_Layers := The_Layers.User_Layers_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
@@ -931,13 +1071,73 @@ package body Packages_Server is
    -- Delete_Archive --
    --------------------
 
-   procedure Delete_Archive (Name : String) is
+   procedure Delete_Archive (Layer : in out Layer_Object; Name : String) is
    begin
-      Archives.Delete_File (Name);
+      if Layer.Made then
+         Layer.Archives.Delete_File (Name);
+      end if;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          null;
    end Delete_Archive;
+
+   ---------------------
+   -- Ensure_Archives --
+   ---------------------
+
+   procedure Ensure_Archives (Layer : in out Layer_Object) is
+      Home : Kinded_Clients.Kinded_Writable_Directory_Client renames
+               Layer.Home;
+   begin
+      if Is_System (Layer) then
+         return;
+      end if;
+
+      if Layer.Made then
+         if Home.Find_Entry (Packages_Folder) /= 0 then
+            return;
+         end if;
+
+         --  The user has deleted home/packages, and with it the archives
+         --  of the user's packages: a new one is made.
+
+         Layer.Archives.Close;
+         Layer.Made := False;
+      end if;
+
+      if Home.Find_Entry (Packages_Folder) /= 0 then
+         raise Constraint_Error
+           with "packages: home/" & Packages_Folder
+           & " wasn't made by packages, so it can't hold packages: "
+           & "move it away to install one";
+      end if;
+
+      declare
+         Created : Rose.Interfaces.Files.Writable_Directory
+           .Writable_Directory_Object'Class :=
+             Home.Create_Directory (Packages_Folder);
+         Full    : constant Rose.Capabilities.Capability :=
+           Created.Writable_Directory_Cap;
+         Kinded  : constant Rose.Capabilities.Capability :=
+           Rose.System_Calls.Ancestor_Cap
+             (Full,
+              Rose.Interfaces.Files.Kinded_Writable_Directory
+                .Kinded_Writable_Directory_Interface);
+      begin
+
+         --  The directory's Full_Directory, which its maker is given, of
+         --  which the server needs only the Kinded_Writable_Directory.
+
+         Rose.System_Calls.Delete_Cap (Full);
+         if Kinded = Rose.Capabilities.Null_Capability then
+            raise Constraint_Error
+              with "packages: home/" & Packages_Folder
+              & " can't hold archives";
+         end if;
+         Layer.Archives.Open (Kinded);
+         Layer.Made := True;
+      end;
+   end Ensure_Archives;
 
    -------------------
    -- Ensure_Folder --
@@ -1006,11 +1206,16 @@ package body Packages_Server is
    -- Exec_Name --
    ---------------
 
-   function Exec_Name (Name, Major, Version, Command : String) return String
+   function Exec_Name
+     (Layer                         : Layer_Object;
+      Name, Major, Version, Command : String)
+      return String
    is
+      Prefix : constant String :=
+        (if Is_System (Layer) then "s" else "u" & Image (Layer.Number));
    begin
-      return "s:" & Rose.Packages.Names.Dashed_Name (Name, Major) & ":"
-        & Version & ":" & Command;
+      return Prefix & ":" & Rose.Packages.Names.Dashed_Name (Name, Major)
+        & ":" & Version & ":" & Command;
    end Exec_Name;
 
    ---------------
@@ -1051,7 +1256,7 @@ package body Packages_Server is
       Name : String)
       return Launches.Launch_Object'Class
    is
-      pragma Unreferenced (Item);
+      Owner         : Natural;
       Package_Index : Natural;
       Command_Index : Natural;
    begin
@@ -1078,16 +1283,17 @@ package body Packages_Server is
             null;
       end;
 
-      --  Then the packages. A name that neither has gives the null cap,
-      --  as the registry's Find does.
+      --  Then the packages. A name that none has gives the null cap, as
+      --  the registry's Find does.
 
-      Find_In_Table (Name, Package_Index, Command_Index);
+      Resolve (Item, Name, Owner, Package_Index, Command_Index);
       if Package_Index = 0 then
          return Launches.Client.From_Cap (Rose.Capabilities.Null_Capability);
       end if;
 
       return Launches.Client.From_Cap
-        (Table (Package_Index).Commands (Command_Index).Launch);
+        (Layer_Of (Owner).Table (Package_Index).Commands (Command_Index)
+           .Launch);
    end Find;
 
    -----------------
@@ -1109,11 +1315,38 @@ package body Packages_Server is
    -------------------
 
    procedure Find_In_Table
-     (Name          : String;
+     (Layer         : Layer_Object;
+      Name          : String;
       Package_Index : out Natural;
       Command_Index : out Natural)
    is
+      Table   : Package_Vectors.Vector renames Layer.Table;
       At_Sign : Natural := 0;
+
+      function Earlier_Has (Own : String) return Boolean;
+      --  An earlier layer than Layer finds a command by its own name Own:
+      --  the registry, or for a user's layer, the system's packages.
+
+      -----------------
+      -- Earlier_Has --
+      -----------------
+
+      function Earlier_Has (Own : String) return Boolean is
+      begin
+         if Registry_Has (Own) then
+            return True;
+         elsif Is_System (Layer) then
+            return False;
+         end if;
+
+         declare
+            P, C : Natural;
+         begin
+            Find_In_Table (The_System, Own, P, C);
+            return P /= 0;
+         end;
+      end Earlier_Has;
+
    begin
       Package_Index := 0;
       Command_Index := 0;
@@ -1155,7 +1388,7 @@ package body Packages_Server is
                   if Full = Base
                     or else (Own = Base
                              and then (At_Sign = 0
-                                       or else not Registry_Has (Own)))
+                                       or else not Earlier_Has (Own)))
                   then
                      Owner := Item.Name;
                      Short := Command.Name;
@@ -1196,11 +1429,15 @@ package body Packages_Server is
    -- Find_Package --
    ------------------
 
-   function Find_Package (Name, Major : String) return Natural is
+   function Find_Package
+     (Layer       : Layer_Object;
+      Name, Major : String)
+      return Natural
+   is
    begin
-      for P in 1 .. Table.Last_Index loop
-         if Same_Text (Table (P).Name, Name)
-           and then Same_Text (Table (P).Major, Major)
+      for P in 1 .. Layer.Table.Last_Index loop
+         if Same_Text (Layer.Table (P).Name, Name)
+           and then Same_Text (Layer.Table (P).Major, Major)
          then
             return P;
          end if;
@@ -1222,10 +1459,9 @@ package body Packages_Server is
       From : String)
       return Natural
    is
-      pragma Unreferenced (Item);
       Before : Natural := 0;
    begin
-      for Name of Table_Names loop
+      for Name of Table_Names (Item) loop
          if To_String (Name) < From then
             Before := Before + 1;
          end if;
@@ -1253,6 +1489,59 @@ package body Packages_Server is
          return Folders (Index).Link;
       end;
    end Folder_Cap;
+
+   --------------
+   -- For_User --
+   --------------
+
+   --  A user is known by name: the User_Layers cap is held only by those
+   --  who start the users' sessions, and they hold each user's User.
+
+   overriding function For_User
+     (Item : in out Layers_Object;
+      User : in out Rose.Interfaces.Users.User.User_Object'Class)
+      return Maintenance.Maintenance_Object'Class
+   is
+      pragma Unreferenced (Item);
+      Name : constant String := User.Name;
+   begin
+      if Name'Length = 0 then
+         raise Constraint_Error with "packages: a user needs a name";
+      end if;
+
+      for Layer of Users loop
+         if Same_Text (Layer.User, Name) then
+            return Maintenance.Client.From_Cap (Layer.Maintenance_Cap);
+         end if;
+      end loop;
+
+      --  The user's first: the layer holds the user's home and packages
+      --  bank, and makes home/packages when it first installs.
+
+      declare
+         Layer : constant Layer_Access := new Layer_Object;
+      begin
+         declare
+            Home : Rose.Interfaces.Files.Kinded_Writable_Directory
+              .Kinded_Writable_Directory_Object'Class :=
+                User.Home_Directory;
+         begin
+            Layer.Home.Open (Home.Kinded_Writable_Directory_Cap);
+         end;
+         declare
+            Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+              User.Packages_Bank;
+         begin
+            Layer.Bank := Bank.Bank_Cap;
+         end;
+
+         Layer.Number := Users.Last_Index + 1;
+         Layer.User := To_Unbounded_String (Name);
+         Users.Append (Layer);
+         Maintenance_Server.Attach (Context, Layer);
+         return Maintenance.Client.From_Cap (Layer.Maintenance_Cap);
+      end;
+   end For_User;
 
    -----------------------
    -- Forget_Operations --
@@ -1333,16 +1622,17 @@ package body Packages_Server is
    -- Install --
    -------------
 
-   --  The steps of ADR 0077, section 5, for the system's layer: copy the
-   --  archive, check the copy, install its commands, add it to the table,
-   --  and link its library. Pending records what has changed before the
-   --  table has the package, and Abandon undoes it if a step fails.
+   --  The steps of ADR 0077, section 5: copy the archive, check the copy,
+   --  install its commands, add it to the layer's table, and, for the
+   --  system, link its library. Pending records what has changed before
+   --  the table has the package, and Abandon undoes it if a step fails.
 
    overriding procedure Install
      (Item    : in out Layer_Object;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
    is
-      pragma Unreferenced (Item);
+      Pending     : Pending_Record renames Item.Pending;
+      Table       : Package_Vectors.Vector renames Item.Table;
       Source      : File_Clients.File_Client;
       Copy        : Rose.Interfaces.Files.Writable_File.Client
         .Writable_File_Client;
@@ -1392,13 +1682,15 @@ package body Packages_Server is
 
       --  The copy, which is what is checked, so that the bytes can't
       --  change after they are. A file of that name is left over from an
-      --  install that failed before it could delete it.
+      --  install that failed before it could delete it. A user's archives
+      --  are kept in home/packages, which is made now if it is new.
 
-      Delete_Archive (Installing_Name);
+      Ensure_Archives (Item);
+      Delete_Archive (Item, Installing_Name);
       declare
          Created : Rose.Interfaces.Files.Writable_File
            .Writable_File_Object'Class :=
-             Archives.Create_File_Of_Kind
+             Item.Archives.Create_File_Of_Kind
                (Installing_Name,
                 Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface);
       begin
@@ -1563,24 +1855,53 @@ package body Packages_Server is
                end if;
             end loop;
 
-            if Find_Package (Name, Major) /= 0 then
+            --  A user's package of a name that the system has must be the
+            --  same publisher's, so that a user's copy of a system's major
+            --  is the same package (ADR 0077, sections 2 and 10).
+
+            if not Is_System (Item) then
+               for Other of The_System.Table loop
+                  if Same_Text (Other.Name, Name)
+                    and then Other.Key_Id
+                      /= Signatures.Key_Id
+                           (Packages_Build.Keys (Signer).Point)
+                  then
+                     raise Constraint_Error
+                       with "packages: " & Name
+                       & " is installed for everyone from another publisher";
+                  end if;
+               end loop;
+            end if;
+
+            if Find_Package (Item, Name, Major) /= 0 then
                raise Constraint_Error
                  with "packages: " & Name & " " & Major
                  & " is installed; updating it isn't done yet";
             end if;
 
-            --  3. What it needs, in this layer.
+            --  3. What it needs, in this layer, or for a user's, in the
+            --  system's.
 
             for N in 1 .. Manifests.Needs_Count (Manifest) loop
                declare
-                  Needed : constant Natural :=
-                    Find_Package
-                      (Manifests.Needs_Package (Manifest, N),
-                       Manifests.Needs_Major (Manifest, N));
+                  Need_Name  : constant String :=
+                    Manifests.Needs_Package (Manifest, N);
+                  Need_Major : constant String :=
+                    Manifests.Needs_Major (Manifest, N);
+                  Own        : constant Natural :=
+                    Find_Package (Item, Need_Name, Need_Major);
+                  System_Has : constant Natural :=
+                    (if Own /= 0 or else Is_System (Item) then 0
+                     else Find_Package (The_System, Need_Name, Need_Major));
+                  Found      : constant Unbounded_String :=
+                    (if Own /= 0 then Table (Own).Version
+                     elsif System_Has /= 0
+                     then The_System.Table (System_Has).Version
+                     else Null_Unbounded_String);
                begin
-                  if Needed = 0
+                  if Found = Null_Unbounded_String
                     or else Versions.Earlier
-                      (To_String (Table (Needed).Version),
+                      (To_String (Found),
                        Manifests.Needs_Version (Manifest, N))
                   then
                      raise Constraint_Error
@@ -1601,7 +1922,7 @@ package body Packages_Server is
                   Command : constant String :=
                     Manifests.Command_Name (Manifest, C);
                   Program : constant String :=
-                    Exec_Name (Name, Major, Version, Command);
+                    Exec_Name (Item, Name, Major, Version, Command);
                begin
                   if Program'Length > Exec_Name_Length then
                      raise Constraint_Error
@@ -1617,15 +1938,16 @@ package body Packages_Server is
             Installed.Key_Id :=
               Signatures.Key_Id (Packages_Build.Keys (Signer).Point);
 
-            --  Its library directory, which goes in the folder of its
-            --  package, as its major, which the folder mustn't have
-            --  already. The folders are made now if they are new, and
-            --  Abandon removes them again.
+            --  Its library directory, which for the system goes in the
+            --  folder of its package, as its major, which the folder
+            --  mustn't have already. The folders are made now if they are
+            --  new, and Abandon removes them again. A user's package's
+            --  library is found through the user's layer alone.
 
             declare
                Index : constant Natural := Root.Find_Entry ("library");
             begin
-               if Index /= 0 then
+               if Index /= 0 and then Is_System (Item) then
                   Pending.Name := To_Unbounded_String (Name);
                   Pending.Major := To_Unbounded_String (Major);
                   declare
@@ -1651,6 +1973,9 @@ package body Packages_Server is
                           & " already";
                      end if;
                   end;
+               end if;
+
+               if Index /= 0 then
                   declare
                      Found : Directories.Directory_Object'Class :=
                        Root.Get_Directory (Index);
@@ -1663,8 +1988,8 @@ package body Packages_Server is
             --  The archive's own name, which a file left over from an
             --  install that failed may have.
 
-            Delete_Archive (Archive_Name (Name, Major, Version));
-            Archives.Rename
+            Delete_Archive (Item, Archive_Name (Name, Major, Version));
+            Item.Archives.Rename
               (Installing_Name, Archive_Name (Name, Major, Version));
             Pending.Name := To_Unbounded_String (Name);
             Pending.Major := To_Unbounded_String (Major);
@@ -1673,7 +1998,7 @@ package body Packages_Server is
 
             --  5. The executables, which nothing can find yet.
 
-            Install_Commands (Root, Manifest, Installed);
+            Install_Commands (Item, Root, Manifest, Installed);
          end;
       end;
 
@@ -1682,7 +2007,9 @@ package body Packages_Server is
       Table.Append (Installed);
       Committed := True;
 
-      Link_Library (Table.Last_Index);
+      if Is_System (Item) then
+         Link_Library (Table.Last_Index);
+      end if;
       Pending := (others => <>);
 
       --  The package is installed, so nothing after this fails the call.
@@ -1698,7 +2025,7 @@ package body Packages_Server is
             if Installed.Library /= Rose.Capabilities.Null_Capability then
                Rose.System_Calls.Delete_Cap (Installed.Library);
             end if;
-            Abandon;
+            Abandon (Item);
          end if;
          raise;
    end Install;
@@ -1708,7 +2035,8 @@ package body Packages_Server is
    ----------------------
 
    procedure Install_Commands
-     (Root      : in out Directory_Clients.Directory_Client;
+     (Layer     : in out Layer_Object;
+      Root      : in out Directory_Clients.Directory_Client;
       Manifest  : Manifests.Manifest;
       Installed : in out Package_Record)
    is
@@ -1736,7 +2064,8 @@ package body Packages_Server is
             Command : constant String := Manifests.Command_Name (Manifest, C);
             Name    : constant String :=
               Exec_Name
-                (To_String (Installed.Name), To_String (Installed.Major),
+                (Layer,
+                 To_String (Installed.Name), To_String (Installed.Major),
                  To_String (Installed.Version), Command);
             Index   : constant Natural := Bin.Find_Entry (Command);
             File    : File_Clients.File_Client;
@@ -1767,19 +2096,45 @@ package body Packages_Server is
             end;
 
             begin
-               Pending.Names.Append (To_Unbounded_String (Name));
+               Layer.Pending.Names.Append (To_Unbounded_String (Name));
 
-               declare
-                  Launch : Launches.Launch_Object'Class :=
-                    Exec.Install
-                      (Executable   => Reader,
-                       Name         => Name,
-                       Install_Caps => Rose.Capabilities.Null_Capability);
-               begin
-                  Installed.Commands.Append
-                    (Command_Record'(Name   => To_Unbounded_String (Command),
-                      Launch => Launch.Launch_Cap));
-               end;
+               --  A user's programs are reserved from the user's packages
+               --  bank, and so charged to the user (ADR 0077, section 3;
+               --  #2076). Update_In_Bank installs a program whose name
+               --  exec doesn't have, and a layer's exec names are its own.
+
+               if Is_System (Layer) then
+                  declare
+                     Launch : Launches.Launch_Object'Class :=
+                       Exec.Install
+                         (Executable   => Reader,
+                          Name         => Name,
+                          Install_Caps => Rose.Capabilities.Null_Capability);
+                  begin
+                     Installed.Commands.Append
+                       (Command_Record'
+                          (Name   => To_Unbounded_String (Command),
+                           Launch => Launch.Launch_Cap));
+                  end;
+               else
+                  declare
+                     Bank   : Rose.Interfaces.Storage.Bank.Client
+                       .Bank_Client :=
+                         Rose.Interfaces.Storage.Bank.Client.From_Cap
+                           (Layer.Bank);
+                     Launch : Launches.Launch_Object'Class :=
+                       Exec.Update_In_Bank
+                         (Executable   => Reader,
+                          Name         => Name,
+                          Install_Caps => Rose.Capabilities.Null_Capability,
+                          Bank         => Bank);
+                  begin
+                     Installed.Commands.Append
+                       (Command_Record'
+                          (Name   => To_Unbounded_String (Command),
+                           Launch => Launch.Launch_Cap));
+                  end;
+               end if;
             exception
                when others =>
                   Reader.Close;
@@ -1810,7 +2165,7 @@ package body Packages_Server is
       Position : Positive)
       return String
    is
-      pragma Unreferenced (Item);
+      Table : Package_Vectors.Vector renames Item.Table;
 
       function Before (Left, Right : Positive) return Boolean;
       --  Package Left comes before package Right: by name, then major.
@@ -1853,6 +2208,18 @@ package body Packages_Server is
       end;
    end Installed_At;
 
+   --------------
+   -- Layer_Of --
+   --------------
+
+   function Layer_Of (Number : Natural) return Layer_Access is
+   begin
+      if Number = 0 then
+         return The_System'Access;
+      end if;
+      return Users (Number);
+   end Layer_Of;
+
    -------------
    -- Leaf_Of --
    -------------
@@ -1871,24 +2238,32 @@ package body Packages_Server is
    -- Library --
    -------------
 
+   --  A user's layer answers from the user's packages, then from the
+   --  system's (ADR 0077, section 3).
+
    overriding function Library
      (Item  : in out Layer_Object;
       Name  : String;
       Major : String)
       return Directories.Directory_Object'Class
    is
-      pragma Unreferenced (Item);
-      Index : constant Natural := Find_Package (Name, Major);
+      Own   : constant Natural := Find_Package (Item, Name, Major);
+      Layer : constant Layer_Access :=
+        (if Own /= 0 or else Is_System (Item) then Layer_Of (Item.Number)
+         else The_System'Access);
+      Index : constant Natural :=
+        (if Own /= 0 then Own else Find_Package (Layer.all, Name, Major));
    begin
       if Index = 0 then
          raise Constraint_Error
            with "packages: no package " & Name & " in major " & Major;
-      elsif Table (Index).Library = Rose.Capabilities.Null_Capability then
+      elsif Layer.Table (Index).Library = Rose.Capabilities.Null_Capability
+      then
          raise Constraint_Error
            with "packages: " & Name & " " & Major & " has no library";
       end if;
 
-      return Directory_Clients.From_Cap (Table (Index).Library);
+      return Directory_Clients.From_Cap (Layer.Table (Index).Library);
    end Library;
 
    ------------------
@@ -1896,7 +2271,7 @@ package body Packages_Server is
    ------------------
 
    procedure Link_Library (Index : Positive) is
-      Item : Package_Record renames Table (Index);
+      Item : Package_Record renames The_System.Table (Index);
    begin
       if Item.Library = Rose.Capabilities.Null_Capability then
          return;
@@ -1937,8 +2312,7 @@ package body Packages_Server is
       Position : Positive)
       return String
    is
-      pragma Unreferenced (Item);
-      Names  : constant String_Vectors.Vector := Table_Names;
+      Names  : constant String_Vectors.Vector := Table_Names (Item);
       Before : Natural := 0;
    begin
       for I in 1 .. Names.Last_Index loop
@@ -1966,7 +2340,7 @@ package body Packages_Server is
       Position : Positive)
       return String
    is
-      pragma Unreferenced (Item);
+      Table : Package_Vectors.Vector renames Item.Table;
 
       function Before (Left, Right : Positive) return Boolean;
       --  Package Left comes before package Right: by name, then major.
@@ -2215,7 +2589,7 @@ package body Packages_Server is
 
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version not in 1 | 3 | Format then
+      if Version not in 1 | 3 | 4 | Format then
          raise Rose.Replacement.Bad_State with "packages: unknown format";
       end if;
 
@@ -2232,62 +2606,7 @@ package body Packages_Server is
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
-      Natural'Read (Stream, Count);
-
-      for P in 1 .. Count loop
-         declare
-            Prefix      : constant String := Image (P);
-            Item        : Package_Record;
-            Has_Library : Boolean;
-            Number      : Natural;
-         begin
-            Item.Name := Next_Text;
-            Item.Major := Next_Text;
-            Item.Version := Next_Text;
-            Rose.Crypto.SHA_256.Digest'Read (Stream, Item.Key_Id);
-            Boolean'Read (Stream, Has_Library);
-            if Has_Library then
-               Item.Library := Named.Cap (Prefix & ".library");
-            end if;
-            Natural'Read (Stream, Number);
-            for C in 1 .. Number loop
-               Item.Commands.Append
-                 (Command_Record'(Name   => Next_Text,
-                   Launch =>
-                     Named.Cap
-                       (Prefix & ".command." & Image (C))));
-            end loop;
-            Natural'Read (Stream, Number);
-            for N in 1 .. Number loop
-               declare
-                  Need_Name : constant Unbounded_String := Next_Text;
-               begin
-                  Item.Needs.Append
-                    (Need_Record'(Name => Need_Name, Major => Next_Text));
-               end;
-            end loop;
-            if (Has_Library
-                and then Item.Library = Rose.Capabilities.Null_Capability)
-              or else (for some Command of Item.Commands =>
-                         Command.Launch = Rose.Capabilities.Null_Capability)
-            then
-               raise Rose.Replacement.Bad_State
-                 with "packages: a package's cap is missing";
-            end if;
-            Table.Append (Item);
-         end;
-      end loop;
-
-      Boolean'Read (Stream, Pending.Active);
-      if Pending.Active then
-         Pending.Name := Next_Text;
-         Pending.Major := Next_Text;
-         Pending.Archive := Next_Text;
-         Natural'Read (Stream, Count);
-         for I in 1 .. Count loop
-            Pending.Names.Append (Next_Text);
-         end loop;
-      end if;
+      Read_Table (Stream, Named, The_System, "");
 
       if Version >= 3 then
          Natural'Read (Stream, Count);
@@ -2326,8 +2645,128 @@ package body Packages_Server is
          end loop;
       end if;
 
+      --  The users' layers (#2083), which Create_Server attaches with
+      --  their identifiers.
+
+      if Version >= 5 then
+         Rose.Objects.Capability_Identifier'Read (Stream, Layers_Id);
+         Natural'Read (Stream, Count);
+         for U in 1 .. Count loop
+            declare
+               Layer  : constant Layer_Access := new Layer_Object;
+               Prefix : constant String := "u" & Image (U) & ".";
+               Home   : constant Rose.Capabilities.Capability :=
+                 Named.Cap (Prefix & "home");
+            begin
+               Natural'Read (Stream, Layer.Number);
+               Layer.User := Next_Text;
+               Rose.Objects.Capability_Identifier'Read (Stream, Layer.Id);
+               Boolean'Read (Stream, Layer.Made);
+               Layer.Bank := Named.Cap (Prefix & "bank");
+               if Layer.Number /= U
+                 or else Home = Rose.Capabilities.Null_Capability
+                 or else Layer.Bank = Rose.Capabilities.Null_Capability
+               then
+                  raise Rose.Replacement.Bad_State
+                    with "packages: a user's layer is damaged";
+               end if;
+               Layer.Home.Open (Home);
+               if Layer.Made then
+                  declare
+                     Archives : constant Rose.Capabilities.Capability :=
+                       Named.Cap (Prefix & "archives");
+                  begin
+                     if Archives = Rose.Capabilities.Null_Capability then
+                        raise Rose.Replacement.Bad_State
+                          with "packages: a user's archives are missing";
+                     end if;
+                     Layer.Archives.Open (Archives);
+                  end;
+               end if;
+               Read_Table (Stream, Named, Layer.all, Prefix);
+               Users.Append (Layer);
+            end;
+         end loop;
+      end if;
+
       Taken_Over := True;
    end Read_State;
+
+   ----------------
+   -- Read_Table --
+   ----------------
+
+   procedure Read_Table
+     (Stream  : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named   : Rose.Replacement.Named_Caps;
+      Layer   : in out Layer_Object;
+      Prefix  : String)
+   is
+      Pending : Pending_Record renames Layer.Pending;
+      Count   : Natural;
+
+      function Next_Text return Unbounded_String
+      is (To_Unbounded_String (String'Input (Stream)));
+      --  The next string of the state.
+
+   begin
+      Natural'Read (Stream, Count);
+
+      for P in 1 .. Count loop
+         declare
+            Package_Prefix : constant String := Prefix & Image (P);
+            Item           : Package_Record;
+            Has_Library    : Boolean;
+            Number         : Natural;
+         begin
+            Item.Name := Next_Text;
+            Item.Major := Next_Text;
+            Item.Version := Next_Text;
+            Rose.Crypto.SHA_256.Digest'Read (Stream, Item.Key_Id);
+            Boolean'Read (Stream, Has_Library);
+            if Has_Library then
+               Item.Library := Named.Cap (Package_Prefix & ".library");
+            end if;
+            Natural'Read (Stream, Number);
+            for C in 1 .. Number loop
+               Item.Commands.Append
+                 (Command_Record'(Name   => Next_Text,
+                   Launch =>
+                     Named.Cap
+                       (Package_Prefix & ".command." & Image (C))));
+            end loop;
+            Natural'Read (Stream, Number);
+            for N in 1 .. Number loop
+               declare
+                  Need_Name : constant Unbounded_String := Next_Text;
+               begin
+                  Item.Needs.Append
+                    (Need_Record'(Name => Need_Name, Major => Next_Text));
+               end;
+            end loop;
+            if (Has_Library
+                and then Item.Library = Rose.Capabilities.Null_Capability)
+              or else (for some Command of Item.Commands =>
+                         Command.Launch = Rose.Capabilities.Null_Capability)
+            then
+               raise Rose.Replacement.Bad_State
+                 with "packages: a package's cap is missing";
+            end if;
+            Layer.Table.Append (Item);
+         end;
+      end loop;
+
+      Boolean'Read (Stream, Pending.Active);
+      if Pending.Active then
+         Pending.Name := Next_Text;
+         Pending.Major := Next_Text;
+         Pending.Archive := Next_Text;
+         Natural'Read (Stream, Count);
+         for I in 1 .. Count loop
+            Pending.Names.Append (Next_Text);
+         end loop;
+      end if;
+   end Read_Table;
 
    ---------------
    -- Read_Text --
@@ -2400,13 +2839,16 @@ package body Packages_Server is
    -- Remove --
    ------------
 
+   --  A package in a later layer, another user's, doesn't stop a removal
+   --  (ADR 0077, section 6).
+
    overriding procedure Remove
      (Item  : in out Layer_Object;
       Name  : String;
       Major : String)
    is
-      pragma Unreferenced (Item);
-      Index : constant Natural := Find_Package (Name, Major);
+      Table : Package_Vectors.Vector renames Item.Table;
+      Index : constant Natural := Find_Package (Item, Name, Major);
    begin
       if Index = 0 then
          raise Constraint_Error
@@ -2436,12 +2878,16 @@ package body Packages_Server is
          Table.Delete (Index);
 
          for Command of Removed.Commands loop
-            Retire (Exec_Name (Name, Major, Version,
+            Retire (Exec_Name (Item, Name, Major, Version,
                     To_String (Command.Name)));
             Rose.System_Calls.Delete_Cap (Command.Launch);
          end loop;
 
-         if Removed.Library /= Rose.Capabilities.Null_Capability then
+         --  Only the system's packages are linked into the library.
+
+         if Removed.Library /= Rose.Capabilities.Null_Capability
+           and then Is_System (Item)
+         then
             declare
                Path   : constant String :=
                  Rose.Packages.Names.Package_Path (Name);
@@ -2461,23 +2907,74 @@ package body Packages_Server is
                end if;
                Prune_Folders (Path);
             end;
+         end if;
+
+         if Removed.Library /= Rose.Capabilities.Null_Capability then
             Rose.System_Calls.Delete_Cap (Removed.Library);
          end if;
 
-         Delete_Archive (Archive_Name (Name, Major, Version));
+         Delete_Archive (Item, Archive_Name (Name, Major, Version));
       end;
    end Remove;
 
-   --------------
-   -- Restored --
-   --------------
+   -------------
+   -- Resolve --
+   -------------
 
-   --  An install that the checkpoint caught before the package reached
-   --  the table is undone; one that had reached it only needs its library
-   --  linked (ADR 0077, section 5).
+   procedure Resolve
+     (Layer         : Layer_Object;
+      Name          : String;
+      Owner         : out Natural;
+      Package_Index : out Natural;
+      Command_Index : out Natural)
+   is
+   begin
+      Owner := 0;
+      Find_In_Table (The_System, Name, Package_Index, Command_Index);
 
-   overriding procedure Restored (Item : in out Restorable_Object) is
-      pragma Unreferenced (Item);
+      if Is_System (Layer) then
+         return;
+      elsif Package_Index = 0 then
+         Owner := Layer.Number;
+         Find_In_Table (Layer, Name, Package_Index, Command_Index);
+         return;
+      end if;
+
+      --  The system's command, unless the user has the same package and
+      --  major from the same key, and so chose their own version of it
+      --  (ADR 0077, sections 2 and 10).
+
+      declare
+         Found : Package_Record renames The_System.Table (Package_Index);
+         Own   : constant Natural :=
+           Find_Package
+             (Layer, To_String (Found.Name), To_String (Found.Major));
+      begin
+         if Own = 0
+           or else Layer.Table (Own).Key_Id /= Found.Key_Id
+         then
+            return;
+         end if;
+
+         for C in 1 .. Layer.Table (Own).Commands.Last_Index loop
+            if Layer.Table (Own).Commands (C).Name
+              = Found.Commands (Command_Index).Name
+            then
+               Owner := Layer.Number;
+               Package_Index := Own;
+               Command_Index := C;
+               return;
+            end if;
+         end loop;
+      end;
+   end Resolve;
+
+   ---------------------
+   -- Restore_Pending --
+   ---------------------
+
+   procedure Restore_Pending (Layer : in out Layer_Object) is
+      Pending : Pending_Record renames Layer.Pending;
    begin
       if not Pending.Active then
          return;
@@ -2485,15 +2982,35 @@ package body Packages_Server is
 
       declare
          Index : constant Natural :=
-           Find_Package (To_String (Pending.Name), To_String (Pending.Major));
+           Find_Package
+             (Layer, To_String (Pending.Name), To_String (Pending.Major));
       begin
          if Index /= 0 then
-            Link_Library (Index);
+            if Is_System (Layer) then
+               Link_Library (Index);
+            end if;
             Pending := (others => <>);
          else
-            Abandon;
+            Abandon (Layer);
          end if;
       end;
+   end Restore_Pending;
+
+   --------------
+   -- Restored --
+   --------------
+
+   --  An install that the checkpoint caught before the package reached
+   --  its layer's table is undone; one that had reached it only needs, for
+   --  the system, its library linked (ADR 0077, section 5).
+
+   overriding procedure Restored (Item : in out Restorable_Object) is
+      pragma Unreferenced (Item);
+   begin
+      Restore_Pending (The_System);
+      for Layer of Users loop
+         Restore_Pending (Layer.all);
+      end loop;
    end Restored;
 
    ------------
@@ -2739,11 +3256,22 @@ package body Packages_Server is
    -- Table_Names --
    -----------------
 
-   function Table_Names return String_Vectors.Vector is
+   function Table_Names (Layer : Layer_Object) return String_Vectors.Vector is
       Result : String_Vectors.Vector;
 
       procedure Add (Name : String);
       --  Add Name to Result, if it hasn't it.
+
+      procedure Add_Found
+        (Name   : String;
+         Number : Natural;
+         P, C   : Positive);
+      --  Add Name, if Resolve finds command C of package P of the layer
+      --  Number by it, or else Name with the package's major, if Resolve
+      --  finds the command by that.
+
+      procedure Add_Layer (Number : Natural);
+      --  Add the names of the commands of the layer Number.
 
       ---------
       -- Add --
@@ -2756,49 +3284,62 @@ package body Packages_Server is
          end if;
       end Add;
 
-      procedure Add_Major (Name : String; P, C : Positive);
-      --  Add Name with the major of package P, if that is how
-      --  Find_In_Table finds its command C, and Name alone doesn't.
-
       ---------------
-      -- Add_Major --
+      -- Add_Found --
       ---------------
 
-      procedure Add_Major (Name : String; P, C : Positive) is
+      procedure Add_Found
+        (Name   : String;
+         Number : Natural;
+         P, C   : Positive)
+      is
+         Table      : Package_Vectors.Vector renames Layer_Of (Number).Table;
          With_Major : constant String :=
            Name & "@" & To_String (Table (P).Major);
-         Found_P, Found_C : Natural;
+         Owner, Found_P, Found_C : Natural;
       begin
-         Find_In_Table (Name, Found_P, Found_C);
-         if Found_P = P and then Found_C = C then
+         Resolve (Layer, Name, Owner, Found_P, Found_C);
+         if Owner = Number and then Found_P = P and then Found_C = C then
+            Add (Name);
             return;
          end if;
-         Find_In_Table (With_Major, Found_P, Found_C);
-         if Found_P = P and then Found_C = C then
+         Resolve (Layer, With_Major, Owner, Found_P, Found_C);
+         if Owner = Number and then Found_P = P and then Found_C = C then
             Add (With_Major);
          end if;
-      end Add_Major;
+      end Add_Found;
+
+      ---------------
+      -- Add_Layer --
+      ---------------
+
+      procedure Add_Layer (Number : Natural) is
+         Table : Package_Vectors.Vector renames Layer_Of (Number).Table;
+      begin
+         for P in 1 .. Table.Last_Index loop
+            for C in 1 .. Table (P).Commands.Last_Index loop
+               declare
+                  Name : constant String :=
+                    To_String (Table (P).Commands (C).Name);
+                  Full : constant String :=
+                    Ada.Characters.Handling.To_Lower
+                      (To_String (Table (P).Name))
+                    & "." & Name;
+               begin
+                  Add_Found (Full, Number, P, C);
+                  if not Registry_Has (Name) then
+                     Add_Found (Name, Number, P, C);
+                  end if;
+               end;
+            end loop;
+         end loop;
+      end Add_Layer;
 
    begin
-      for P in 1 .. Table.Last_Index loop
-         for C in 1 .. Table (P).Commands.Last_Index loop
-            declare
-               Name : constant String :=
-                 To_String (Table (P).Commands (C).Name);
-               Full : constant String :=
-                 Ada.Characters.Handling.To_Lower
-                   (To_String (Table (P).Name))
-                 & "." & Name;
-            begin
-               Add (Full);
-               Add_Major (Full, P, C);
-               if not Registry_Has (Name) then
-                  Add (Name);
-                  Add_Major (Name, P, C);
-               end if;
-            end;
-         end loop;
-      end loop;
+      Add_Layer (0);
+      if not Is_System (Layer) then
+         Add_Layer (Layer.Number);
+      end if;
 
       String_Sorting.Sort (Result);
       return Result;
@@ -2819,12 +3360,66 @@ package body Packages_Server is
          Maintenance_Server.Identifier_Of (Context, The_System'Access));
       Rose.Objects.Capability_Identifier'Write
         (Stream, Restorables.Identifier_Of (Context, The_Restorable'Access));
-      Natural'Write (Stream, Natural (Table.Length));
+      Write_Table (Stream, Named, The_System, "");
 
-      for P in 1 .. Table.Last_Index loop
+      Natural'Write (Stream, Natural (Folders.Length));
+      for F in 1 .. Folders.Last_Index loop
+         String'Output (Stream, To_String (Folders (F).Path));
+         Boolean'Write (Stream, Folders (F).Made);
+         Named.Add ("folder." & Image (F), Folders (F).Link);
+      end loop;
+
+      Natural'Write (Stream, Natural (Index_Records.Length));
+      for Item of Index_Records loop
+         String'Output (Stream, To_String (Item.Source));
+         String'Output (Stream, To_String (Item.Series));
+         String'Output (Stream, To_String (Item.Target));
+         String'Output (Stream, To_String (Item.Text));
+      end loop;
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Layers_Server.Identifier_Of (Context, The_Layers'Access));
+      Natural'Write (Stream, Natural (Users.Length));
+      for Layer of Users loop
          declare
-            Item   : Package_Record renames Table (P);
-            Prefix : constant String := Image (P);
+            Prefix : constant String := "u" & Image (Layer.Number) & ".";
+         begin
+            Natural'Write (Stream, Layer.Number);
+            String'Output (Stream, To_String (Layer.User));
+            Rose.Objects.Capability_Identifier'Write
+              (Stream, Maintenance_Server.Identifier_Of (Context, Layer));
+            Boolean'Write (Stream, Layer.Made);
+            Named.Add
+              (Prefix & "home", Layer.Home.Kinded_Writable_Directory_Cap);
+            Named.Add (Prefix & "bank", Layer.Bank);
+            if Layer.Made then
+               Named.Add
+                 (Prefix & "archives",
+                  Layer.Archives.Kinded_Writable_Directory_Cap);
+            end if;
+            Write_Table (Stream, Named, Layer.all, Prefix);
+         end;
+      end loop;
+   end Write_State;
+
+   -----------------
+   -- Write_Table --
+   -----------------
+
+   procedure Write_Table
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps;
+      Layer  : Layer_Object;
+      Prefix : String)
+   is
+      Pending : Pending_Record renames Layer.Pending;
+   begin
+      Natural'Write (Stream, Natural (Layer.Table.Length));
+
+      for P in 1 .. Layer.Table.Last_Index loop
+         declare
+            Item           : Package_Record renames Layer.Table (P);
+            Package_Prefix : constant String := Prefix & Image (P);
          begin
             String'Output (Stream, To_String (Item.Name));
             String'Output (Stream, To_String (Item.Major));
@@ -2833,13 +3428,13 @@ package body Packages_Server is
             Boolean'Write
               (Stream, Item.Library /= Rose.Capabilities.Null_Capability);
             if Item.Library /= Rose.Capabilities.Null_Capability then
-               Named.Add (Prefix & ".library", Item.Library);
+               Named.Add (Package_Prefix & ".library", Item.Library);
             end if;
             Natural'Write (Stream, Natural (Item.Commands.Length));
             for C in 1 .. Item.Commands.Last_Index loop
                String'Output (Stream, To_String (Item.Commands (C).Name));
                Named.Add
-                 (Prefix & ".command." & Image (C),
+                 (Package_Prefix & ".command." & Image (C),
                   Item.Commands (C).Launch);
             end loop;
             Natural'Write (Stream, Natural (Item.Needs.Length));
@@ -2860,21 +3455,6 @@ package body Packages_Server is
             String'Output (Stream, To_String (Name));
          end loop;
       end if;
-
-      Natural'Write (Stream, Natural (Folders.Length));
-      for F in 1 .. Folders.Last_Index loop
-         String'Output (Stream, To_String (Folders (F).Path));
-         Boolean'Write (Stream, Folders (F).Made);
-         Named.Add ("folder." & Image (F), Folders (F).Link);
-      end loop;
-
-      Natural'Write (Stream, Natural (Index_Records.Length));
-      for Item of Index_Records loop
-         String'Output (Stream, To_String (Item.Source));
-         String'Output (Stream, To_String (Item.Series));
-         String'Output (Stream, To_String (Item.Target));
-         String'Output (Stream, To_String (Item.Text));
-      end loop;
-   end Write_State;
+   end Write_Table;
 
 end Packages_Server;

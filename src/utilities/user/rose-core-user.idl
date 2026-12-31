@@ -20,7 +20,7 @@ command Rose.Core.User : Caps.Create_Endpoint, Caps.Cap_Set_Service
 is
    Name : String
      with Help => "the user's name";
-   Home : in Files.Writable_Directory
+   Home : in Files.Kinded_Writable_Directory
      with Help => "the user's home directory";
    Bank : in Storage.Bank
      with Help => "the user's bank, which sessions are sub-banks of";

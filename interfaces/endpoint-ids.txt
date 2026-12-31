@@ -278,6 +278,8 @@
 16#1D1B_BD59_BBE6_3D70#  interface rose.interfaces.packages.maintenance
 16#CE62_97D6_C467_7339#  rose.interfaces.packages.maintenance.install(in interface rose.interfaces.files.file)
 16#4C30_9832_868B_5D7A#  rose.interfaces.packages.maintenance.remove(in string; in string)
+16#38A3_9B94_88E4_A3C7#  interface rose.interfaces.packages.user_layers
+16#F1D0_0306_AED5_E6AD#  rose.interfaces.packages.user_layers.for_user(in interface rose.interfaces.users.user) return interface rose.interfaces.packages.maintenance
 16#8CEF_3574_F911_CB64#  interface rose.interfaces.processes.exec
 16#F977_7D4E_8999_11F6#  rose.interfaces.processes.exec.install(in interface rose.interfaces.streams.reader; in string; in capability) return interface rose.interfaces.processes.launch
 16#E01C_44C1_0774_98B2#  rose.interfaces.processes.exec.set_standard_output(in interface rose.interfaces.streams.writer)
@@ -448,6 +450,7 @@
 16#8DAA_B5BB_2197_11BC#  rose.interfaces.screens.session_console.set_random(in interface rose.interfaces.entropy.random)
 16#AB1B_5A62_2928_9EE2#  rose.interfaces.screens.session_console.set_packages(in interface rose.interfaces.packages.installed)
 16#AE43_9621_19D3_C8F9#  rose.interfaces.screens.session_console.set_sink(in interface rose.interfaces.entropy.sink)
+16#567F_5134_3B40_6E0D#  rose.interfaces.screens.session_console.set_user_packages(in interface rose.interfaces.packages.maintenance)
 16#1C31_9C1C_75BE_5C66#  interface rose.interfaces.screens.session_lock
 16#DC75_F535_8F7E_2080#  rose.interfaces.screens.session_lock.set_user(in string)
 16#BCF1_11BF_8384_C7C4#  rose.interfaces.screens.session_lock.clear_user
@@ -608,7 +611,7 @@
 16#0232_39D2_F674_C7DD#  interface rose.interfaces.users.rights_admin
 16#6A20_2979_FF7F_8544#  rose.interfaces.users.rights_admin.allow(in string; in string; in word) return word
 16#90A5_5A92_B47A_619D#  interface rose.interfaces.users.user
-16#92F7_E9F1_B3B6_AFFD#  rose.interfaces.users.user.home_directory return interface rose.interfaces.files.writable_directory
+16#DA96_4233_3841_6D30#  rose.interfaces.users.user.home_directory return interface rose.interfaces.files.kinded_writable_directory
 16#A3C5_53FF_F18C_1429#  rose.interfaces.users.user.new_session return interface rose.interfaces.storage.bank
 16#5C70_BE3F_24A4_FCC9#  rose.interfaces.users.user.first_process return interface rose.interfaces.processes.launch
 16#C84E_87EC_F5E2_FB06#  rose.interfaces.users.user.observer_token return word_64

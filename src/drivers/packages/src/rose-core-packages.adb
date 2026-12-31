@@ -14,12 +14,14 @@ procedure Rose.Core.Packages
      Rose.Interfaces.Files.Linking_Directory.Linking_Directory_Object'Class;
    System          : out Rose.Capabilities.Capability;
    Library_Admin   : out Rose.Capabilities.Capability;
+   User_Layers     : out Rose.Capabilities.Capability;
    Control         : out Rose.Capabilities.Capability)
 is
 begin
    --  The launch call completes with the Packages.Maintenance,
-   --  Library_Admin and Replaceable caps, and then the generated main runs
-   --  Packages_Server.Start_Server, which never returns.
+   --  Library_Admin, User_Layers and Replaceable caps, and then the
+   --  generated main runs Packages_Server.Start_Server, which never
+   --  returns.
 
    Packages_Server.Create_Server
      (Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
@@ -29,5 +31,6 @@ begin
       Library         => Library.Linking_Directory_Cap,
       System          => System,
       Library_Admin   => Library_Admin,
+      User_Layers     => User_Layers,
       Control         => Control);
 end Rose.Core.Packages;

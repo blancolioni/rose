@@ -8,7 +8,8 @@ procedure Rose.Core.User
        .Bank_Constructor_Object'Class;
    Name            : String;
    Home            : in out
-     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
+     Rose.Interfaces.Files.Kinded_Writable_Directory
+       .Kinded_Writable_Directory_Object'Class;
    Bank            : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
    First_Process   : in out
      Rose.Interfaces.Processes.Launch.Launch_Object'Class;
@@ -31,7 +32,7 @@ begin
 
    User_Server.Create_Server
      (User_Name       => Name,
-      Home            => Home.Writable_Directory_Cap,
+      Home            => Home.Kinded_Writable_Directory_Cap,
       Bank            => Bank.Bank_Cap,
       First_Process   => First_Process.Launch_Cap,
       Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,

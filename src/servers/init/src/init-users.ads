@@ -136,7 +136,14 @@ package Init.Users is
    --  set server's Constructor, its Cap_Set_Service role, with which an
    --  update can replace it. It keeps the layer's Commands.Lookup and
    --  Packages.Installed views for Find_Commands and Start_Supervisor
-   --  (#2078).
+   --  (#2078), and the server's Packages.User_Layers, which
+   --  Package_Layers gives (#2083).
+
+   function Package_Layers return Rose.Capabilities.Capability;
+   --  The packages server's Packages.User_Layers, which gives each
+   --  user's own packages (ADR 0077, section 3; #2083), or null if
+   --  packages didn't start. The cap is init's; the caller doesn't
+   --  delete it.
 
    procedure Start_Observe
      (Find_Cap        : Rose.Capabilities.Capability;

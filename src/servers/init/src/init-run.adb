@@ -285,6 +285,15 @@ package body Init.Run is
    --  the installed package after a restore and removes it (#2193). Out
    --  of Run_Init, whose stack is bounded.
 
+   procedure Run_User_Packages_Test
+     (Console : Rose.Capabilities.Capability;
+      User    : Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Test User's own packages, from the packages server's
+   --  User_Layers, with the test packages of the library's
+   --  rose/core/tests (ADR 0077, section 3; #2083). Out of Run_Init,
+   --  whose stack is bounded.
+
    procedure Start_Packages_Step
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -2017,6 +2026,12 @@ package body Init.Run is
          Auth_Control := Null_Capability;
       end if;
 
+      --  The first user's own packages (ADR 0077, section 3; #2083).
+
+      if Test_Install and then User_Cap /= Null_Capability then
+         Run_User_Packages_Test (Console_Stream_Cap, User_Cap);
+      end if;
+
       --  The first user may have every category of authority, under sudo
       --  (ADR 0021). Every later user starts with none. Check that the
       --  broker has it: it refuses an ordinary request for the clock's
@@ -2198,6 +2213,32 @@ package body Init.Run is
          end if;
       end loop;
    end Run_Packages_Tests;
+
+   ----------------------------
+   -- Run_User_Packages_Test --
+   ----------------------------
+
+   procedure Run_User_Packages_Test
+     (Console : Rose.Capabilities.Capability;
+      User    : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+      Tests : constant Rose.Capabilities.Capability :=
+        Init.Library.Package_Directory ("rose/core/tests");
+   begin
+      if not Init.Self_Tests.User_Packages_Test
+        (Standard_Output => Console,
+         User_Layers     => Init.Users.Package_Layers,
+         User            => User,
+         Tests           => Tests)
+      then
+         Init.Calls.Send_String
+           (Console, "init: user packages test failed" & NL);
+      end if;
+      if Tests /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Tests);
+      end if;
+   end Run_User_Packages_Test;
 
    ------------------------
    -- Start_Console_Lock --

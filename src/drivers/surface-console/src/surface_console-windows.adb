@@ -6,8 +6,7 @@ with Rose.Core.Window_Terminal_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Common.Tree.Client;
-with Rose.Interfaces.Files.Writable_Directory;
-with Rose.Interfaces.Files.Writable_Directory.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
@@ -45,7 +44,9 @@ package body Surface_Console.Windows is
    Random_Cap   : Rose.Capabilities.Capability := Null_Cap;
    Packages_Cap : Rose.Capabilities.Capability := Null_Cap;
    Sink_Cap     : Rose.Capabilities.Capability := Null_Cap;
-   --  The session's caps, from the console supervisor, or null.
+   Layer_Cap    : Rose.Capabilities.Capability := Null_Cap;
+   --  The session's caps, from the console supervisor, or null. Layer_Cap
+   --  is the user's own layer of packages (#2083).
 
    Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
    --  The session's Window_Opener, which the console serves, for the
@@ -215,6 +216,7 @@ package body Surface_Console.Windows is
       Drop (Random_Cap);
       Drop (Packages_Cap);
       Drop (Sink_Cap);
+      Drop (Layer_Cap);
 
       --  The server rescinds the Window_Opener; this is a copy of its
       --  cap, which it keeps.
@@ -277,13 +279,14 @@ package body Surface_Console.Windows is
       --  that its client fetched are deleted.
 
       declare
-         Home : Rose.Interfaces.Files.Writable_Directory
-           .Writable_Directory_Object'Class := User.Home_Directory;
+         Home : Rose.Interfaces.Files.Kinded_Writable_Directory
+           .Kinded_Writable_Directory_Object'Class :=
+             User.Home_Directory;
       begin
          Step (Home, "package-state", State);
-         Rose.Interfaces.Files.Writable_Directory.Client.Close
-           (Rose.Interfaces.Files.Writable_Directory.Client
-              .Writable_Directory_Client (Home));
+         Rose.Interfaces.Files.Kinded_Writable_Directory.Client.Close
+           (Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+              .Kinded_Writable_Directory_Client (Home));
       end;
       Rose.System_Calls.Delete_Cap (User_Client.Get_Name_Cap (User));
       Rose.System_Calls.Delete_Cap
@@ -488,6 +491,7 @@ package body Surface_Console.Windows is
             Zones_Service    => Zones_Cap,
             Random_Service   => Random_Cap,
             Installed_Service => Packages_Cap,
+            User_Packages    => Layer_Cap,
             Sink_Service     => Sink_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
@@ -605,6 +609,7 @@ package body Surface_Console.Windows is
       Random_Cap := Named.Cap ("random");
       Packages_Cap := Named.Cap ("packages");
       Sink_Cap := Named.Cap ("sink");
+      Layer_Cap := Named.Cap ("user-packages");
       Opener_Cap := Named.Cap ("opener");
       Terminal_Cap := Named.Cap ("terminal");
       Script_Bank_Cap := Named.Cap ("script-bank");
@@ -700,6 +705,7 @@ package body Surface_Console.Windows is
             Zones_Service    => Zones_Cap,
             Random_Service   => Random_Cap,
             Installed_Service => Packages_Cap,
+            User_Packages    => Layer_Cap,
             Sink_Service     => Sink_Cap,
             Window_Service   => Opener_Cap,
             User             => User_Cap,
@@ -839,6 +845,15 @@ package body Surface_Console.Windows is
       Stats_Cap := Statistics;
    end Set_Statistics;
 
+   -----------------------
+   -- Set_User_Packages --
+   -----------------------
+
+   procedure Set_User_Packages (Layer : Rose.Capabilities.Capability) is
+   begin
+      Layer_Cap := Layer;
+   end Set_User_Packages;
+
    -----------------
    -- Set_Viewing --
    -----------------
@@ -959,6 +974,7 @@ package body Surface_Console.Windows is
       Add ("random", Random_Cap);
       Add ("packages", Packages_Cap);
       Add ("sink", Sink_Cap);
+      Add ("user-packages", Layer_Cap);
       Add ("opener", Opener_Cap);
       Add ("terminal", Terminal_Cap);
       Add ("script-bank", Script_Bank_Cap);

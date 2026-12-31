@@ -1,6 +1,10 @@
 interface Users.User : Common.Named is
 
-   function Home_Directory return interface Files.Writable_Directory;
+   function Home_Directory
+     return interface Files.Kinded_Writable_Directory;
+   --  The user's home directory, which can make files of a kind (ADR
+   --  0047): the packages server keeps the user's own packages' archives
+   --  in it as files of the zip kind (ADR 0077, section 3; #2083).
 
    function New_Session return interface Storage.Bank;
    --  A bank for a new session of the user's: a sub-bank of the user's

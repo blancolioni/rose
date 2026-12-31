@@ -60,10 +60,13 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-time-zones_admin-client.o \
 	$(BUILDDIR)/rose-interfaces-archives-zip_archive.o \
 	$(BUILDDIR)/rose-interfaces-files-kinded_writable_directory.o \
+	$(BUILDDIR)/rose-interfaces-files-kinded_writable_directory-client.o \
 	$(BUILDDIR)/rose-interfaces-commands-lookup.o \
 	$(BUILDDIR)/rose-interfaces-commands-lookup-client.o \
 	$(BUILDDIR)/rose-interfaces-packages-maintenance.o \
 	$(BUILDDIR)/rose-interfaces-packages-maintenance-client.o \
+	$(BUILDDIR)/rose-interfaces-packages-user_layers.o \
+	$(BUILDDIR)/rose-interfaces-packages-user_layers-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-system_statistics.o \
 	$(BUILDDIR)/rose-interfaces-processes-system_statistics-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-observer.o \

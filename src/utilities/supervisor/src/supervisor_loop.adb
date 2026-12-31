@@ -30,6 +30,9 @@ with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Time.Zones.Client;
 with Rose.Interfaces.Entropy.Random.Client;
 with Rose.Interfaces.Packages.Installed.Client;
+with Rose.Interfaces.Packages.Maintenance;
+with Rose.Interfaces.Packages.Maintenance.Client;
+with Rose.Interfaces.Packages.User_Layers.Client;
 with Rose.Interfaces.Entropy.Sink.Client;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Storage.Bank;
@@ -89,6 +92,40 @@ package body Supervisor_Loop is
    Opener_Cap           : Rose.Capabilities.Capability := 0;
    --  The console's Window_Opener for the session, which petal is given
    --  for the Window_Service role (#1270), or null.
+
+   Layers      : Rose.Interfaces.Packages.User_Layers.Client
+     .User_Layers_Client;
+   Layers_Open : Boolean := False;
+   --  Packages' User_Layers, which gives each user's own layer (ADR 0077,
+   --  section 2; #2083), as one client, so that it binds For_User once.
+   --  Not open if the supervisor was given none.
+
+   Layer_Cap        : Rose.Capabilities.Capability := 0;
+   Layer_Lookup_Cap : Rose.Capabilities.Capability := 0;
+   --  The session's user's layer, its Packages.Maintenance, and its
+   --  Commands.Lookup view, or null if there is no layer. Only the layer
+   --  itself installs: the session's petal gives it to the commands with
+   --  the Packages.User_Packages role, and binds library roles from it,
+   --  and gives the view to those with Commands.Find_Command, which only
+   --  look. Packages.Installed_Service stays the system's layer, as its
+   --  role says.
+
+   function Session_Commands return Rose.Capabilities.Capability
+   is (if Layer_Lookup_Cap /= Rose.Capabilities.Null_Capability
+       then Layer_Lookup_Cap
+       else Rose.Interfaces.Commands.Lookup.Client.Get_Interface_Cap
+              (Commands));
+   --  What the session looks commands up with: the user's layer, which
+   --  looks in the registry and the system's packages first, or the
+   --  system's.
+
+   procedure Drop_Layer;
+   --  Delete the session's layer's caps, and make them null.
+
+   procedure Find_Layer (User_Cap : Rose.Capabilities.Capability);
+   --  Ask packages for the layer of the user whose User interface is
+   --  User_Cap, and keep it and its view. Without User_Layers, or if
+   --  packages refuses, the session gets the system's packages.
 
    type Restorable_Object is
      limited new Rose.Interfaces.Processes.Restorable.Server
@@ -181,6 +218,7 @@ package body Supervisor_Loop is
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
+      Layers   : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
    is
    begin
@@ -209,6 +247,12 @@ package body Supervisor_Loop is
       Accounting_Cap := Accounting;
       Auth_Interface_Cap := Auth;
 
+      if Layers /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Packages.User_Layers.Client.Open
+           (Supervisor_Loop.Layers, Layers);
+         Layers_Open := True;
+      end if;
+
       Rose.Interfaces.Processes.Restorable.Server.Attach
         (Context, The_Restorable'Access);
       Rose.Interfaces.Screens.Supervisor.Server.Attach
@@ -217,6 +261,71 @@ package body Supervisor_Loop is
         Rose.Interfaces.Screens.Supervisor.Server.Cap_Of
           (Context, The_Supervisor);
    end Create_Server;
+
+   ----------------
+   -- Drop_Layer --
+   ----------------
+
+   procedure Drop_Layer is
+
+      procedure Drop (Cap : in out Rose.Capabilities.Capability);
+
+      ----------
+      -- Drop --
+      ----------
+
+      procedure Drop (Cap : in out Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+            Cap := Rose.Capabilities.Null_Capability;
+         end if;
+      end Drop;
+
+   begin
+      Drop (Layer_Lookup_Cap);
+      Drop (Layer_Cap);
+   end Drop_Layer;
+
+   ----------------
+   -- Find_Layer --
+   ----------------
+
+   procedure Find_Layer (User_Cap : Rose.Capabilities.Capability) is
+      package Maintenance renames Rose.Interfaces.Packages.Maintenance;
+   begin
+      Drop_Layer;
+
+      if not Layers_Open then
+         return;
+      end if;
+
+      declare
+         User  : Rose.Interfaces.Users.User.Client.User_Client :=
+                   Rose.Interfaces.Users.User.Client.From_Cap (User_Cap);
+         Layer : Maintenance.Maintenance_Object'Class :=
+                   Layers.For_User (User);
+      begin
+         Layer_Cap := Layer.Maintenance_Cap;
+      end;
+
+      --  The view comes from the layer, as a generated client's
+      --  conversion gets it (#2206): its holder can't get the layer back
+      --  from it.
+
+      Layer_Lookup_Cap :=
+        Rose.System_Calls.Ancestor_Cap
+          (Layer_Cap, Maintenance.Lookup_Interface);
+
+      if Layer_Lookup_Cap = Rose.Capabilities.Null_Capability then
+         Drop_Layer;
+      end if;
+
+   exception
+      when others =>
+         Drop_Layer;
+         Put ("Your own packages are not available" & LF);
+   end Find_Layer;
 
    ------------------
    -- Give_Session --
@@ -279,8 +388,11 @@ package body Supervisor_Loop is
            .Observing_Client :=
              Rose.Interfaces.Processes.Observing.Client.From_Cap
                (Observe_Interface_Cap);
+         Lookup  : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client :=
+                     Rose.Interfaces.Commands.Lookup.Client.From_Cap
+                       (Session_Commands);
       begin
-         Console.Set_Session (User, Commands, Windows, Rescind);
+         Console.Set_Session (User, Lookup, Windows, Rescind);
          Console.Set_Services (Clock, Timer, Rights, System);
          Console.Set_Network (Hosts, Status);
          Console.Set_Resolver (Names);
@@ -355,6 +467,22 @@ package body Supervisor_Loop is
                        (Sink_Interface_Cap);
          begin
             Console.Set_Sink (Sink);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         --  And one from before Set_User_Packages: its windows' petals
+         --  find the user's commands, but give florist no layer to
+         --  install into (#2083).
+
+         declare
+            Layer : Rose.Interfaces.Packages.Maintenance.Client
+              .Maintenance_Client :=
+                Rose.Interfaces.Packages.Maintenance.Client.From_Cap
+                  (Layer_Cap);
+         begin
+            Console.Set_User_Packages (Layer);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
@@ -596,6 +724,11 @@ package body Supervisor_Loop is
          --  through a restore (#519). The session ends however the calls
          --  end.
 
+         --  The user's own layer of packages, which the session's
+         --  commands are found in, after the registry and the system's
+         --  packages (ADR 0077, section 2; #2083).
+
+         Find_Layer (User_Cap);
          Give_Session (Session, User_Cap);
          Tell_Lock (User.Name);
 
@@ -613,7 +746,7 @@ package body Supervisor_Loop is
                  Rose.System_Calls.Create_Signal_Capability,
                Handle_Signal        =>
                  Rose.System_Calls.Handle_Signal_Capability,
-               Find_Command         => Commands.Lookup_Cap,
+               Find_Command         => Session_Commands,
                Console              => Console.Terminal_Cap,
                Clock_Service        => Clock_Interface_Cap,
                Timer_Service        => Timer_Interface_Cap,
@@ -629,6 +762,7 @@ package body Supervisor_Loop is
                Zones_Service        => Zones_Interface_Cap,
                Random_Service       => Random_Interface_Cap,
                Installed_Service    => Packages_Interface_Cap,
+               User_Packages        => Layer_Cap,
                Sink_Service         => Sink_Interface_Cap,
                Window_Service       => Opener_Cap,
                Accounting_Service   => Accounting_Cap,
@@ -653,6 +787,7 @@ package body Supervisor_Loop is
 
          Take_Session;
          Session.Destroy;
+         Drop_Layer;
 
          if Opener_Cap /= Rose.Capabilities.Null_Capability then
             Rose.System_Calls.Delete_Cap (Opener_Cap);
@@ -671,6 +806,7 @@ package body Supervisor_Loop is
 
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
+         Drop_Layer;
          Rose.System_Calls.Delete_Cap (User_Cap);
          Console.Enable_Line_Editing;
          Console.Enable_Echo;

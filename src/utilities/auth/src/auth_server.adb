@@ -14,6 +14,7 @@ with Rose.System_Calls;
 with Rose.Unsaved_Memory.Stacks;
 with Rose.Words;
 
+with Rose.Interfaces.Files.Kinded_Writable_Directory;
 with Rose.Interfaces.Users.Auth.Server;
 with Rose.Interfaces.Users.Auth_Admin.Server;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -494,9 +495,22 @@ package body Auth_Server is
                Control          => Home_Ctl,
                Linking          => Home_Linking);
 
-            --  Nothing is linked into a home (#1045).
+            --  Nothing is linked into a home (#1045), so the user server
+            --  is given the home as its Kinded_Writable_Directory, the
+            --  most that a home's user needs: it can make files of a
+            --  kind, as the packages server makes the archives of the
+            --  user's own packages (ADR 0077, section 3; #2083).
 
-            Rose.System_Calls.Delete_Cap (Home_Linking);
+            if Home_Linking /= Rose.Capabilities.Null_Capability then
+               if Home /= Rose.Capabilities.Null_Capability then
+                  Rose.System_Calls.Delete_Cap (Home);
+               end if;
+               Home := Rose.System_Calls.Ancestor_Cap
+                 (Home_Linking,
+                  Rose.Interfaces.Files.Kinded_Writable_Directory
+                    .Kinded_Writable_Directory_Interface);
+               Rose.System_Calls.Delete_Cap (Home_Linking);
+            end if;
          end;
       exception
          when Rose.Interfaces.Objects.Invocation_Error =>

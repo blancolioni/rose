@@ -21,6 +21,10 @@ command Rose.Core.Supervisor
           restore during a session finds it still waiting for the
           session. It names each session's user to the lock process,
           which asks for their password at a restore (ADR 0018, #507).
+          It asks packages for the user's own layer, and gives the
+          session the layer, as its Packages.User_Packages role, and the
+          layer's lookup, as its Commands.Find_Command (ADR 0077,
+          section 2; #2083).
           """,
        Server      => Supervisor_Loop.Start_Server
 is
@@ -30,6 +34,8 @@ is
      with Help => "the console that opens windows for a session, or none";
    Lock : in Screens.Session_Lock
      with Help => "the lock process, told each session's user, or none";
+   User_Layers : in Packages.User_Layers
+     with Help => "packages' User_Layers, which gives each user's own layer";
    Control : out Screens.Supervisor
      with Help => "its Supervisor interface, whose Start init calls";
 end Rose.Core.Supervisor;
