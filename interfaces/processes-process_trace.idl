@@ -1,0 +1,4 @@
+--  The kernel cap that sets and reads a process's trace flags
+--  (Rose.Trace_Flags, ADR 0083). Only init has it, and gives it to the
+--  observe server, whose tracers use it.
+role Processes.Process_Trace : Caps.Cap;

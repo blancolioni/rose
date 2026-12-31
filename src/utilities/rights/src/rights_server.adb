@@ -574,11 +574,14 @@ package body Rights_Server is
    procedure Create_Server
      (Clock_Admin : Rose.Capabilities.Capability;
       Observer    : Rose.Capabilities.Capability;
+      Tracer      : Rose.Capabilities.Capability;
       Local_Ports : Rose.Capabilities.Capability;
       Packages    : Rose.Capabilities.Capability;
       Zones       : Rose.Capabilities.Capability;
       Ntp         : Rose.Capabilities.Capability)
    is
+      pragma Unreferenced (Tracer);
+      --  The broker holds the tracer, but doesn't grant it until #2429.
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
       if Observer /= Rose.Capabilities.Null_Capability then
