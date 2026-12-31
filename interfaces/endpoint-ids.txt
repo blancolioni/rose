@@ -278,6 +278,7 @@
 16#1D1B_BD59_BBE6_3D70#  interface rose.interfaces.packages.maintenance
 16#CE62_97D6_C467_7339#  rose.interfaces.packages.maintenance.install(in interface rose.interfaces.files.file)
 16#4C30_9832_868B_5D7A#  rose.interfaces.packages.maintenance.remove(in string; in string)
+16#8EB2_78C8_F0BD_8C7A#  rose.interfaces.packages.maintenance.archive_deleted(in string; in string) return boolean
 16#38A3_9B94_88E4_A3C7#  interface rose.interfaces.packages.user_layers
 16#F1D0_0306_AED5_E6AD#  rose.interfaces.packages.user_layers.for_user(in interface rose.interfaces.users.user) return interface rose.interfaces.packages.maintenance
 16#8CEF_3574_F911_CB64#  interface rose.interfaces.processes.exec

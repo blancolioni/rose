@@ -372,6 +372,12 @@ package body Rights_Server is
       Name  : String;
       Major : String);
 
+   overriding function Archive_Deleted
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+      return Boolean;
+
    type Packages_Grant_Access is access all Packages_Grant;
 
    --  A grant of Zones_Admin_Service (ADR 0079, section 8; #2161): the
@@ -522,6 +528,21 @@ package body Rights_Server is
 
       return (if Success then 1 else 0);
    end Allow;
+
+   ---------------------
+   -- Archive_Deleted --
+   ---------------------
+
+   overriding function Archive_Deleted
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+      return Boolean
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.Archive_Deleted (Name, Major);
+   end Archive_Deleted;
 
    -----------
    -- Check --

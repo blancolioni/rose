@@ -39,6 +39,10 @@ with Rose.Interfaces.Streams.Releasable_Reader.Client;
 procedure Rose.Core.Florist
   (System_Packages_Service : in out
      Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class;
+   User_Packages           : in out
+     Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class;
+   Installed_Service       : in out
+     Rose.Interfaces.Packages.Installed.Installed_Object'Class;
    Package_State           : in out
      Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
    Package_Library         : in out
@@ -70,6 +74,16 @@ is
    use type System.Storage_Elements.Storage_Offset;
    use type Rose.Capabilities.Capability;
    use type Zip_Trees.Node_Id;
+
+   For_User : constant Boolean :=
+     System_Packages_Service.Maintenance_Cap
+       = Rose.Capabilities.Null_Capability
+     and then User_Packages.Maintenance_Cap
+       /= Rose.Capabilities.Null_Capability;
+   --  Florist works on the user's own packages, which the session gives
+   --  as Packages.User_Packages (ADR 0077, section 3; #2083), unless it
+   --  runs under sudo packages, which gives it the system's. The
+   --  system's are then seen through Packages.Installed_Service.
 
    package Choices renames Rose.Packages.Choices;
    package Index_Checks renames Rose.Packages.Index_Checks;
@@ -131,7 +145,11 @@ is
          Name    : Unbounded_String;
          Major   : Unbounded_String;
          Version : Unbounded_String;
+         Everyone : Boolean := False;
       end record;
+   --  An installed major. Everyone is True if it is the system's, and
+   --  False if it is the user's own: under sudo packages, florist sees
+   --  only the system's.
 
    type Installed_Array is array (Positive range <>) of Installed_Record;
 
@@ -169,7 +187,15 @@ is
    --  Hand From to the packages server, which checks it again.
 
    function Installed return Installed_Array;
-   --  The packages that the system's layer has, in its order.
+   --  The packages of the layer that florist works on, in its order, and
+   --  then, for the user's, the system's.
+
+   function Installed_Line
+     (Position : Positive;
+      Everyone : Boolean)
+      return String;
+   --  The Installed_At (Position) of the system's layer if Everyone, and of
+   --  the user's if not: "" if the layer has fewer, or florist hasn't it.
 
    function Installed_Version
      (Package_Name : String;
@@ -184,9 +210,20 @@ is
    function Lower (Text : String) return String
      renames Ada.Characters.Handling.To_Lower;
 
-   function Needed_By (Package_Name, Major : String) return String;
-   --  The packages that need Package_Name in Major, as "A 1, B 2", or ""
-   --  if none do.
+   function Need_Line
+     (Position : Positive;
+      Everyone : Boolean)
+      return String;
+   --  The Need_At (Position) of the system's layer if Everyone, and of the
+   --  user's if not, as Installed_Line.
+
+   function Needed_By
+     (Package_Name, Major : String;
+      Everywhere          : Boolean := False)
+      return String;
+   --  The packages of the layer that florist works on that need
+   --  Package_Name in Major, as "A 1, B 2", or "" if none do. If
+   --  Everywhere and it is the user's, the system's that need it too.
 
    procedure Read_Sources (Show : Boolean);
    --  Read the system's sources, then the user's, into Found. If Show,
@@ -195,6 +232,10 @@ is
 
    procedure Remove;
    --  florist remove NAME[@MAJOR].
+
+   function Whose (Package_Name, Major : String) return String;
+   --  " for everyone" if florist works on the user's packages and the
+   --  major that it finds of Package_Name is the system's, or "".
 
    -------------------
    -- Answer_Is_Yes --
@@ -537,7 +578,11 @@ is
             Ada.Text_IO.Put_Line
               (Package_Name & " " & Version & ", major " & Major
                & ", for " & Manifests.Target (Item));
-            if Have /= "" then
+            if Have /= "" and then Whose (Package_Name, Major) /= "" then
+               Ada.Text_IO.Put_Line
+                 ("  is found in place of the system's " & Have
+                  & ", for you alone");
+            elsif Have /= "" then
                Ada.Text_IO.Put_Line ("  replaces " & Have);
             end if;
 
@@ -868,8 +913,12 @@ is
                  .File_Object'Class :=
                    Cache_File (Cache_Name & ".signature");
             begin
-               System_Packages_Service.Check_Index
-                 (Index_File, Signature_File);
+               if For_User then
+                  User_Packages.Check_Index (Index_File, Signature_File);
+               else
+                  System_Packages_Service.Check_Index
+                    (Index_File, Signature_File);
+               end if;
             exception
                when E : others =>
                   Fail ("the packages server refused the index of "
@@ -1540,10 +1589,13 @@ is
          --  version, newer or older, is florist update (#2086).
 
          if Have = Version then
-            Fail (Package_Name & " " & Version & " is installed already");
+            Fail (Package_Name & " " & Version & " is installed already"
+                  & Whose (Package_Name, To_String (Chosen (1).Major)));
          elsif Have /= "" then
-            Fail (Package_Name & " " & Have & " is installed: updating it to "
-                  & Version & " comes with florist update (#2086)");
+            Fail (Package_Name & " " & Have & " is installed"
+                  & Whose (Package_Name, To_String (Chosen (1).Major))
+                  & ": updating it to " & Version
+                  & " comes with florist update (#2086)");
          end if;
       end;
 
@@ -1672,7 +1724,11 @@ is
    is
    begin
       begin
-         System_Packages_Service.Install (From);
+         if For_User then
+            User_Packages.Install (From);
+         else
+            System_Packages_Service.Install (From);
+         end if;
       exception
          when E : others =>
             Fail ("the packages server refused "
@@ -1689,16 +1745,23 @@ is
 
    function Installed return Installed_Array is
 
-      function From (Position : Positive) return Installed_Array;
-      --  The packages from Position on.
+      function From
+        (Position : Positive;
+         Everyone : Boolean)
+         return Installed_Array;
+      --  The packages from Position on, of the system's layer if Everyone,
+      --  and of the user's if not.
 
       ----------
       -- From --
       ----------
 
-      function From (Position : Positive) return Installed_Array is
-         Line : constant String :=
-           System_Packages_Service.Installed_At (Position);
+      function From
+        (Position : Positive;
+         Everyone : Boolean)
+         return Installed_Array
+      is
+         Line : constant String := Installed_Line (Position, Everyone);
          First_Space  : Natural := 0;
          Second_Space : Natural := 0;
       begin
@@ -1715,7 +1778,7 @@ is
             end if;
          end loop;
          if Second_Space = 0 then
-            return From (Position + 1);
+            return From (Position + 1, Everyone);
          end if;
          return Installed_Record'
            (Name    => To_Unbounded_String
@@ -1723,13 +1786,45 @@ is
             Major   => To_Unbounded_String
                          (Line (First_Space + 1 .. Second_Space - 1)),
             Version => To_Unbounded_String
-                         (Line (Second_Space + 1 .. Line'Last)))
-           & From (Position + 1);
+                         (Line (Second_Space + 1 .. Line'Last)),
+            Everyone => Everyone)
+           & From (Position + 1, Everyone);
       end From;
 
    begin
-      return From (1);
+
+      --  The user's own come first, so that a user's copy of one of the
+      --  system's majors is the one found, as petal finds it.
+
+      if For_User then
+         return From (1, Everyone => False) & From (1, Everyone => True);
+      else
+         return From (1, Everyone => True);
+      end if;
    end Installed;
+
+   --------------------
+   -- Installed_Line --
+   --------------------
+
+   function Installed_Line
+     (Position : Positive;
+      Everyone : Boolean)
+      return String
+   is
+   begin
+      if not Everyone then
+         return User_Packages.Installed_At (Position);
+      elsif not For_User then
+         return System_Packages_Service.Installed_At (Position);
+      elsif Installed_Service.Installed_Cap
+        = Rose.Capabilities.Null_Capability
+      then
+         return "";
+      else
+         return Installed_Service.Installed_At (Position);
+      end if;
+   end Installed_Line;
 
    -----------------------
    -- Installed_Version --
@@ -1757,6 +1852,23 @@ is
 
    procedure List is
       Have : constant Installed_Array := Installed;
+
+      function Archive_Gone (Package_Name, Major : String) return Boolean;
+      --  Whether the user has deleted the archive of the user's own
+      --  package Package_Name in Major from home/packages.
+
+      ------------------
+      -- Archive_Gone --
+      ------------------
+
+      function Archive_Gone (Package_Name, Major : String) return Boolean is
+      begin
+         return User_Packages.Archive_Deleted (Package_Name, Major);
+      exception
+         when others =>
+            return False;
+      end Archive_Gone;
+
    begin
       if Have'Length = 0 then
          Ada.Text_IO.Put_Line ("no packages are installed");
@@ -1765,15 +1877,29 @@ is
 
       for H of Have loop
          declare
-            Needers : constant String :=
-              Needed_By (To_String (H.Name), To_String (H.Major));
+            Package_Name : constant String := To_String (H.Name);
+            Major        : constant String := To_String (H.Major);
+            Needers      : constant String :=
+              Needed_By (Package_Name, Major, Everywhere => H.Everyone);
+            Owner        : constant String :=
+              (if not For_User then ""
+               elsif H.Everyone then ", the system's"
+               else ", yours");
          begin
             Ada.Text_IO.Put_Line
-              (To_String (H.Name) & " " & To_String (H.Major) & " "
-               & To_String (H.Version)
+              (Package_Name & " " & Major & " " & To_String (H.Version)
+               & Owner
                & (if Needers = ""
                   then ", nothing needs it"
                   else ", needed by " & Needers));
+            if For_User and then not H.Everyone
+              and then Archive_Gone (Package_Name, Major)
+            then
+               Ada.Text_IO.Put_Line
+                 ("  its archive was deleted from home/packages: "
+                  & "florist remove " & Package_Name & "@" & Major
+                  & " removes it");
+            end if;
          end;
       end loop;
    end List;
@@ -1782,45 +1908,88 @@ is
    -- Needed_By --
    ---------------
 
-   function Needed_By (Package_Name, Major : String) return String is
-      Wanted   : constant String :=
-                   " " & Lower (Package_Name) & " " & Lower (Major);
-      Result   : Unbounded_String;
-      Position : Positive := 1;
+   function Need_Line
+     (Position : Positive;
+      Everyone : Boolean)
+      return String
+   is
    begin
-      loop
-         declare
-            Need  : constant String :=
-                      System_Packages_Service.Need_At (Position);
-            Space : Natural := 0;
-            Count : Natural := 0;
-         begin
-            exit when Need = "";
+      if not Everyone then
+         return User_Packages.Need_At (Position);
+      elsif not For_User then
+         return System_Packages_Service.Need_At (Position);
+      elsif Installed_Service.Installed_Cap
+        = Rose.Capabilities.Null_Capability
+      then
+         return "";
+      else
+         return Installed_Service.Need_At (Position);
+      end if;
+   end Need_Line;
 
-            --  "<name> <major> <needed name> <needed major>": the
-            --  needer is the text before the second space.
+   ---------------
+   -- Needed_By --
+   ---------------
 
-            for I in Need'Range loop
-               if Need (I) = ' ' then
-                  Count := Count + 1;
-                  if Count = 2 then
-                     Space := I;
-                     exit;
+   function Needed_By
+     (Package_Name, Major : String;
+      Everywhere          : Boolean := False)
+      return String
+   is
+      Wanted : constant String :=
+                 " " & Lower (Package_Name) & " " & Lower (Major);
+      Result : Unbounded_String;
+
+      procedure Scan (Everyone : Boolean);
+      --  Add the needers of the system's layer if Everyone, and of the
+      --  user's if not.
+
+      ----------
+      -- Scan --
+      ----------
+
+      procedure Scan (Everyone : Boolean) is
+         Position : Positive := 1;
+      begin
+         loop
+            declare
+               Need  : constant String := Need_Line (Position, Everyone);
+               Space : Natural := 0;
+               Count : Natural := 0;
+            begin
+               exit when Need = "";
+
+               --  "<name> <major> <needed name> <needed major>": the
+               --  needer is the text before the second space.
+
+               for I in Need'Range loop
+                  if Need (I) = ' ' then
+                     Count := Count + 1;
+                     if Count = 2 then
+                        Space := I;
+                        exit;
+                     end if;
                   end if;
-               end if;
-            end loop;
+               end loop;
 
-            if Space > 0
-              and then Lower (Need (Space .. Need'Last)) = Wanted
-            then
-               if Result /= Null_Unbounded_String then
-                  Append (Result, ", ");
+               if Space > 0
+                 and then Lower (Need (Space .. Need'Last)) = Wanted
+               then
+                  if Result /= Null_Unbounded_String then
+                     Append (Result, ", ");
+                  end if;
+                  Append (Result, Need (Need'First .. Space - 1));
                end if;
-               Append (Result, Need (Need'First .. Space - 1));
-            end if;
-         end;
-         Position := Position + 1;
-      end loop;
+            end;
+            Position := Position + 1;
+         end loop;
+      end Scan;
+
+   begin
+      Scan (Everyone => not For_User);
+      if For_User and then Everywhere then
+         Scan (Everyone => True);
+      end if;
       return To_String (Result);
    end Needed_By;
 
@@ -2236,6 +2405,9 @@ is
          Match_Major  : Unbounded_String;
          Names        : Natural := 0;
          Count        : Natural := 0;
+         System_Match : Boolean := False;
+         --  Whether NAME names one of the system's packages, which
+         --  florist removes only under sudo packages.
 
          function Last_Part (Full : String) return String;
          --  The part of Full after its last dot.
@@ -2259,7 +2431,13 @@ is
             declare
                Full : constant String := To_String (H.Name);
             begin
-               if (Lower (Full) = Wanted
+               if For_User and then H.Everyone then
+                  if Lower (Full) = Wanted
+                    or else Lower (Last_Part (Full)) = Wanted
+                  then
+                     System_Match := True;
+                  end if;
+               elsif (Lower (Full) = Wanted
                    or else Lower (Last_Part (Full)) = Wanted)
                  and then (Wanted_Major = ""
                            or else To_String (H.Major) = Wanted_Major)
@@ -2282,7 +2460,10 @@ is
             end;
          end loop;
 
-         if Count = 0 then
+         if Count = 0 and then System_Match then
+            Fail (Name & " is installed for everyone: sudo packages "
+                  & "florist remove " & Name & " removes it");
+         elsif Count = 0 then
             Fail ("no package " & Name & " is installed");
          elsif Names > 1 then
             Fail (Name & " could be " & To_String (Matches)
@@ -2305,7 +2486,11 @@ is
             end if;
 
             begin
-               System_Packages_Service.Remove (Package_Name, Major);
+               if For_User then
+                  User_Packages.Remove (Package_Name, Major);
+               else
+                  System_Packages_Service.Remove (Package_Name, Major);
+               end if;
             exception
                when E : others =>
                   Fail ("the packages server refused to remove "
@@ -2318,6 +2503,24 @@ is
       end;
    end Remove;
 
+   -----------
+   -- Whose --
+   -----------
+
+   function Whose (Package_Name, Major : String) return String is
+   begin
+      if For_User then
+         for H of Installed loop
+            if To_String (H.Name) = Package_Name
+              and then To_String (H.Major) = Major
+            then
+               return (if H.Everyone then " for everyone" else "");
+            end if;
+         end loop;
+      end if;
+      return "";
+   end Whose;
+
 begin
    if Action = "sources" then
       Read_Sources (Show => True);
@@ -2326,10 +2529,10 @@ begin
 
    if System_Packages_Service.Maintenance_Cap
      = Rose.Capabilities.Null_Capability
+     and then not For_User
    then
-      Fail ("no packages to work on: run it as sudo packages florist "
-            & "for the system's packages (each user's own packages come "
-            & "with #2083)");
+      Fail ("no packages to work on: the session gave none of your own, "
+            & "and sudo packages florist gives the system's");
    end if;
 
    if Action = "install" then

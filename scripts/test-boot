@@ -187,6 +187,12 @@ fi
 grep -q "user packages test: still finds the system's command: ok" \
     "$CONSOLE" || fail "init's user packages test did not finish"
 
+# The install's self tests make two users, and check that a package in
+# the first's layer isn't in the second's (#2083).
+grep -a "User layers test" "$CONSOLE" | tail -1
+grep -a "User layers test" "$CONSOLE" | grep -v "skipped" | grep -q "PASS" \
+    || fail "the user layers self test did not run and pass at the install"
+
 # Init's observer test gets tracers from observe for a test bank and the
 # root bank (ADR 0083, section 2; #2428): one sets a probe's flags, and is
 # refused outside its scope and after it is released.
@@ -1404,8 +1410,8 @@ fi
 # lists the system's packages and what needs them; shows a package's
 # commands before it installs it, and installs it with -y; refuses to
 # remove a package that another needs, and to install one that needs a
-# package that isn't installed, naming it; takes "n" for an answer; has
-# nothing to work on without sudo; and removes the package again.
+# package that isn't installed, naming it; takes "n" for an answer; and
+# removes the package again.
 echo "Installing and removing packages with florist"
 check_section florist-list 60
 in_section "^Rose.Core.Package_Test 1 1.0.0, nothing needs it" \
@@ -1432,15 +1438,47 @@ in_section "needs what isn't installed: Rose.Core.No_Such_Package 1, at least 1.
 check_section florist-declined 60
 in_section "was not installed" \
     || { show_section; fail "florist installed what it was told not to"; }
-check_section florist-no-sudo 120
-in_section "own packages come with #2083" \
-    || { show_section; fail "florist without sudo did not say why it can't"; }
 check_section florist-remove 60
 in_section "^removed Rose.Core.Package_Needs_Test 1" \
     || { show_section; fail "florist did not remove the package"; }
 if in_section "^Rose.Core.Package_Needs_Test 1 1.0.0"; then
     show_section
     fail "florist list still lists the removed package"
+fi
+
+# Without sudo, florist works on the user's own packages (ADR 0077,
+# section 3; #2083): it installs the package for the user alone, whose
+# command runs, and whose need is the system's package; lists it as the
+# user's, which the system's list doesn't; marks it when its archive is
+# deleted from home/packages, and still removes it; and refuses to
+# remove the system's package.
+echo "Installing and removing the user's own packages with florist"
+check_section florist-user 120
+in_section "needs Rose.Core.Package_Test 1, at least 1.0.0: 1.0.0 is installed" \
+    || { show_section; fail "florist did not find the system's package for the user's"; }
+in_section "^installed Rose.Core.Package_Needs_Test 1.0.0" \
+    || { show_section; fail "florist did not install the user's package"; }
+in_section "^hello from the user's needs" \
+    || { show_section; fail "the user's package's command did not run"; }
+in_section "^Rose.Core.Package_Needs_Test 1 1.0.0, yours, nothing needs it" \
+    || { show_section; fail "florist list did not list the user's package"; }
+in_section "^Rose.Core.Package_Test 1 1.0.0, the system's, needed by Rose.Core.Package_Needs_Test 1" \
+    || { show_section; fail "florist list did not list the system's package"; }
+if in_section "^Rose.Core.Package_Needs_Test 1 1.0.0, nothing needs it"; then
+    show_section
+    fail "the system's packages have the user's package"
+fi
+check_section florist-user-deleted 60
+in_section "its archive was deleted from home/packages: florist remove Rose.Core.Package_Needs_Test@1 removes it" \
+    || { show_section; fail "florist list did not notice the deleted archive"; }
+check_section florist-user-remove 60
+in_section "package_test is installed for everyone: sudo packages florist remove package_test removes it" \
+    || { show_section; fail "florist without sudo did not refuse the system's package"; }
+in_section "^removed Rose.Core.Package_Needs_Test 1" \
+    || { show_section; fail "florist did not remove the user's package"; }
+if in_section "^Rose.Core.Package_Needs_Test 1 1.0.0"; then
+    show_section
+    fail "florist list still lists the user's removed package"
 fi
 # The system's package sources (#2389): none on an ordinary build, and
 # those that make-sources wrote, in order, on a release or nightly one.

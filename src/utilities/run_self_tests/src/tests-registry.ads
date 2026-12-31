@@ -119,6 +119,12 @@ package Tests.Registry is
 
    function Tests_Library return Rose.Capabilities.Capability;
 
+   procedure Set_User_Layers (Layers : Rose.Capabilities.Capability);
+   --  The packages server's User_Layers, which init gives, for the user
+   --  layers test (#2083), or the null cap.
+
+   function User_Layers return Rose.Capabilities.Capability;
+
    type Bank_Reference is
      not null access all Rose.Interfaces.Storage.Bank.Client.Bank_Client;
 

@@ -31,7 +31,9 @@ procedure Rose.Core.Run_Self_Tests
    Leander_Library : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class;
    Tests_Library   : in out
-     Rose.Interfaces.Files.Directory.Directory_Object'Class)
+     Rose.Interfaces.Files.Directory.Directory_Object'Class;
+   User_Layers     : in out
+     Rose.Interfaces.Packages.User_Layers.User_Layers_Object'Class)
 is
    Self_Tests_Failed : exception;
    --  Raised when a test fails, so that the command fails, and its
@@ -68,6 +70,7 @@ begin
    Tests.Registry.Set_Http (Http_Service.Http_Cap);
    Tests.Registry.Set_Leander_Library (Leander_Library.Directory_Cap);
    Tests.Registry.Set_Tests_Library (Tests_Library.Directory_Cap);
+   Tests.Registry.Set_User_Layers (User_Layers.User_Layers_Cap);
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
 

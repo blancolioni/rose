@@ -19,7 +19,8 @@ package Init.Self_Tests is
       Resolver        : Rose.Capabilities.Capability;
       Http            : Rose.Capabilities.Capability;
       Leander_Library : Rose.Capabilities.Capability;
-      Tests_Library   : Rose.Capabilities.Capability)
+      Tests_Library   : Rose.Capabilities.Capability;
+      User_Layers     : Rose.Capabilities.Capability)
       return Boolean;
    --  Run the run_self_tests command, found through the command
    --  registry's Find_Cap, and wait for it to finish (#460). It is called
@@ -43,7 +44,9 @@ package Init.Self_Tests is
    --  the library's language/leander, or the null cap if it has none,
    --  for its library role Language.Leander_Library (ADR 0062, ADR
    --  0065), and Tests_Library, the library's rose/core/tests, or the
-   --  null cap, for its library role Core.Tests_Library (#1932).
+   --  null cap, for its library role Core.Tests_Library (#1932). Its
+   --  argument User_Layers is the packages server's, or the null cap,
+   --  for the user layers test (#2083).
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
 

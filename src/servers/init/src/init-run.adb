@@ -815,7 +815,8 @@ package body Init.Run is
             Resolver        => Network_Resolver_Cap,
             Http            => Http_Cap,
             Leander_Library => Leander_Library,
-            Tests_Library   => Tests_Library)
+            Tests_Library   => Tests_Library,
+            User_Layers     => Init.Users.Package_Layers)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);

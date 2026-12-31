@@ -1,20 +1,22 @@
 command Rose.Core.Florist
   : Streams.Standard_Output, optional Packages.System_Packages_Service,
+    Packages.User_Packages, Packages.Installed_Service,
     Files.Package_State, Files.Package_Library, Network.HTTP_Service,
     Network.Remote_Hosts_Service, Network.Resolver_Service,
     Time.Clock_Service
   with Summary     => "Install, remove and list packages, and list their sources.",
        Description => """
-          Florist installs, removes and lists the packages installed for
-          everyone (ADR 0077, sections 4 to 6), under sudo packages, which
-          gives it the system's packages: sudo packages florist install
-          --archive //home/leander-1.5.0.zip. Before it installs, it shows
+          Florist installs, removes and lists packages (ADR 0077,
+          sections 3 to 6): the user's own, and under sudo packages,
+          which gives it the system's, those installed for everyone:
+          sudo packages florist install --archive
+          //home/leander-1.5.0.zip. Before it installs, it shows
           what the archive is and what each of its commands can reach: its
           arguments, its roles, and the category of each categorised role.
           It then asks, unless --yes is given. A package that needs one
           that isn't installed is refused, naming it. The packages server
-          checks everything again, since florist isn't trusted with the
-          system's packages.
+          checks everything again, since florist isn't trusted with
+          either.
 
           florist install leander installs the newest version of the
           newest major of Leander, from the first source, in the order
@@ -73,8 +75,17 @@ command Rose.Core.Florist
           system's sources are fixed by the build: changing them on a
           running system is #2391.
 
-          Without sudo packages, florist has no packages to install,
-          remove or list: each user's own packages come with #2083.
+          Without sudo packages, florist works on the user's own
+          packages, which the session gives it as Packages.User_Packages
+          (#2083): what it installs is for that user alone, and its
+          archive is kept in home/packages. A major that the system has
+          is installed for the user too, so florist doesn't install it
+          again, and what a user's package needs may be the system's.
+          florist list writes the user's packages, marked yours, and
+          then the system's, from Packages.Installed_Service, marked the
+          system's. A package of the user's whose archive has been
+          deleted from home/packages is marked, with the florist remove
+          that removes it. florist remove removes only the user's own.
           """
 is
    Action : String

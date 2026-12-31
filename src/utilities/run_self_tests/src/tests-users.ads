@@ -34,6 +34,14 @@ package Tests.Users is
    --  Launch a home directory and a user that holds it, then check the
    --  user's name, and that its home directory is that directory.
 
+   function User_Layers_Test return Boolean;
+   --  Launch two users, each with a home directory of its own, and ask the
+   --  packages server's User_Layers for each one's layer (ADR 0077,
+   --  section 3; #2083). Install the test package in the first user's,
+   --  and check that the first lists it and the second doesn't, that the
+   --  first notices when its archive is deleted from home/packages, and
+   --  that it still removes the package. Skipped without User_Layers.
+
    function Session_Test return Boolean;
    --  Launch a user against a bank of its own, start a session, and
    --  launch a file server against the session's bank. Then end the

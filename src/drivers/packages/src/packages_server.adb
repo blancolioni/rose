@@ -372,6 +372,12 @@ package body Packages_Server is
       Name  : String;
       Major : String);
 
+   overriding function Archive_Deleted
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String)
+      return Boolean;
+
    The_System : aliased Layer_Object;
 
    package Layer_Vectors is
@@ -705,6 +711,49 @@ package body Packages_Server is
                         Link => Directory.Linking_Directory_Cap,
                         Made => False));
    end Add_Directory;
+
+   ---------------------
+   -- Archive_Deleted --
+   ---------------------
+
+   overriding function Archive_Deleted
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String)
+      return Boolean
+   is
+      Index : constant Natural := Find_Package (Item, Name, Major);
+   begin
+      if Index = 0 then
+         raise Constraint_Error
+           with "packages: no package " & Name & " in major " & Major;
+      end if;
+
+      --  The system's archives are in system/packages, which no user can
+      --  change. A user's are in home/packages, which the user can
+      --  delete, or delete an archive from: a folder that the user made
+      --  in its place isn't the one that holds them.
+
+      if Is_System (Item) then
+         return False;
+      elsif not Item.Made
+        or else Item.Home.Find_Entry (Packages_Folder) = 0
+      then
+         return True;
+      end if;
+
+      declare
+         Found : Package_Record renames Item.Table (Index);
+      begin
+         return Item.Archives.Find_Entry
+           (Archive_Name
+              (To_String (Found.Name), To_String (Found.Major),
+               To_String (Found.Version))) = 0;
+      end;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return True;
+   end Archive_Deleted;
 
    ------------------
    -- Archive_Name --
