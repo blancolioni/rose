@@ -419,6 +419,11 @@ package body Packages_Server is
       Major : String)
       return Boolean;
 
+   overriding function Offer
+     (Item    : in out Layer_Object;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+      return Maintenance.Offer_Result;
+
    The_System : aliased Layer_Object;
 
    package Layer_Vectors is
@@ -578,13 +583,20 @@ package body Packages_Server is
    function Image (Value : Natural) return String;
    --  Value in decimal, without a space.
 
-   procedure Install_Archive
-     (Item      : in out Layer_Object;
-      Archive   : in out Rose.Interfaces.Files.File.File_Object'Class;
-      Replacing : Boolean);
-   --  Install's work, and Update's if Replacing: verify Archive and put
-   --  its package in Item's table, in place of the version of its major
-   --  that the table has if Replacing (ADR 0077, sections 5 and 6).
+   type Archive_Mode is (Installing, Updating, Offering);
+
+   function Install_Archive
+     (Item    : in out Layer_Object;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Mode    : Archive_Mode)
+      return Maintenance.Offer_Result;
+   --  Install's work, Update's, and Offer's: verify Archive and put its
+   --  package in Item's table, in place of the version of its major that
+   --  the table has when Updating (ADR 0077, sections 5 and 6). When
+   --  Offering, it replaces a version only with a newer one, adds a major
+   --  only to a package that the table has, and otherwise changes nothing
+   --  and says why (#2088). It returns New_Major for an install, Updated
+   --  for an update, and Offer's result when Offering.
 
    procedure Install_Commands
      (Layer     : in out Layer_Object;
@@ -1749,19 +1761,29 @@ package body Packages_Server is
      (Item    : in out Layer_Object;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
    is
+      Ignored : constant Maintenance.Offer_Result :=
+        Install_Archive (Item, Archive, Installing);
+      pragma Unreferenced (Ignored);
    begin
-      Install_Archive (Item, Archive, Replacing => False);
+      null;
    end Install;
 
    ---------------------
    -- Install_Archive --
    ---------------------
 
-   procedure Install_Archive
-     (Item      : in out Layer_Object;
-      Archive   : in out Rose.Interfaces.Files.File.File_Object'Class;
-      Replacing : Boolean)
+   function Install_Archive
+     (Item    : in out Layer_Object;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Mode    : Archive_Mode)
+      return Maintenance.Offer_Result
    is
+      Replacing   : Boolean := Mode = Updating;
+      Offered     : Maintenance.Offer_Result :=
+        (if Mode = Installing then Maintenance.New_Major
+         else Maintenance.Updated);
+      Left_Alone  : exception;
+      --  An offer that changes nothing, which isn't a failure.
       Pending     : Pending_Record renames Item.Pending;
       Table       : Package_Vectors.Vector renames Item.Table;
       Source      : File_Clients.File_Client;
@@ -2002,6 +2024,47 @@ package body Packages_Server is
                        & " is installed for everyone from another publisher";
                   end if;
                end loop;
+            end if;
+
+            --  An offer is an update to a newer version, or an install of
+            --  a new major of a package that the layer has, and leaves
+            --  everything else as it is: the update boot never goes back,
+            --  never moves a held major, and never brings back a package
+            --  that was left out or removed (ADR 0077, sections 8 and 10;
+            --  #2088).
+
+            if Mode = Offering then
+               declare
+                  Index : constant Natural :=
+                    Find_Package (Item, Name, Major);
+               begin
+                  if Index /= 0 then
+                     declare
+                        Old : constant String :=
+                          To_String (Table (Index).Version);
+                     begin
+                        if Table (Index).Held then
+                           Offered := Maintenance.Held;
+                        elsif Old = Version then
+                           Offered := Maintenance.Current;
+                        elsif Versions.Earlier (Version, Old) then
+                           Offered := Maintenance.Newer_Installed;
+                        else
+                           Replacing := True;
+                        end if;
+                     end;
+                  elsif (for some Other of Table =>
+                           Same_Text (Other.Name, Name))
+                  then
+                     Offered := Maintenance.New_Major;
+                  else
+                     Offered := Maintenance.Not_Installed;
+                  end if;
+               end;
+               if Offered not in Maintenance.Updated | Maintenance.New_Major
+               then
+                  raise Left_Alone;
+               end if;
             end if;
 
             --  Update replaces an installed major, and Install never
@@ -2261,7 +2324,12 @@ package body Packages_Server is
       --  The package is installed, so nothing after this fails the call.
 
       Close_All (Succeeded => True);
+      return Offered;
    exception
+      when Left_Alone =>
+         Close_All (Succeeded => True);
+         Abandon (Item);
+         return Offered;
       when others =>
          Close_All (Succeeded => False);
          if not Committed then
@@ -2656,6 +2724,19 @@ package body Packages_Server is
 
       return "";
    end Need_At;
+
+   -----------
+   -- Offer --
+   -----------
+
+   overriding function Offer
+     (Item    : in out Layer_Object;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+      return Maintenance.Offer_Result
+   is
+   begin
+      return Install_Archive (Item, Archive, Offering);
+   end Offer;
 
    -----------------
    -- Open_Folder --
@@ -3668,8 +3749,11 @@ package body Packages_Server is
      (Item    : in out Layer_Object;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
    is
+      Ignored : constant Maintenance.Offer_Result :=
+        Install_Archive (Item, Archive, Updating);
+      pragma Unreferenced (Ignored);
    begin
-      Install_Archive (Item, Archive, Replacing => True);
+      null;
    end Update;
 
    -----------------

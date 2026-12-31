@@ -2203,6 +2203,7 @@ package body Init.Self_Tests is
       return Boolean
    is
       package Layers renames Rose.Interfaces.Packages.Maintenance.Client;
+      package Maintenance renames Rose.Interfaces.Packages.Maintenance;
       package Observers renames Rose.Interfaces.Processes.Observer.Client;
       package Registries renames Rose.Interfaces.Commands.Lookup.Client;
       package Launches renames Rose.Interfaces.Processes.Launch.Client;
@@ -2256,10 +2257,14 @@ package body Init.Self_Tests is
 
       function Installs
         (Name      : String;
-         Replacing : Boolean := False)
+         Replacing : Boolean := False;
+         Offering  : Boolean := False;
+         Expected  : Maintenance.Offer_Result := Maintenance.Updated)
          return Boolean;
       --  Whether the layer installs the archive Name, from Tests, or if
-      --  Replacing, updates the installed major to it.
+      --  Replacing, updates the installed major to it. If Offering, it
+      --  offers the archive instead, as the update boot does (#2088), and
+      --  is whether the layer answers Expected.
 
       function Lists_Version (Version : String) return Boolean;
       --  Whether the layer lists the test package's major 1 at Version.
@@ -2423,9 +2428,12 @@ package body Init.Self_Tests is
 
       function Installs
         (Name      : String;
-         Replacing : Boolean := False)
+         Replacing : Boolean := False;
+         Offering  : Boolean := False;
+         Expected  : Maintenance.Offer_Result := Maintenance.Updated)
          return Boolean
       is
+         use type Maintenance.Offer_Result;
          Directory : Directories.Directory_Client;
          Index     : Natural;
          Archive   : Rose.Interfaces.Files.File.Client.File_Client;
@@ -2440,12 +2448,21 @@ package body Init.Self_Tests is
          if Directories.Has_Error then
             return False;
          end if;
-         if Replacing then
-            Layers.Update (Layer, Archive);
+         if Offering then
+            declare
+               Result : constant Maintenance.Offer_Result :=
+                 Layers.Offer (Layer, Archive);
+            begin
+               Ok := not Layers.Has_Error and then Result = Expected;
+            end;
          else
-            Layers.Install (Layer, Archive);
+            if Replacing then
+               Layers.Update (Layer, Archive);
+            else
+               Layers.Install (Layer, Archive);
+            end if;
+            Ok := not Layers.Has_Error;
          end if;
-         Ok := not Layers.Has_Error;
          Rose.Interfaces.Files.File.Client.Close (Archive);
 
          --  Tests stays init's, so only the caps for the operations go.
@@ -2894,6 +2911,48 @@ package body Init.Self_Tests is
                 Installs (Test_Archive, Replacing => True)
                 and then Lists_Version ("1.0.0"));
          Check ("finds the older version's command", Finds (Test_Command));
+
+         --  The update boot's offers (ADR 0077, sections 8 and 10;
+         --  #2088). The test package ends at 1.0.0 again.
+
+         Layers.Hold (Layer, Test_Package, "1");
+         Check ("leaves a held major on offer",
+                Installs (Later_Archive, Offering => True,
+                          Expected => Maintenance.Held)
+                and then Lists_Version ("1.0.0"));
+         Layers.Unhold (Layer, Test_Package, "1");
+         Check ("updates to a newer version on offer",
+                Installs (Later_Archive, Offering => True,
+                          Expected => Maintenance.Updated)
+                and then Lists_Version ("1.1.0"));
+         Check ("leaves the same version on offer",
+                Installs (Later_Archive, Offering => True,
+                          Expected => Maintenance.Current));
+         Check ("never goes back on offer",
+                Installs (Test_Archive, Offering => True,
+                          Expected => Maintenance.Newer_Installed)
+                and then Lists_Version ("1.1.0"));
+         Check ("installs a new major on offer",
+                Installs (Major_2, Offering => True,
+                          Expected => Maintenance.New_Major)
+                and then Lists_Version ("1.1.0"));
+         Library := Layers.Library (Layer, Test_Package, "2");
+         if Layers.Has_Error then
+            Check ("gives the new major's library", False);
+         else
+            Check ("gives the new major's library", True);
+            Directories.Close (Library);
+         end if;
+         Layers.Remove (Layer, Test_Package, "2");
+         Check ("removes the new major", not Layers.Has_Error);
+         Check ("leaves a package that isn't installed on offer",
+                Installs (Needs_Later_Archive, Offering => True,
+                          Expected => Maintenance.Not_Installed)
+                and then not Lists_Need
+                  (Needs_Later & " 1 " & Test_Package & " 1 1.1.0"));
+         Check ("goes back for the tests after this one",
+                Installs (Test_Archive, Replacing => True)
+                and then Lists_Version ("1.0.0"));
       end if;
 
       --  The caps that the clients got for their operations. Closing
@@ -2906,7 +2965,7 @@ package body Init.Self_Tests is
          Layers.Get_Remove_Cap (Layer), Layers.Get_Check_Index_Cap (Layer),
          Layers.Get_Need_At_Cap (Layer), Layers.Get_Update_Cap (Layer),
          Layers.Get_Hold_Cap (Layer), Layers.Get_Unhold_Cap (Layer),
-         Layers.Get_Is_Held_Cap (Layer),
+         Layers.Get_Is_Held_Cap (Layer), Layers.Get_Offer_Cap (Layer),
          Registries.Get_Find_Cap (Registry),
          Registries.Get_First_Position_Cap (Registry),
          Registries.Get_Name_At_Cap (Registry))

@@ -29,8 +29,9 @@
 # which installs it for the system's layer, its commands in exec and its
 # library linked into //library. It has no flags. A package's line comes
 # after the base commands, and its commands and library files have no
-# lines of their own. The update boot leaves the packages as they are
-# (#2088).
+# lines of their own. The update boot offers each archive to the packages
+# server, which updates a major that the system has to a newer version,
+# or installs a new major beside it, and leaves the rest (#2088).
 #
 # display_only marks a program or file that only the display server and
 # the programs that draw on it use. A text-only install, with text-only on

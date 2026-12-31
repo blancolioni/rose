@@ -436,6 +436,11 @@ package body Rights_Server is
       Major : String)
       return Boolean;
 
+   overriding function Offer
+     (Item    : in out Packages_Grant;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+      return Maintenance.Offer_Result;
+
    type Packages_Grant_Access is access all Packages_Grant;
 
    --  A grant of Zones_Admin_Service (ADR 0079, section 8; #2161): the
@@ -1164,6 +1169,20 @@ package body Rights_Server is
      (Item : in out Observer_Grant)
       return Rose.Capabilities.Capability
    is (Observer_Server.Cap_Of (Context, Item));
+
+   -----------
+   -- Offer --
+   -----------
+
+   overriding function Offer
+     (Item    : in out Packages_Grant;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+      return Maintenance.Offer_Result
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.Offer (Archive);
+   end Offer;
 
    ------------------
    -- Process_Name --

@@ -38,6 +38,9 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-commands-map-client.o \
 	$(BUILDDIR)/rose-interfaces-commands-lookup.o \
 	$(BUILDDIR)/rose-interfaces-commands-lookup-client.o \
+	$(BUILDDIR)/rose-interfaces-packages.o \
+	$(BUILDDIR)/rose-interfaces-packages-maintenance.o \
+	$(BUILDDIR)/rose-interfaces-packages-maintenance-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-bank.o \
 	$(BUILDDIR)/rose-interfaces-storage-bank-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-dependent.o \

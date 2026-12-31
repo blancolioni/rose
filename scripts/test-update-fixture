@@ -19,8 +19,10 @@
 #      restarts. Its console has to say that the commands were installed
 #      again, that each kind of replaceable server in the fixture (file,
 #      directory, user and auth) was replaced, with none left unchanged,
-#      and that the update is complete, and the kernel's log has to show
-#      a new version of each kind taking over (#922);
+#      that each package on the media was offered, and is current or
+#      updated (#2088), and that the update is complete, and the
+#      kernel's log has to show a new version of each kind taking over
+#      (#922);
 #   2. boots the new set from hd0, its serial-console entry, which comes
 #      before "Previous". Login is still reading the name it was reading
 #      when the fixture was made, so an empty line brings its prompt
@@ -120,6 +122,16 @@ for server in file directory user auth; do
         || { echo "FAIL: the update replaced no $server"; exit 1; }
     grep -a "/$server\[.*takes over from" "$WORK/serial" \
         || { echo "FAIL: no $server took over in the kernel's log"; exit 1; }
+done
+# The fixture's packages, which the media offers to the packages server
+# that took over (#2088): a fixture of this build has the same versions,
+# and one of an earlier release older ones.
+grep -q "restore: updating the packages" "$CONSOLE" \
+    || { echo "FAIL: the update offered no packages"; exit 1; }
+for package in game-delve editor-kilo; do
+    grep -q -e "restore: updating package $package: current" \
+        -e "restore: updating package $package: updated" "$CONSOLE" \
+        || { echo "FAIL: the update didn't update $package"; exit 1; }
 done
 
 echo "Booting the new set from hd0"

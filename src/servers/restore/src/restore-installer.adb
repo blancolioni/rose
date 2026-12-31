@@ -19,6 +19,7 @@ with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Commands.Map.Client;
+with Rose.Interfaces.Packages.Maintenance.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client.Conversions;
 with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Streams.Reader.Client;
@@ -360,6 +361,30 @@ package body Restore.Installer is
       Flags     : Install_Flag_Array);
    --  Install Name from Directory again in the restored exec, if it is a
    --  saved program, and add it to the restored registry.
+
+   Packages_Client : Rose.Interfaces.Packages.Maintenance.Client
+     .Maintenance_Client;
+   --  The restored packages server's system layer, for Update_Packages.
+
+   procedure Update_Package
+     (Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Root_Path : String;
+      Category  : String;
+      Name      : String;
+      Action    : Install_Action;
+      Flags     : Install_Flag_Array);
+   --  Offer the system's layer the archive NAME.zip in Directory,
+   --  /rose/install/packages, if the line is a package's, and say on the
+   --  console what the layer did with it.
+
+   procedure Update_Packages
+     (File_System : Rose.Interfaces.Files.File_System.Client
+       .File_System_Client);
+   --  The update boot's last step (ADR 0077, section 8; #2088): offer
+   --  each package on the install media to the system's layer of the
+   --  restored packages server, which by now is the new version, if it
+   --  could be replaced. It installs a newer version of a major that the
+   --  system has, or a new major beside it, and leaves the rest.
 
    procedure Open_Directory
      (Parent    : Rose.Interfaces.Files.Directory.Client.Directory_Client;
@@ -2565,6 +2590,11 @@ package body Restore.Installer is
 
       Restore.Replacing.Replace_Servers;
 
+      --  Then the packages, by the packages server that took over, which
+      --  has the new version's checks (#2088).
+
+      Update_Packages (File_System);
+
       Give_Console_Commands;
    end Update;
 
@@ -2626,8 +2656,9 @@ package body Restore.Installer is
          end if;
       elsif Action /= Save then
 
-         --  A library file stays as it is, and so does a package: the
-         --  update boot updates the system's packages in #2088.
+         --  A library file stays as it is, and a package is offered to
+         --  the packages server once the servers are replaced
+         --  (Update_Packages).
 
          return;
       end if;
@@ -2677,5 +2708,130 @@ package body Restore.Installer is
 
       Release (Reader);
    end Update_Executable;
+
+   --------------------
+   -- Update_Package --
+   --------------------
+
+   procedure Update_Package
+     (Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Root_Path : String;
+      Category  : String;
+      Name      : String;
+      Action    : Install_Action;
+      Flags     : Install_Flag_Array)
+   is
+      pragma Unreferenced (Root_Path, Category, Flags);
+      use Rose.Interfaces.Files.Directory.Client;
+      package Maintenance renames Rose.Interfaces.Packages.Maintenance;
+      Archive_Name : String renames Archive_Name_Buffer;
+      Archive_Last : Natural := 0;
+      Index        : Natural;
+   begin
+      --  Only a package's line has the action install.
+
+      if Action /= Install then
+         return;
+      end if;
+
+      Append (Archive_Name, Archive_Last, Name);
+      Append (Archive_Name, Archive_Last, Archive_Suffix);
+
+      Rose.Console_IO.Put ("restore: updating package ");
+      Rose.Console_IO.Put (Name);
+
+      Index := Find_File (Directory, Archive_Name (1 .. Archive_Last));
+      if Index = 0 then
+         Rose.Console_IO.Put (": cannot find /rose/install/");
+         Rose.Console_IO.Put (Package_Directory);
+         Rose.Console_IO.Put ("/");
+         Rose.Console_IO.Put_Line (Archive_Name (1 .. Archive_Last));
+         return;
+      end if;
+
+      declare
+         Archive : Rose.Interfaces.Files.File.Client.File_Client :=
+                     Get_Ordinary_File (Directory, Index);
+         Result  : constant Maintenance.Offer_Result :=
+                     Maintenance.Client.Offer (Packages_Client, Archive);
+      begin
+         if Maintenance.Client.Has_Error then
+            Rose.Console_IO.Put_Line (": FAIL");
+         else
+            case Result is
+               when Maintenance.Updated =>
+                  Rose.Console_IO.Put_Line (": updated");
+               when Maintenance.New_Major =>
+                  Rose.Console_IO.Put_Line
+                    (": a new major, installed beside the old");
+               when Maintenance.Current =>
+                  Rose.Console_IO.Put_Line (": current");
+               when Maintenance.Newer_Installed =>
+                  Rose.Console_IO.Put_Line
+                    (": left, a newer version is installed");
+               when Maintenance.Held =>
+                  Rose.Console_IO.Put_Line (": left, held");
+               when Maintenance.Not_Installed =>
+                  Rose.Console_IO.Put_Line (": left, not installed");
+            end case;
+         end if;
+         Rose.Interfaces.Files.File.Client.Close (Archive);
+      end;
+   end Update_Package;
+
+   ---------------------
+   -- Update_Packages --
+   ---------------------
+
+   procedure Update_Packages
+     (File_System : Rose.Interfaces.Files.File_System.Client
+       .File_System_Client)
+   is
+      use Rose.Capabilities;
+      package Maintenance renames Rose.Interfaces.Packages.Maintenance;
+      Server_Name : constant String := "packages";
+      Cap         : Capability := Null_Capability;
+      Found       : Boolean;
+   begin
+      --  By its name, since the rights broker serves the interface too,
+      --  for sudo (ADR 0021).
+
+      for Index in 1 .. Restore.Checkpoints.Restored_Process_Count loop
+         declare
+            Restored : String (1 .. 64);
+            Last     : Natural;
+         begin
+            Restore.Checkpoints.Get_Restored_Name (Index, Restored, Last);
+            if Restored (1 .. Last) = Server_Name then
+               Cap :=
+                 Restore.Checkpoints.Find_Endpoint
+                   (Index, Maintenance.Maintenance_Interface);
+               exit;
+            end if;
+         end;
+      end loop;
+
+      if Cap = Null_Capability then
+         Rose.Console_IO.Put_Line
+           ("restore: no packages server was restored, so the packages "
+            & "are unchanged");
+         return;
+      end if;
+
+      Maintenance.Client.Open (Packages_Client, Cap);
+
+      --  A packages server that wasn't replaced may be too old to offer
+      --  a package to.
+
+      if not Maintenance.Client.Has_Offer_Operation (Packages_Client) then
+         Rose.Console_IO.Put_Line
+           ("restore: the packages server can't update packages, so the "
+            & "packages are unchanged");
+         return;
+      end if;
+
+      Rose.Console_IO.Put_Line ("restore: updating the packages");
+      For_Each_Program (File_System, Update_Package'Access, Found);
+   end Update_Packages;
 
 end Restore.Installer;
