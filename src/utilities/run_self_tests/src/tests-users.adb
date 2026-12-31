@@ -18,6 +18,10 @@ with Rose.Interfaces.Users.User.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Files.Writable_File.Client;
+with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Files.File;
+with Rose.Interfaces.Packages.Maintenance;
+with Rose.Interfaces.Packages.User_Layers.Client;
 
 with Tests.Files;
 with Tests.Registry;
@@ -243,6 +247,130 @@ package body Tests.Users is
          Control         => Control,
          Previous        => Previous);
    end Start_User;
+
+   ----------------------
+   -- User_Layers_Test --
+   ----------------------
+
+   function User_Layers_Test return Boolean is
+      package Directories renames Rose.Interfaces.Files.Directory.Client;
+      package Homes renames Rose.Interfaces.Files.Writable_Directory.Client;
+      subtype Layer_Class is
+        Rose.Interfaces.Packages.Maintenance.Maintenance_Object'Class;
+
+      Test_Package : constant String := "Rose.Core.Package_Test";
+      Test_Archive : constant String := "rose-core-package-test-1.0.0.zip";
+      --  The test package, as scripts/make-test-packages makes it.
+
+      Maker       : Rose.Interfaces.Packages.User_Layers.Client
+        .User_Layers_Client;
+      Tests_Dir   : Directories.Directory_Client;
+      Kinds       : Rose.Capabilities.Capability;
+      First_Home  : Homes.Writable_Directory_Client;
+      Second_Home : Homes.Writable_Directory_Client;
+      First_User  : Rose.Interfaces.Users.User.Client.User_Client;
+      Second_User : Rose.Interfaces.Users.User.Client.User_Client;
+
+      function Lists_Test_Package (Layer : in out Layer_Class) return Boolean
+      is (Layer.Installed_At (1)'Length > Test_Package'Length + 3
+          and then Layer.Installed_At (1)
+            (1 .. Test_Package'Length + 3) = Test_Package & " 1 ");
+      --  Whether Layer's first package is major 1 of the test package.
+
+   begin
+      Ada.Text_IO.Put ("User layers test");
+
+      if Tests.Registry.User_Layers = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no User_Layers)");
+         return True;
+      elsif Tests.Registry.Tests_Library = Rose.Capabilities.Null_Capability
+      then
+         return Fail ("no directory for Core.Tests_Library");
+      end if;
+
+      --  Homes with a table of kinds that has the zip kind, as auth gives
+      --  each user's home, so that the packages server can keep the
+      --  archive in home/packages.
+
+      Kinds := Tests.Registry.Test_Kinds;
+      if Kinds = Rose.Capabilities.Null_Capability then
+         return Fail ("no kinds server");
+      end if;
+
+      Maker.Open (Tests.Registry.User_Layers);
+      Tests_Dir.Open (Tests.Registry.Tests_Library);
+      First_Home.Open (Tests.Registry.Launch_Directory (Kinds => Kinds));
+      Second_Home.Open (Tests.Registry.Launch_Directory (Kinds => Kinds));
+      First_User.Open
+        (Create_User ("layers-first", First_Home.Get_Interface_Cap));
+      Second_User.Open
+        (Create_User ("layers-second", Second_Home.Get_Interface_Cap));
+      if First_User.User_Cap = Rose.Capabilities.Null_Capability
+        or else Second_User.User_Cap = Rose.Capabilities.Null_Capability
+      then
+         return Fail ("cannot launch the users");
+      end if;
+
+      declare
+         First  : Layer_Class := Maker.For_User (First_User);
+         Second : Layer_Class := Maker.For_User (Second_User);
+         Index  : constant Natural := Tests_Dir.Find_Entry (Test_Archive);
+      begin
+         if Index = 0 then
+            return Fail ("no " & Test_Archive);
+         end if;
+
+         declare
+            Archive : Rose.Interfaces.Files.File.File_Object'Class :=
+              Tests_Dir.Get_Ordinary_File (Index);
+         begin
+            First.Install (Archive);
+         end;
+
+         if not Lists_Test_Package (First) then
+            return Fail ("the first user's layer doesn't list the package");
+         elsif Second.Installed_At (1) /= "" then
+            return Fail ("the second user's layer lists the first's package");
+         elsif First.Archive_Deleted (Test_Package, "1") then
+            return Fail ("the archive is deleted as soon as it is installed");
+         end if;
+
+         --  The user deletes the archive from home/packages, which the
+         --  packages server made in the first user's home.
+
+         declare
+            Folder : constant Natural := First_Home.Find_Entry ("packages");
+         begin
+            if Folder = 0 then
+               return Fail ("no home/packages");
+            end if;
+
+            declare
+               Archives : Rose.Interfaces.Files.Writable_Directory
+                 .Writable_Directory_Object'Class :=
+                   First_Home.Get_Writable_Directory (Folder);
+            begin
+               if Archives.Entry_Count /= 1 then
+                  return Fail ("home/packages doesn't hold one archive");
+               end if;
+               Archives.Delete_File (Archives.Entry_Name (1));
+            end;
+         end;
+
+         if not First.Archive_Deleted (Test_Package, "1") then
+            return Fail ("the layer didn't notice the deleted archive");
+         elsif Second.Installed_At (1) /= "" then
+            return Fail ("the second user's layer has a package");
+         end if;
+
+         First.Remove (Test_Package, "1");
+         if First.Installed_At (1) /= "" then
+            return Fail ("the package was not removed");
+         end if;
+      end;
+
+      return True;
+   end User_Layers_Test;
 
    ---------------
    -- User_Test --

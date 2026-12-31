@@ -3939,7 +3939,8 @@ package body Init.Self_Tests is
       Resolver        : Rose.Capabilities.Capability;
       Http            : Rose.Capabilities.Capability;
       Leander_Library : Rose.Capabilities.Capability;
-      Tests_Library   : Rose.Capabilities.Capability)
+      Tests_Library   : Rose.Capabilities.Capability;
+      User_Layers     : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Words.Word;
@@ -3981,6 +3982,7 @@ package body Init.Self_Tests is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.HTTP_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Language.Leander_Library");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Core.Tests_Library");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "User_Layers");
       Rose.System_Calls.Send_Caps
         (Params,
          (Standard_Output,
@@ -3998,7 +4000,8 @@ package body Init.Self_Tests is
           Resolver,
           Http,
           Leander_Library,
-          Tests_Library));
+          Tests_Library,
+          User_Layers));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);

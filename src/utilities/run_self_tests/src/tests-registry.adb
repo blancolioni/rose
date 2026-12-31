@@ -54,6 +54,8 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Tests_Library_Cap   : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
+   User_Layers_Cap     : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
 
    Shared_Bank     : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
    Shared_Own_Bank : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
@@ -626,6 +628,15 @@ package body Tests.Registry is
    end Set_Timer;
 
    ---------------------
+   -- Set_User_Layers --
+   ---------------------
+
+   procedure Set_User_Layers (Layers : Rose.Capabilities.Capability) is
+   begin
+      User_Layers_Cap := Layers;
+   end Set_User_Layers;
+
+   ---------------------
    -- Start_Directory --
    ---------------------
 
@@ -863,5 +874,14 @@ package body Tests.Registry is
    begin
       return Shared_Timer'Access;
    end Timer_Client;
+
+   -----------------
+   -- User_Layers --
+   -----------------
+
+   function User_Layers return Rose.Capabilities.Capability is
+   begin
+      return User_Layers_Cap;
+   end User_Layers;
 
 end Tests.Registry;

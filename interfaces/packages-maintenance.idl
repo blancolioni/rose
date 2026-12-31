@@ -29,4 +29,17 @@ interface Packages.Maintenance : Packages.Installed is
    --  major, or if another package in this layer needs it. Users' state
    --  directories are left as they are.
 
+   function Archive_Deleted
+     (Name  : String;
+      Major : String)
+     return Boolean;
+   --  Whether the archive of the package Name in Major has gone from this
+   --  layer's archives: for a user's layer, home/packages, from which the
+   --  user can delete it, or delete the folder (ADR 0077, section 3;
+   --  #2083). Deleting a file ends its server, so the package's library,
+   --  which is the archive's tree, goes with it. Florist marks such a
+   --  package, which Remove still removes. The system's layer keeps its
+   --  archives where no user can delete them, and answers False. It
+   --  fails if this layer doesn't have that major.
+
 end Packages.Maintenance;

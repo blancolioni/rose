@@ -17,7 +17,13 @@ command Rose.Core.Run_Self_Tests
           library role Language.Leander_Library gives (ADR 0062).
           The contract test reads its zip archive from the tests'
           library, which the library role Core.Tests_Library gives
-          (ADR 0074; #1932).
+          (ADR 0074; #1932). The user layers test makes two users of its
+          own, and asks User_Layers, which init gives it, for each one's
+          layer of packages (ADR 0077, section 3; #2083): a package
+          installed in the first user's isn't in the second's. Without
+          User_Layers, as from petal, it is skipped.
           """
 is
+   User_Layers : in Packages.User_Layers := null
+     with Help => "packages' User_Layers, for the user layers test";
 end Rose.Core.Run_Self_Tests;
