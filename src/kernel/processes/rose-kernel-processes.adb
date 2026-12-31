@@ -4,7 +4,6 @@ with System.Storage_Elements;
 with Rose.Boot.Console;
 with Rose.Interfaces.Processes.Memory;
 with Rose.Interfaces.Processes.Process;
-with Rose.Interfaces.Processes.Restorable;
 with Rose.Interfaces.Processes.Signalled;
 
 with Rose.Arch.Interrupts;
@@ -2443,27 +2442,6 @@ package body Rose.Kernel.Processes is
                   or else Endpoint = P.Queued_Endpoint);
    end Has_Queued_Message;
 
-   ------------------------
-   -- Has_Restore_Notice --
-   ------------------------
-
-   function Has_Restore_Notice
-     (Process  : Process_Id;
-      Endpoint : Rose.Objects.Endpoint_Index)
-      return Boolean
-   is
-      use type Rose.Objects.Endpoint_Index;
-      P : Kernel_Process_Entry renames Entry_Of (Process).all;
-   begin
-      return P.Flags (Restore_Notice)
-        and then (Endpoint = 0
-                  or else Endpoint =
-                    Find_Endpoint
-                      (Process,
-                       Rose.Interfaces.Processes.Restorable
-                         .Restored_Endpoint));
-   end Has_Restore_Notice;
-
    ------------------
    -- Has_Send_Cap --
    ------------------
@@ -3936,8 +3914,6 @@ package body Rose.Kernel.Processes is
          case Item is
             when Call =>
                Rose.Boot.Console.Put ("call");
-            when Restore_Notice =>
-               Rose.Boot.Console.Put ("restore notice");
             when Signals =>
                Rose.Boot.Console.Put ("signals");
             when Interrupt =>
@@ -3999,23 +3975,7 @@ package body Rose.Kernel.Processes is
         and then not P.Flags (Wait_Reply)
         and then Is_Blocked_On_Endpoint (Process, Signal_Endpoint)
       then
-         declare
-            Receiving_On : constant Rose.Objects.Endpoint_Index :=
-                             (if P.Flags (Receive_Any) then 0
-                              else Cap_Layout (Process, P.Receive_Cap)
-                                .Header.Endpoint);
-         begin
-            --  A restore notice comes first, but only on a receive that
-            --  can take it: on any endpoint, or on Restored's. A process
-            --  that receives only on Signal's, as Rose.Timer_Waits does,
-            --  is told now. Its bit used to wait for another receive, and
-            --  the supervisor waited for the timer until the next restore
-            --  (#1239).
-
-            if not Has_Restore_Notice (Process, Receiving_On) then
-               Send_Signals (Process);
-            end if;
-         end;
+         Send_Signals (Process);
       end if;
    end Raise_Signal;
 
@@ -5191,58 +5151,6 @@ package body Rose.Kernel.Processes is
 
    end Send_Reply;
 
-   -------------------------
-   -- Send_Restore_Notice --
-   -------------------------
-
-   procedure Send_Restore_Notice
-     (Process : Process_Id)
-   is
-      use Rose.Invocation;
-      To     : Kernel_Process_Entry renames Entry_Of (Process).all;
-      Count  : constant Natural := To.Orphan_Reply_Count;
-      Params : Invocation_Record :=
-                 Invocation_Record'
-                   (Control =>
-                      Control_Word'
-                        (Flags  => (Send       => True,
-                                    Send_Words => Count > 0,
-                                    others     => False),
-                         others => <>),
-                    others  => <>);
-   begin
-
-      --  The notice names the reply caps that the restore deleted, so
-      --  that Rose.Server forgets the deferred calls they belonged to
-      --  before any new call can be given one of those numbers (#1114).
-
-      for I in 1 .. Count loop
-         Params.Data (Parameter_Word_Index (I - 1)) :=
-           Rose.Words.Word (To.Orphan_Replies (I));
-      end loop;
-      if Count > 0 then
-         Params.Control.Last_Sent_Word := Parameter_Word_Index (Count - 1);
-      end if;
-      To.Orphan_Reply_Count := 0;
-
-      if Traces (Process, Rose.Trace_Flags.Calls) then
-         Debug.Put (Process);
-         Rose.Boot.Console.Put_Line (": sending restore notice");
-      end if;
-
-      To.Flags (Restore_Notice) := False;
-      Send_To_Endpoint
-        (From_Process_Id => 1,
-         To_Process_Id   => Process,
-         Sender_Cap      => 0,
-         Endpoint        =>
-           Find_Endpoint
-             (Process, Rose.Interfaces.Processes.Restorable.Restored_Endpoint),
-         Identifier      => 0,
-         Params          => Params,
-         Kind            => Restore_Notice);
-   end Send_Restore_Notice;
-
    -----------------
    -- Send_Signal --
    -----------------
@@ -5308,6 +5216,7 @@ package body Rose.Kernel.Processes is
      (Process : Process_Id)
    is
       use Rose.Invocation;
+      use type Rose.Words.Word_32;
       To     : Kernel_Process_Entry renames Entry_Of (Process).all;
       Params : Invocation_Record :=
                  Invocation_Record'
@@ -5326,6 +5235,21 @@ package body Rose.Kernel.Processes is
 
       Params.Data (0) := Rose.Words.Word (To.Signals);
       Params.Control.Last_Sent_Word := 0;
+
+      --  The Restored bit names the reply caps that the restore deleted,
+      --  so that Rose.Server forgets the deferred calls they belonged to
+      --  before any new call can be given one of those numbers (#1114).
+
+      if (To.Signals and 2 ** Rose.Signals.Restored_Signal) /= 0 then
+         for I in 1 .. To.Orphan_Reply_Count loop
+            Params.Data (Parameter_Word_Index (I)) :=
+              Rose.Words.Word (To.Orphan_Replies (I));
+         end loop;
+         Params.Control.Last_Sent_Word :=
+           Parameter_Word_Index (To.Orphan_Reply_Count);
+         To.Orphan_Reply_Count := 0;
+      end if;
+
       To.Signals := 0;
       Send_To_Endpoint
         (From_Process_Id => 1,

@@ -20,7 +20,7 @@ package Rose.Threads is
    --  Anything else that waits, such as a receive made directly, waits
    --  with every thread of the process. When no thread is ready, the
    --  library receives on every endpoint, and the next reply, message,
-   --  signal or restore notice makes the thread that waits for it ready.
+   --  signal or restore makes the thread that waits for it ready.
    --
    --  Nothing here is specific to Ada: the tasking run-time (#363) and a
    --  process scheduler (#1066) are built on it. A switch happens only
@@ -174,8 +174,26 @@ package Rose.Threads is
 
    type Restored_Handler is access procedure;
 
+   procedure Handle_Restored;
+   --  Have the kernel tell the process of a restore: the Restored signal,
+   --  which comes before anything else it receives (#1077), and which
+   --  the kernel sends to a process that has registered the endpoints of
+   --  Restorable.Restored and of signals. A Restorable server needs it,
+   --  and Rose.Server asks for it when one registers its Restored
+   --  handler. The library gives the server the restore notice,
+   --  Restorable.Restored, when the signal comes.
+
+   procedure Keep_Restored (Params : Rose.Invocation.Invocation_Record);
+   --  A receive made directly, such as Rose.Timer_Waits', that takes a
+   --  signal message with the Restored bit gives it here, so that the
+   --  restore isn't lost: the next wait for an event dispatches it before
+   --  anything else, as if that wait had taken it. Only the Restored bit
+   --  is kept, with the reply caps after it: the caller deals with the
+   --  others.
+
    procedure Set_Restored_Handler (Handler : Restored_Handler);
-   --  Call Handler when the restore notice comes (ADR 0004), before any
+   --  Call Handler when the Restored signal comes (ADR 0004; ADR 0006,
+   --  section 7), before any
    --  thread that was waiting is made ready by an event after the
    --  restore. Whatever Handler does, the library sets its timer again,
    --  since the timer service loses its timers at every boot (#1378).

@@ -59,9 +59,10 @@ package body Rose.Server is
      (Context : in out Server_Context;
       Notice  : Rose.Invocation.Invocation_Record);
    --  Forget the deferred calls of Context whose reply caps the restore
-   --  notice Notice names. The kernel deleted those caps because their
-   --  callers weren't restored, and their buffers are no longer mapped,
-   --  so answering them would fault (#1114). The notice comes before any
+   --  notice Notice names, which came with the Restored signal (#1077).
+   --  The kernel deleted those caps because their callers weren't
+   --  restored, and their buffers are no longer mapped, so answering
+   --  them would fault (#1114). The notice comes before any
    --  other message, so no new call has been given one of those numbers.
 
    --  The calls deferred in every context, in the order they came in
@@ -175,8 +176,16 @@ package body Rose.Server is
       --  the table back as it was, and a handover keeps the old
       --  version's indices (ADR 0032, section 6). An endpoint that
       --  another handler has registered already has its index.
+      --
+      --  The kernel tells a process that registers Restorable.Restored's
+      --  endpoint of a restore with the Restored signal (#1077), which
+      --  comes on the signal endpoint. Rose.Threads registers both, and
+      --  gives the server the notice.
 
-      if Rose.System_Calls.Create_Endpoint_Capability
+      if Endpoint = Rose.Interfaces.Processes.Restorable.Restored_Endpoint
+      then
+         Rose.Threads.Handle_Restored;
+      elsif Rose.System_Calls.Create_Endpoint_Capability
         /= Rose.Capabilities.Null_Capability
         and then (for all Rec of
                     Context.Endpoints (1 .. Context.Endpoint_Count) =>
@@ -670,8 +679,9 @@ package body Rose.Server is
          Context.Hook (Params);
       end if;
 
-      --  The kernel's restore notice has no reply cap. It names the reply
-      --  caps of deferred calls whose callers weren't restored (#1114).
+      --  The restore notice, which Rose.Threads makes from the Restored
+      --  signal (#1077), has no reply cap. It names the reply caps of
+      --  deferred calls whose callers weren't restored (#1114).
 
       declare
          use type Rose.Objects.Endpoint_Id;

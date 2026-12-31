@@ -4,6 +4,7 @@ with Rose.Clock_Source;
 with Rose.Interfaces.Processes.Restorable;
 with Rose.Interfaces.Processes.Signalled;
 with Rose.Objects;
+with Rose.Signals;
 with Rose.System_Calls.Server;
 
 package body Rose.Threads is
@@ -105,13 +106,20 @@ package body Rose.Threads is
    --  Whether the kernel has the signal endpoint, which it sends signals
    --  to only once the process has registered it.
 
+   Kept_Notice     : Rose.Invocation.Invocation_Record;
+   Has_Kept_Notice : Boolean := False;
+   --  A signal message with the Restored bit, which a receive made
+   --  directly took and gave back (Keep_Restored), to dispatch before
+   --  the next event.
+
    Signal_Cap   : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
    Timer_Handle : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
-   --  The cap that receives on every endpoint; the receive cap for the
-   --  restore notice's endpoint, which only registers it; the signal cap
-   --  for Timeout_Bit; and the timer that is set, if any.
+   --  The cap that receives on every endpoint; the receive cap for
+   --  Restorable.Restored's endpoint, which only registers it, so that
+   --  the kernel sends the Restored signal (#1077); the signal cap for
+   --  Timeout_Bit; and the timer that is set, if any.
 
    Armed          : Boolean := False;
    Armed_Deadline : Rose.Words.Word_64 := 0;
@@ -257,11 +265,18 @@ package body Rose.Threads is
    --  to False, and return at once, if none has come.
 
    procedure Register_Notices;
-   --  Register the endpoints of the restore notice and of signals, if
-   --  that isn't done yet. The kernel sends them only to a process that
-   --  has, and the library does only when it needs them: to set a timer,
-   --  for a restore handler, or for a thread that waits for signals. A
-   --  process that only serves gets them as Rose.Server registers them.
+   --  Register the endpoints of Restorable.Restored and of signals, if
+   --  that isn't done yet. The kernel sends the Restored signal only to
+   --  a process that has both, and other signals to one with the second,
+   --  and the library registers them only when it needs them: to set a
+   --  timer, for a restore handler, for a thread that waits for signals,
+   --  or for a server that is Restorable.
+
+   procedure Restored (Params : Rose.Invocation.Invocation_Record);
+   --  Params is a signal message with the Restored bit: do what a restore
+   --  needs, and give the server the restore notice, Restorable.Restored
+   --  with the reply caps that the restore deleted, as the kernel sent it
+   --  before the Restored signal took its place (#1077).
 
    procedure Scheduled_Call
      (Params  : in out Rose.Invocation.Invocation_Record;
@@ -739,6 +754,13 @@ package body Rose.Threads is
                end if;
             end if;
 
+            --  The restore notice comes before the signals that came
+            --  with it, and before anything after them (ADR 0004).
+
+            if (Bits and 2 ** Rose.Signals.Restored_Signal) /= 0 then
+               Restored (Params);
+            end if;
+
             Pending_Signals := Pending_Signals or Bits;
             Deliver_Signals;
 
@@ -757,35 +779,19 @@ package body Rose.Threads is
             end if;
          end;
 
-      elsif Params.Endpoint
-        = Rose.Interfaces.Processes.Restorable.Restored_Endpoint
-        and then Params.Reply_Cap = Rose.Capabilities.Null_Capability
-      then
-
-         --  The timer service is a boot module, which has lost the timer
-         --  (#1378), so the next wait sets it again.
-
-         Armed := False;
-         if Timer_Handle /= Rose.Capabilities.Null_Capability then
-            Rose.System_Calls.Delete_Cap (Timer_Handle);
-            Timer_Handle := Rose.Capabilities.Null_Capability;
-         end if;
-
-         if On_Restored /= null then
-            On_Restored.all;
-         end if;
-
-         --  The server has its own work to do at a restore, such as
-         --  forgetting the calls whose callers weren't restored (#1114).
-
-         if Serving then
-            Pass_Message (Params);
-         end if;
-
       else
          Pass_Message (Params);
       end if;
    end Dispatch;
+
+   ---------------------
+   -- Handle_Restored --
+   ---------------------
+
+   procedure Handle_Restored is
+   begin
+      Register_Notices;
+   end Handle_Restored;
 
    ---------------
    -- Has_Ended --
@@ -814,6 +820,17 @@ package body Rose.Threads is
    begin
       Hold_Count := Hold_Count + 1;
    end Hold_Switching;
+
+   -------------------
+   -- Keep_Restored --
+   -------------------
+
+   procedure Keep_Restored (Params : Rose.Invocation.Invocation_Record) is
+   begin
+      Kept_Notice := Params;
+      Kept_Notice.Data (0) := 2 ** Rose.Signals.Restored_Signal;
+      Has_Kept_Notice := True;
+   end Keep_Restored;
 
    --------------------------
    -- Lends_Process_Buffer --
@@ -969,6 +986,17 @@ package body Rose.Threads is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
 
+      --  A restore notice that a receive made directly gave back comes
+      --  first, as it would have if this receive had taken it.
+
+      if Has_Kept_Notice then
+         Has_Kept_Notice := False;
+         Params := Kept_Notice;
+         Dispatch (Params);
+         Received := True;
+         return;
+      end if;
+
       --  A message comes with its sender's buffer, which the kernel maps
       --  into one of the process's shared slots (#1910): the receive only
       --  says that it expects one. The process's own buffer isn't lent to
@@ -1010,8 +1038,9 @@ package body Rose.Threads is
    begin
       In_Scheduler := True;
 
-      --  The kernel sends the restore notice only to a process that has
-      --  the endpoint (ADR 0004).
+      --  The kernel sends the Restored signal only to a process that
+      --  has Restorable.Restored's endpoint (ADR 0006, section 7;
+      --  #1077).
 
       if Restored_Cap = Rose.Capabilities.Null_Capability then
          Restored_Cap :=
@@ -1020,9 +1049,8 @@ package body Rose.Threads is
               Rose.Interfaces.Processes.Restorable.Restored_Endpoint);
       end if;
 
-      --  As for the restore notice, the kernel sends a signal to a
-      --  process only once it has registered the endpoint, as
-      --  Rose.Server.Set_Signal_Handler does.
+      --  It sends a signal to a process only once it has registered the
+      --  endpoint, as Rose.Server.Set_Signal_Handler does.
 
       if not Signals_Registered then
          Rose.System_Calls.Server.Create_Anonymous_Endpoint
@@ -1062,6 +1090,52 @@ package body Rose.Threads is
          Rose.System_Calls.Invoke_Capability (Params);
       end if;
    end Reply_Error;
+
+   --------------
+   -- Restored --
+   --------------
+
+   procedure Restored (Params : Rose.Invocation.Invocation_Record) is
+      use type Rose.Invocation.Parameter_Word_Index;
+      Last   : constant Rose.Invocation.Parameter_Word_Index :=
+                 Params.Control.Last_Sent_Word;
+      Notice : Rose.Invocation.Invocation_Record := Params;
+   begin
+
+      --  The timer service is a boot module, which has lost the timer
+      --  (#1378), so the next wait sets it again.
+
+      Armed := False;
+      if Timer_Handle /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Timer_Handle);
+         Timer_Handle := Rose.Capabilities.Null_Capability;
+      end if;
+
+      if On_Restored /= null then
+         On_Restored.all;
+      end if;
+
+      --  The server has its own work to do at a restore, such as
+      --  forgetting the calls whose callers weren't restored (#1114).
+      --  Their reply caps come after the signal word, and the notice
+      --  names them from its first word, with no reply cap.
+
+      if Serving then
+         Notice.Endpoint :=
+           Rose.Interfaces.Processes.Restorable.Restored_Endpoint;
+         Notice.Reply_Cap := Rose.Capabilities.Null_Capability;
+         Notice.Control.Flags (Rose.Invocation.Send_Words) :=
+           Params.Control.Flags (Rose.Invocation.Send_Words)
+           and then Last > 0;
+         if Last > 0 then
+            for W in 1 .. Last loop
+               Notice.Data (W - 1) := Params.Data (W);
+            end loop;
+            Notice.Control.Last_Sent_Word := Last - 1;
+         end if;
+         Pass_Message (Notice);
+      end if;
+   end Restored;
 
    ------------
    -- Resume --
