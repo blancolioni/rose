@@ -62,3 +62,9 @@ echo == florist-remove-major
 sudo packages florist remove package_test
 sudo packages florist remove package_test@2
 package-probe
+echo == florist-user-unmet
+florist install -y --archive //library/rose/core/tests/rose-core-package-needs-test-1.0.0.zip
+sudo packages florist remove package_test
+florist list
+florist remove package_needs_test
+sudo packages florist install -y --archive //library/rose/core/tests/rose-core-package-test-1.0.0.zip

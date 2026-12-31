@@ -39,6 +39,10 @@ section 2; #2193), and the three that test-boot gives florist (#2082,
         installs beside the first (#2084), with the command package-probe,
         from the executable --probe-2, whose metadata names major 2, and
         the file library/hello.txt; package-echo is major 1's alone
+    rose-core-package-source-test-2.1.0.zip
+        the source fixture's Rose.Core.Package_Source_Test 2.1.0, which
+        its index withdraws (below), so that florist can install it with
+        --archive, and florist update replace it with 2.0.0 (#2086)
     index-1, index-2, index-2-other, index-elsewhere, index-other-target
         indexes, each with no versions, beside its signature by KEY in
         <name>.signature, which init's packages test checks against the
@@ -192,8 +196,9 @@ CHOICES = (
      (("1.0.0", None, ("Rose.Core.Package_Diamond_Base:1:1.5.0",)),)))
 
 
-def make_source(source, key_path, target, hello):
-    """The source fixture's modes, below SOURCE (#2390)."""
+def make_source(source, key_path, target, hello, tests):
+    """The source fixture's modes, below SOURCE (#2390), and the
+    withdrawn version of its package, in TESTS (#2086)."""
     key = pf.read_key(key_path)
     series = tree_series()
     made_dir = os.path.join(WORK, "source")
@@ -213,6 +218,10 @@ def make_source(source, key_path, target, hello):
             with open(path, "rb") as f:
                 made[(package, version)] = (
                     path, hashlib.sha256(f.read()).hexdigest())
+
+    withdrawn, _ = made[(SOURCE_PACKAGE, "2.1.0")]
+    shutil.copyfile(withdrawn, os.path.join(tests,
+                                            os.path.basename(withdrawn)))
 
     archive = pf.archive_name(SOURCE_PACKAGE, VERSION)
     _, digest = made[(SOURCE_PACKAGE, VERSION)]
@@ -385,7 +394,7 @@ def main():
                     os.path.join(args.directory, major_2))
 
     make_indexes(args.directory, args.key, args.target)
-    make_source(args.source, args.key, args.target, hello)
+    make_source(args.source, args.key, args.target, hello, args.directory)
 
 
 if __name__ == "__main__":

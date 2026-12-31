@@ -157,6 +157,23 @@ is
    --  Ask Question, and read a line from Input: True if it starts with y
    --  or Y.
 
+   procedure Check_Needs;
+   --  Write each need of the user's own packages that neither the user's
+   --  packages nor the system's meet, with the two ways out: installing
+   --  what is needed, or removing what needs it (#2086). The system's
+   --  layer can't see the user's, so the system can remove a major that a
+   --  user's package needs, or take it below the version that it needs.
+
+   function Choose_Installed
+     (Wanted       : String;
+      Wanted_Major : String)
+      return Installed_Record;
+   --  The package of the layer that florist works on that Wanted names,
+   --  in full, as Editor.Kilo, or by the last part of its name, as kilo,
+   --  in any case, in Wanted_Major unless it is "". Fails, saying why, if
+   --  none is installed, if Wanted could be two packages, or if two of its
+   --  majors are and Wanted_Major is "".
+
    procedure Describe
      (From     : in out Rose.Interfaces.Files.File.File_Object'Class;
       Manifest : out Unbounded_String);
@@ -168,23 +185,40 @@ is
      with No_Return;
    --  Fail the command with Message, which the shell shows.
 
+   function Field
+     (Line   : String;
+      Number : Positive)
+      return String;
+   --  Field Number of Line, whose fields single spaces separate, or "" if
+   --  it has fewer.
+
+   procedure Hold;
+   --  florist hold NAME@VERSION: hold NAME's major at VERSION, which is
+   --  the version installed (ADR 0077, section 9; #2086).
+
    procedure Install
      (From : in out Rose.Interfaces.Files.File.File_Object'Class);
    --  florist install --archive ARCHIVE: install the package whose
    --  archive is From, if what it needs is installed.
 
-   procedure Install_By_Name;
+   procedure Install_From_Sources;
    --  florist install [SOURCE:]NAME[@MAJOR|@VERSION]: choose a version in
    --  the sources' indexes (ADR 0077, sections 7, 9 and 10; #2390,
    --  #2085), and the versions of what it needs that isn't installed,
-   --  download their archives into the cache, and install them, what is
-   --  needed first.
+   --  or is installed at a version below the one needed, download their
+   --  archives into the cache, and install them, what is needed first.
+   --  florist update [NAME[@MAJOR]]: the same, for the newest version of
+   --  each installed major of NAME, or of every package (ADR 0077,
+   --  section 6; #2086).
 
    procedure Install_Package
      (From         : in out Rose.Interfaces.Files.File.File_Object'Class;
       Package_Name : String;
-      Version      : String);
-   --  Hand From to the packages server, which checks it again.
+      Version      : String;
+      Replacing    : String := "");
+   --  Hand From to the packages server, which checks it again: to install
+   --  it if Replacing is "", and to update the major from the version
+   --  Replacing if not.
 
    function Installed return Installed_Array;
    --  The packages of the layer that florist works on, in its order, and
@@ -203,9 +237,19 @@ is
       return String;
    --  The version of Package_Name's Major that is installed, or "".
 
+   function Is_Held (Package_Name, Major : String) return Boolean;
+   --  Whether the layer that florist works on holds Package_Name's Major.
+
+   function Last_Part (Full : String) return String;
+   --  The part of Full after its last dot.
+
    procedure List;
    --  florist list.
 
+   function Lowest_Needed (Package_Name, Major : String) return String;
+   --  The latest of the lowest versions of Package_Name's Major that the
+   --  packages of the layer that florist works on need, or "" if none
+   --  needs it, or the server recorded none.
 
    function Lower (Text : String) return String
      renames Ada.Characters.Handling.To_Lower;
@@ -232,6 +276,9 @@ is
 
    procedure Remove;
    --  florist remove NAME[@MAJOR].
+
+   procedure Unhold;
+   --  florist unhold NAME@MAJOR: end the hold on NAME's Major (#2086).
 
    function Whose (Package_Name, Major : String) return String;
    --  " for everyone" if florist works on the user's packages and the
@@ -266,6 +313,132 @@ is
       end loop;
       return False;
    end Answer_Is_Yes;
+
+   -----------------
+   -- Check_Needs --
+   -----------------
+
+   procedure Check_Needs is
+      Position : Positive := 1;
+   begin
+      if Installed_Service.Installed_Cap = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      loop
+         declare
+            Line         : constant String :=
+              Need_Line (Position, Everyone => False);
+            Needer       : constant String := Field (Line, 1);
+            Needer_Major : constant String := Field (Line, 2);
+            Need_Name    : constant String := Field (Line, 3);
+            Need_Major   : constant String := Field (Line, 4);
+            Lowest       : constant String := Field (Line, 5);
+         begin
+            exit when Line = "";
+            declare
+               Have    : constant String :=
+                 Installed_Version (Need_Name, Need_Major);
+               Too_Low : constant Boolean :=
+                 Have /= ""
+                 and then Versions.Is_Version (Have)
+                 and then Versions.Is_Version (Lowest)
+                 and then Versions.Earlier (Have, Lowest);
+               Owner   : constant String := Whose (Need_Name, Need_Major);
+            begin
+               if Have = "" or else Too_Low then
+                  Ada.Text_IO.Put_Line
+                    (Needer & " " & Needer_Major & " needs " & Need_Name
+                     & " " & Need_Major
+                     & (if Lowest = "" then "" else ", at least " & Lowest)
+                     & (if Have = "" then ", which isn't installed"
+                        else ", and " & Have & " is installed" & Owner));
+                  Ada.Text_IO.Put_Line
+                    ("  "
+                     & (if Have = ""
+                        then "florist install " & Need_Name & "@"
+                             & Need_Major & " installs it for you"
+                        elsif Owner = ""
+                        then "florist update " & Need_Name & " updates it"
+                        else "sudo packages florist update " & Need_Name
+                             & " updates it for everyone")
+                     & ", or florist remove " & Needer & "@" & Needer_Major
+                     & " removes what needs it");
+               end if;
+            end;
+         end;
+         Position := Position + 1;
+      end loop;
+   end Check_Needs;
+
+   ----------------------
+   -- Choose_Installed --
+   ----------------------
+
+   function Choose_Installed
+     (Wanted       : String;
+      Wanted_Major : String)
+      return Installed_Record
+   is
+      Lower_Wanted : constant String := Lower (Wanted);
+      Matches      : Unbounded_String;
+      Majors       : Unbounded_String;
+      Match        : Installed_Record;
+      Names        : Natural := 0;
+      Count        : Natural := 0;
+      System_Match : Boolean := False;
+      --  Whether Wanted names one of the system's packages, which florist
+      --  changes only under sudo packages.
+   begin
+      for H of Installed loop
+         declare
+            Full  : constant String := To_String (H.Name);
+            Named : constant Boolean :=
+              Lower (Full) = Lower_Wanted
+              or else Lower (Last_Part (Full)) = Lower_Wanted;
+         begin
+            if For_User and then H.Everyone then
+               System_Match := System_Match or else Named;
+            elsif Named
+              and then (Wanted_Major = ""
+                        or else To_String (H.Major) = Wanted_Major)
+            then
+               if Full /= To_String (Match.Name) then
+                  Names := Names + 1;
+                  if Matches /= Null_Unbounded_String then
+                     Append (Matches, ", ");
+                  end if;
+                  Append (Matches, Full);
+               end if;
+               if Majors /= Null_Unbounded_String then
+                  Append (Majors, ", ");
+               end if;
+               Append (Majors, To_String (H.Major));
+               Match := H;
+               Count := Count + 1;
+            end if;
+         end;
+      end loop;
+
+      if Count = 0 and then System_Match then
+         Fail (Name & " is installed for everyone: sudo packages florist "
+               & Action & " " & Name
+               & (if Action = "remove" then " removes it"
+                  elsif Action = "hold" then " holds it"
+                  else " ends its hold"));
+      elsif Count = 0 then
+         Fail ("no package " & Name & " is installed");
+      elsif Names > 1 then
+         Fail (Name & " could be " & To_String (Matches)
+               & ": name one in full");
+      elsif Count > 1 then
+         Fail (To_String (Match.Name) & " has majors "
+               & To_String (Majors) & " installed: name one, as "
+               & Name & "@" & To_String (Match.Major));
+      end if;
+      return Match;
+   end Choose_Installed;
 
    --------------
    -- Describe --
@@ -604,6 +777,87 @@ is
       raise Rose.Command_Line.Command_Failed with Message;
    end Fail;
 
+   -----------
+   -- Field --
+   -----------
+
+   function Field
+     (Line   : String;
+      Number : Positive)
+      return String
+   is
+      First : Positive := Line'First;
+      Count : Positive := 1;
+   begin
+      for I in Line'Range loop
+         if Line (I) = ' ' then
+            if Count = Number then
+               return Line (First .. I - 1);
+            end if;
+            Count := Count + 1;
+            First := I + 1;
+         end if;
+      end loop;
+      return (if Count = Number then Line (First .. Line'Last) else "");
+   end Field;
+
+   ----------
+   -- Hold --
+   ----------
+
+   procedure Hold is
+      At_Sign : Natural := 0;
+   begin
+      for I in Name'Range loop
+         if Name (I) = '@' then
+            At_Sign := I;
+         end if;
+      end loop;
+
+      if At_Sign = 0
+        or else not Versions.Is_Version (Name (At_Sign + 1 .. Name'Last))
+      then
+         Fail ("hold needs a package and the version installed, as "
+               & "florist hold leander@1.5.1");
+      end if;
+
+      declare
+         Wanted       : constant String := Name (Name'First .. At_Sign - 1);
+         Version      : constant String := Name (At_Sign + 1 .. Name'Last);
+         Major        : constant String := Versions.Major_Of (Version);
+         Match        : constant Installed_Record :=
+           Choose_Installed (Wanted, Major);
+         Package_Name : constant String := To_String (Match.Name);
+         Have         : constant String := To_String (Match.Version);
+      begin
+
+         --  A hold keeps the version that is installed: holding another
+         --  would be an update or an install as well (#2086).
+
+         if Have /= Version then
+            Fail (Package_Name & " " & Major & " is at " & Have
+                  & ": a hold keeps the version installed, as florist "
+                  & "hold " & Wanted & "@" & Have);
+         end if;
+
+         begin
+            if For_User then
+               User_Packages.Hold (Package_Name, Major);
+            else
+               System_Packages_Service.Hold (Package_Name, Major);
+            end if;
+         exception
+            when E : others =>
+               Fail ("the packages server refused to hold "
+                     & Package_Name & " " & Major & ": "
+                     & Ada.Exceptions.Exception_Message (E));
+         end;
+
+         Ada.Text_IO.Put_Line
+           ("held " & Package_Name & " " & Major & " at " & Version);
+      end;
+   end Hold;
+
    -------------
    -- Install --
    -------------
@@ -666,11 +920,11 @@ is
       end;
    end Install;
 
-   ---------------------
-   -- Install_By_Name --
-   ---------------------
+   --------------------------
+   -- Install_From_Sources --
+   --------------------------
 
-   procedure Install_By_Name is
+   procedure Install_From_Sources is
 
       package Requests renames Rose.Packages.Requests;
       use type Requests.Wanted_Kind;
@@ -719,12 +973,14 @@ is
             Manifest : Unbounded_String;
             Cache    : Unbounded_String;
             Placed   : Boolean := False;
+            Replacing : Unbounded_String;
          end record;
       --  A version that florist will install: where it is in which
       --  source's index, the package, its version and major, its
       --  manifest's text and its archive's name in //cache, once it has
-      --  been downloaded, and whether it has a place in the order of
-      --  installing.
+      --  been downloaded, whether it has a place in the order of
+      --  installing, and the version of its major that it replaces, or
+      --  "" if none is installed.
 
       Chosen       : array (1 .. Max_Choices) of Choice_Record;
       Chosen_Count : Natural := 0;
@@ -784,9 +1040,24 @@ is
       --  the major that it names, unless one is chosen already, or one
       --  that is installed is at least the version that it needs: the
       --  newest that isn't withdrawn, from the first source that has one
-      --  that is at least that version (ADR 0077, sections 9 and 10).
-      --  Fails if none has, or if an older version of that major is
-      --  installed, which only florist update replaces (#2086).
+      --  that is at least that version (ADR 0077, sections 9 and 10). An
+      --  older version that is installed is updated (#2086). Fails if no
+      --  source has one, or if the older version is held, or is the
+      --  system's and florist works on the user's packages.
+
+      procedure Choose_Update (Have : Installed_Record);
+      --  Choose the version that florist update replaces Have with: the
+      --  newest that isn't withdrawn in Have's major, from the first
+      --  source that has the package, if it is newer than Have's version,
+      --  or older and Have's version is withdrawn, and what needs the
+      --  major allows it (ADR 0077, sections 6 and 9; #2086). Say why
+      --  if none is chosen, that Have's version is withdrawn, and that a
+      --  newer major is there to install.
+
+      procedure Choose_Updates;
+      --  Choose an update of each installed major of the layer that
+      --  florist works on, of the package that florist update names, or
+      --  of every package. Fails if it names none.
 
       procedure Download (Choice : in out Choice_Record);
       --  Download Choice's archive into the cache, check it against the
@@ -816,6 +1087,11 @@ is
       --  Read Source's index for this series and target into the cache,
       --  as Cache_Name.index and Cache_Name.signature, verify it, check
       --  its age and its sequence number, and return it.
+
+      procedure Say_Going_Back (Current, Version : String);
+      --  Warn that the state that Current converted is refused by
+      --  Version, the older version that florist installs in its place
+      --  (ADR 0077, section 9).
 
       function Text_Of (Bytes : Ada.Streams.Stream_Element_Array)
                         return String;
@@ -1149,22 +1425,225 @@ is
                      if At_Source = 0 then
                         Fail (Needer & " needs " & Need
                               & ", and no source has it");
-                     elsif Have /= "" then
+                     elsif Have /= ""
+                       and then Whose (Need_Name, Need_Major) /= ""
+                     then
                         Fail (Needer & " needs " & Need & ", and " & Have
-                              & " is installed: updating it comes with "
-                              & "florist update (#2086)");
+                              & " is installed for everyone: sudo "
+                              & "packages florist update " & Need_Name
+                              & " updates it");
+                     elsif Have /= ""
+                       and then Is_Held (Need_Name, Need_Major)
+                     then
+                        Fail (Needer & " needs " & Need & ", and "
+                              & Need_Name & " " & Need_Major
+                              & " is held at " & Have & ": florist unhold "
+                              & Need_Name & "@" & Need_Major
+                              & " ends the hold");
                      end if;
 
                      Add_Choice (At_Source, At_Position);
+                     Chosen (Chosen_Count).Replacing :=
+                       To_Unbounded_String (Have);
                      Ada.Text_IO.Put_Line
                        ("  needs " & Need & ": "
                         & To_String (Chosen (Chosen_Count).Version)
-                        & " from " & To_String (Found (At_Source).Name));
+                        & " from " & To_String (Found (At_Source).Name)
+                        & (if Have = "" then ""
+                           else ", in place of " & Have));
                   end;
                end if;
             end;
          end loop;
       end Choose_Needs;
+
+      -------------------
+      -- Choose_Update --
+      -------------------
+
+      procedure Choose_Update (Have : Installed_Record) is
+         Package_Name : constant String := To_String (Have.Name);
+         Major        : constant String := To_String (Have.Major);
+         Current      : constant String := To_String (Have.Version);
+         Source       : Natural := 0;
+      begin
+
+         --  The first source whose index has the package.
+
+         for S in 1 .. Found_Count loop
+            declare
+               Index : constant Index_Access := Index_Of (S);
+            begin
+               if Index /= null then
+                  for I in 1 .. Indexes.Version_Count (Index.all) loop
+                     if Indexes.Package_Name (Index.all, I) = Package_Name
+                     then
+                        Source := S;
+                     end if;
+                  end loop;
+               end if;
+            end;
+            exit when Source /= 0;
+         end loop;
+
+         if Source = 0 then
+            Ada.Text_IO.Put_Line ("  no source has " & Package_Name);
+            return;
+         end if;
+
+         declare
+            Item         : Indexes.Index renames Read_Indexes (Source).all;
+            Source_Name  : constant String :=
+              To_String (Found (Source).Name);
+            Candidates   : constant Boolean := Found (Source).Candidates;
+            Current_At   : constant Natural :=
+              Indexes.Find (Item, Package_Name, Current);
+            Withdrawn    : constant Boolean :=
+              Current_At /= 0
+              and then Indexes.Is_Withdrawn (Item, Current_At);
+            Newest_Major : constant String :=
+              Choices.Newest_Major (Item, Package_Name, Candidates);
+            Position     : constant Natural :=
+              Choices.Newest (Item, Package_Name, Major, Candidates);
+         begin
+            if Withdrawn then
+               Ada.Text_IO.Put_Line
+                 ("  " & Package_Name & " " & Current & " is withdrawn: "
+                  & Indexes.Reason (Item, Current_At)
+                  & (if Indexes.Replacement (Item, Current_At) = ""
+                     then ""
+                     else "; " & Indexes.Replacement (Item, Current_At)
+                     & " replaces it"));
+            end if;
+
+            --  A new major is never an update (ADR 0077, section 6).
+
+            if Newest_Major /= ""
+              and then Versions.Is_Major (Major)
+              and then Versions.Major_Less (Major, Newest_Major)
+              and then Installed_Version (Package_Name, Newest_Major) = ""
+            then
+               Ada.Text_IO.Put_Line
+                 ("  " & Package_Name & " major " & Newest_Major
+                  & " is newer: florist install " & Package_Name & "@"
+                  & Newest_Major & " installs it beside major " & Major);
+            end if;
+
+            if Is_Held (Package_Name, Major) then
+               Ada.Text_IO.Put_Line
+                 ("  " & Package_Name & " " & Major & " is held at "
+                  & Current & ": florist unhold " & Package_Name & "@"
+                  & Major & " lets it update");
+               return;
+            elsif Position = 0 then
+               Ada.Text_IO.Put_Line
+                 ("  " & Source_Name & " has no version of "
+                  & Package_Name & " " & Major & " to choose");
+               return;
+            end if;
+
+            declare
+               Version : constant String :=
+                 Indexes.Version (Item, Position);
+               Lowest  : constant String :=
+                 Lowest_Needed (Package_Name, Major);
+            begin
+               if Version = Current then
+                  Ada.Text_IO.Put_Line
+                    ("  " & Package_Name & " " & Major & " " & Current
+                     & " is the newest");
+                  return;
+               elsif Versions.Is_Version (Current)
+                 and then Versions.Earlier (Version, Current)
+               then
+
+                  --  Only a withdrawn version goes back, and only as far
+                  --  as what needs it allows (ADR 0077, section 9).
+
+                  if not Withdrawn then
+                     Ada.Text_IO.Put_Line
+                       ("  " & Package_Name & " " & Current
+                        & " is newer than " & Source_Name & "'s newest, "
+                        & Version);
+                     return;
+                  elsif Lowest /= ""
+                    and then Versions.Earlier (Version, Lowest)
+                  then
+                     Ada.Text_IO.Put_Line
+                       ("  " & Package_Name & " " & Current & " stays: "
+                        & Version & " is below " & Lowest
+                        & ", which what needs it needs");
+                     return;
+                  end if;
+                  Say_Going_Back (Current, Version);
+               end if;
+
+               Add_Choice (Source, Position);
+               Chosen (Chosen_Count).Replacing :=
+                 To_Unbounded_String (Current);
+               Ada.Text_IO.Put_Line
+                 ("chose " & Package_Name & " " & Version & " from "
+                  & Source_Name & ", in place of " & Current);
+            end;
+         end;
+      end Choose_Update;
+
+      --------------------
+      -- Choose_Updates --
+      --------------------
+
+      procedure Choose_Updates is
+         At_Sign      : Natural := 0;
+         Matched      : Natural := 0;
+         System_Match : Boolean := False;
+      begin
+         for I in Name'Range loop
+            if Name (I) = '@' then
+               At_Sign := I;
+            end if;
+         end loop;
+
+         declare
+            Wanted_Text  : constant String :=
+              Lower (if At_Sign = 0 then Name
+                     else Name (Name'First .. At_Sign - 1));
+            Wanted_Major : constant String :=
+              (if At_Sign = 0 then "" else Name (At_Sign + 1 .. Name'Last));
+         begin
+            for H of Installed loop
+               declare
+                  Full  : constant String := To_String (H.Name);
+                  Named : constant Boolean :=
+                    Wanted_Text = ""
+                    or else Lower (Full) = Wanted_Text
+                    or else Lower (Last_Part (Full)) = Wanted_Text;
+               begin
+
+                  --  The system's, when florist works on the user's.
+
+                  if H.Everyone = For_User then
+                     System_Match :=
+                       System_Match or else (Wanted_Text /= "" and then Named);
+                  elsif Named
+                    and then (Wanted_Major = ""
+                              or else To_String (H.Major) = Wanted_Major)
+                  then
+                     Matched := Matched + 1;
+                     Choose_Update (H);
+                  end if;
+               end;
+            end loop;
+         end;
+
+         if Name /= "" and then Matched = 0 then
+            if System_Match then
+               Fail (Name & " is installed for everyone: sudo packages "
+                     & "florist update " & Name & " updates it");
+            else
+               Fail ("no package " & Name & " is installed");
+            end if;
+         end if;
+      end Choose_Updates;
 
       --------------
       -- Download --
@@ -1463,6 +1942,18 @@ is
          return Item;
       end Read_Index;
 
+      --------------------
+      -- Say_Going_Back --
+      --------------------
+
+      procedure Say_Going_Back (Current, Version : String) is
+      begin
+         Ada.Text_IO.Put_Line
+           ("  going back from " & Current & " to " & Version & ": if "
+            & Current & " has converted your state, " & Version
+            & " refuses it: wait for the version that fixes " & Current);
+      end Say_Going_Back;
+
       -------------------
       -- Say_Withdrawn --
       -------------------
@@ -1539,65 +2030,92 @@ is
       end Write_File;
 
    begin
-      if not Is_Asked then
-         Fail (Name & " isn't a package, as leander, leander@1, "
-               & "leander@1.6.0 or rose:leander");
-      end if;
+      if Action = "update" then
+         Read_Sources (Show => False);
+         if Found_Count = 0 then
+            Fail ("no sources: florist updates packages only from their "
+                  & "sources");
+         end if;
+         Choose_Updates;
+         if Chosen_Count = 0 then
+            Ada.Text_IO.Put_Line ("nothing to update");
+            return;
+         end if;
+      else
+         if not Is_Asked then
+            Fail (Name & " isn't a package, as leander, leander@1, "
+                  & "leander@1.6.0 or rose:leander");
+         end if;
 
-      Read_Sources (Show => False);
-      if Found_Count = 0 then
-         Fail ("no sources: florist installs packages only from "
-               & "archives, with --archive");
-      end if;
+         Read_Sources (Show => False);
+         if Found_Count = 0 then
+            Fail ("no sources: florist installs packages only from "
+                  & "archives, with --archive");
+         end if;
 
-      --  The version asked for, from the first source that has one.
+         --  The version asked for, from the first source that has one.
 
-      declare
-         Tried : Natural := 0;
-      begin
-         for S in 1 .. Found_Count loop
-            exit when Chosen_Count > 0;
-            if Wanted_Source = ""
-              or else To_String (Found (S).Name) = Wanted_Source
-            then
-               Tried := Tried + 1;
-               if Index_Of (S) /= null then
-                  Choose_Asked (S);
+         declare
+            Tried : Natural := 0;
+         begin
+            for S in 1 .. Found_Count loop
+               exit when Chosen_Count > 0;
+               if Wanted_Source = ""
+                 or else To_String (Found (S).Name) = Wanted_Source
+               then
+                  Tried := Tried + 1;
+                  if Index_Of (S) /= null then
+                     Choose_Asked (S);
+                  end if;
+               end if;
+            end loop;
+
+            if Wanted_Source /= "" and then Tried = 0 then
+               Fail ("no source is named " & Wanted_Source
+                     & ": florist sources lists them");
+            elsif Chosen_Count = 0 then
+               Fail ("no source has " & What);
+            end if;
+         end;
+
+         declare
+            Package_Name : constant String := To_String (Chosen (1).Name);
+            Version      : constant String := To_String (Chosen (1).Version);
+            Major        : constant String := To_String (Chosen (1).Major);
+            Have         : constant String :=
+              Installed_Version (Package_Name, Major);
+         begin
+            Ada.Text_IO.Put_Line
+              ("chose " & Package_Name & " " & Version & " from "
+               & To_String (Found (Chosen (1).Source).Name));
+
+            --  A major that is installed is updated, to an older version
+            --  only when it is named (ADR 0077, section 6; #2086).
+
+            if Have = Version then
+               Fail (Package_Name & " " & Version & " is installed already"
+                     & Whose (Package_Name, Major));
+            elsif Have /= "" then
+               if Whose (Package_Name, Major) /= "" then
+                  Fail (Package_Name & " " & Have & " is installed for "
+                        & "everyone: sudo packages florist install " & Name
+                        & " replaces it");
+               elsif Is_Held (Package_Name, Major) then
+                  Fail (Package_Name & " " & Major & " is held at " & Have
+                        & ": florist unhold " & Package_Name & "@" & Major
+                        & " ends the hold");
+               end if;
+               Chosen (1).Replacing := To_Unbounded_String (Have);
+               if Versions.Is_Version (Have)
+                 and then Versions.Earlier (Version, Have)
+               then
+                  Say_Going_Back (Have, Version);
+               else
+                  Ada.Text_IO.Put_Line ("  in place of " & Have);
                end if;
             end if;
-         end loop;
-
-         if Wanted_Source /= "" and then Tried = 0 then
-            Fail ("no source is named " & Wanted_Source
-                  & ": florist sources lists them");
-         elsif Chosen_Count = 0 then
-            Fail ("no source has " & What);
-         end if;
-      end;
-
-      declare
-         Package_Name : constant String := To_String (Chosen (1).Name);
-         Version      : constant String := To_String (Chosen (1).Version);
-         Have         : constant String :=
-           Installed_Version (Package_Name, To_String (Chosen (1).Major));
-      begin
-         Ada.Text_IO.Put_Line
-           ("chose " & Package_Name & " " & Version & " from "
-            & To_String (Found (Chosen (1).Source).Name));
-
-         --  The packages server installs a major once: replacing its
-         --  version, newer or older, is florist update (#2086).
-
-         if Have = Version then
-            Fail (Package_Name & " " & Version & " is installed already"
-                  & Whose (Package_Name, To_String (Chosen (1).Major)));
-         elsif Have /= "" then
-            Fail (Package_Name & " " & Have & " is installed"
-                  & Whose (Package_Name, To_String (Chosen (1).Major))
-                  & ": updating it to " & Version
-                  & " comes with florist update (#2086)");
-         end if;
-      end;
+         end;
+      end if;
 
       --  What each chosen version needs, which may choose more.
 
@@ -1691,12 +2209,16 @@ is
 
          if not Yes
            and then not Answer_Is_Yes
-             (if Chosen_Count = 1 then "Install it?" else "Install them?")
+             (if Chosen_Count > 1 then "Install them?"
+              elsif Chosen (1).Replacing = Null_Unbounded_String
+              then "Install it?"
+              else "Update it?")
          then
-            Fail (if Chosen_Count = 1
-                  then To_String (Chosen (1).Name) & " "
-                       & To_String (Chosen (1).Version) & " was not installed"
-                  else "nothing was installed");
+            Fail (if Chosen_Count > 1 then "nothing was installed"
+                  else To_String (Chosen (1).Name) & " "
+                       & To_String (Chosen (1).Version) & " was not "
+                       & (if Chosen (1).Replacing = Null_Unbounded_String
+                          then "installed" else "updated"));
          end if;
 
          for P in 1 .. Placed_Count loop
@@ -1707,11 +2229,11 @@ is
             begin
                Install_Package
                  (Archive_File, To_String (Choice.Name),
-                  To_String (Choice.Version));
+                  To_String (Choice.Version), To_String (Choice.Replacing));
             end;
          end loop;
       end;
-   end Install_By_Name;
+   end Install_From_Sources;
 
    ---------------------
    -- Install_Package --
@@ -1720,14 +2242,19 @@ is
    procedure Install_Package
      (From         : in out Rose.Interfaces.Files.File.File_Object'Class;
       Package_Name : String;
-      Version      : String)
+      Version      : String;
+      Replacing    : String := "")
    is
    begin
       begin
-         if For_User then
+         if Replacing = "" and then For_User then
             User_Packages.Install (From);
-         else
+         elsif Replacing = "" then
             System_Packages_Service.Install (From);
+         elsif For_User then
+            User_Packages.Update (From);
+         else
+            System_Packages_Service.Update (From);
          end if;
       exception
          when E : others =>
@@ -1736,7 +2263,12 @@ is
                   & Ada.Exceptions.Exception_Message (E));
       end;
 
-      Ada.Text_IO.Put_Line ("installed " & Package_Name & " " & Version);
+      if Replacing = "" then
+         Ada.Text_IO.Put_Line ("installed " & Package_Name & " " & Version);
+      else
+         Ada.Text_IO.Put_Line
+           ("updated " & Package_Name & " " & Replacing & " to " & Version);
+      end if;
    end Install_Package;
 
    ---------------
@@ -1846,6 +2378,36 @@ is
       return "";
    end Installed_Version;
 
+   -------------
+   -- Is_Held --
+   -------------
+
+   function Is_Held (Package_Name, Major : String) return Boolean is
+   begin
+      if For_User then
+         return User_Packages.Is_Held (Package_Name, Major);
+      else
+         return System_Packages_Service.Is_Held (Package_Name, Major);
+      end if;
+   exception
+      when others =>
+         return False;
+   end Is_Held;
+
+   ---------------
+   -- Last_Part --
+   ---------------
+
+   function Last_Part (Full : String) return String is
+   begin
+      for I in reverse Full'Range loop
+         if Full (I) = '.' then
+            return Full (I + 1 .. Full'Last);
+         end if;
+      end loop;
+      return Full;
+   end Last_Part;
+
    ----------
    -- List --
    ----------
@@ -1885,10 +2447,13 @@ is
               (if not For_User then ""
                elsif H.Everyone then ", the system's"
                else ", yours");
+            Held         : constant Boolean :=
+              H.Everyone /= For_User and then Is_Held (Package_Name, Major);
+            --  Florist sees the holds of the layer that it works on.
          begin
             Ada.Text_IO.Put_Line
               (Package_Name & " " & Major & " " & To_String (H.Version)
-               & Owner
+               & Owner & (if Held then ", held" else "")
                & (if Needers = ""
                   then ", nothing needs it"
                   else ", needed by " & Needers));
@@ -1903,6 +2468,36 @@ is
          end;
       end loop;
    end List;
+
+   -------------------
+   -- Lowest_Needed --
+   -------------------
+
+   function Lowest_Needed (Package_Name, Major : String) return String is
+      Result   : Unbounded_String;
+      Position : Positive := 1;
+   begin
+      loop
+         declare
+            Line   : constant String :=
+              Need_Line (Position, Everyone => not For_User);
+            Lowest : constant String := Field (Line, 5);
+         begin
+            exit when Line = "";
+            if Field (Line, 3) = Package_Name
+              and then Field (Line, 4) = Major
+              and then Versions.Is_Version (Lowest)
+              and then (Result = Null_Unbounded_String
+                        or else Versions.Earlier
+                          (To_String (Result), Lowest))
+            then
+               Result := To_Unbounded_String (Lowest);
+            end if;
+         end;
+         Position := Position + 1;
+      end loop;
+      return To_String (Result);
+   end Lowest_Needed;
 
    ---------------
    -- Needed_By --
@@ -2399,115 +2994,81 @@ is
       end loop;
 
       declare
-         Wanted       : constant String :=
-           Lower (if At_Sign = 0 then Name
-                  else Name (Name'First .. At_Sign - 1));
-         Wanted_Major : constant String :=
-           (if At_Sign = 0 then "" else Name (At_Sign + 1 .. Name'Last));
-         Have         : constant Installed_Array := Installed;
-         Matches      : Unbounded_String;
-         Majors       : Unbounded_String;
-         Match_Name   : Unbounded_String;
-         Match_Major  : Unbounded_String;
-         Names        : Natural := 0;
-         Count        : Natural := 0;
-         System_Match : Boolean := False;
-         --  Whether NAME names one of the system's packages, which
-         --  florist removes only under sudo packages.
-
-         function Last_Part (Full : String) return String;
-         --  The part of Full after its last dot.
-
-         ---------------
-         -- Last_Part --
-         ---------------
-
-         function Last_Part (Full : String) return String is
-         begin
-            for I in reverse Full'Range loop
-               if Full (I) = '.' then
-                  return Full (I + 1 .. Full'Last);
-               end if;
-            end loop;
-            return Full;
-         end Last_Part;
-
+         Match        : constant Installed_Record :=
+           Choose_Installed
+             ((if At_Sign = 0 then Name
+               else Name (Name'First .. At_Sign - 1)),
+              (if At_Sign = 0 then ""
+               else Name (At_Sign + 1 .. Name'Last)));
+         Package_Name : constant String := To_String (Match.Name);
+         Major        : constant String := To_String (Match.Major);
+         Needers      : constant String := Needed_By (Package_Name, Major);
       begin
-         for H of Have loop
-            declare
-               Full : constant String := To_String (H.Name);
-            begin
-               if For_User and then H.Everyone then
-                  if Lower (Full) = Wanted
-                    or else Lower (Last_Part (Full)) = Wanted
-                  then
-                     System_Match := True;
-                  end if;
-               elsif (Lower (Full) = Wanted
-                   or else Lower (Last_Part (Full)) = Wanted)
-                 and then (Wanted_Major = ""
-                           or else To_String (H.Major) = Wanted_Major)
-               then
-                  if Full /= To_String (Match_Name) then
-                     Names := Names + 1;
-                     if Matches /= Null_Unbounded_String then
-                        Append (Matches, ", ");
-                     end if;
-                     Append (Matches, Full);
-                  end if;
-                  if Majors /= Null_Unbounded_String then
-                     Append (Majors, ", ");
-                  end if;
-                  Append (Majors, To_String (H.Major));
-                  Match_Name := H.Name;
-                  Match_Major := H.Major;
-                  Count := Count + 1;
-               end if;
-            end;
-         end loop;
-
-         if Count = 0 and then System_Match then
-            Fail (Name & " is installed for everyone: sudo packages "
-                  & "florist remove " & Name & " removes it");
-         elsif Count = 0 then
-            Fail ("no package " & Name & " is installed");
-         elsif Names > 1 then
-            Fail (Name & " could be " & To_String (Matches)
-                  & ": name one in full");
-         elsif Count > 1 then
-            Fail (To_String (Match_Name) & " has majors "
-                  & To_String (Majors) & " installed: name one, as "
-                  & Name & "@" & To_String (Match_Major));
+         if Needers /= "" then
+            Fail (Package_Name & " " & Major & " is needed by "
+                  & Needers & ", so it isn't removed");
          end if;
 
-         declare
-            Package_Name : constant String := To_String (Match_Name);
-            Major        : constant String := To_String (Match_Major);
-            Needers      : constant String :=
-              Needed_By (Package_Name, Major);
          begin
-            if Needers /= "" then
-               Fail (Package_Name & " " & Major & " is needed by "
-                     & Needers & ", so it isn't removed");
+            if For_User then
+               User_Packages.Remove (Package_Name, Major);
+            else
+               System_Packages_Service.Remove (Package_Name, Major);
             end if;
-
-            begin
-               if For_User then
-                  User_Packages.Remove (Package_Name, Major);
-               else
-                  System_Packages_Service.Remove (Package_Name, Major);
-               end if;
-            exception
-               when E : others =>
-                  Fail ("the packages server refused to remove "
-                        & Package_Name & " " & Major & ": "
-                        & Ada.Exceptions.Exception_Message (E));
-            end;
-
-            Ada.Text_IO.Put_Line ("removed " & Package_Name & " " & Major);
+         exception
+            when E : others =>
+               Fail ("the packages server refused to remove "
+                     & Package_Name & " " & Major & ": "
+                     & Ada.Exceptions.Exception_Message (E));
          end;
+
+         Ada.Text_IO.Put_Line ("removed " & Package_Name & " " & Major);
       end;
    end Remove;
+
+   ------------
+   -- Unhold --
+   ------------
+
+   procedure Unhold is
+      At_Sign : Natural := 0;
+   begin
+      for I in Name'Range loop
+         if Name (I) = '@' then
+            At_Sign := I;
+         end if;
+      end loop;
+
+      if At_Sign = 0
+        or else not Versions.Is_Major (Name (At_Sign + 1 .. Name'Last))
+      then
+         Fail ("unhold needs a package and its major, as florist unhold "
+               & "leander@1");
+      end if;
+
+      declare
+         Major        : constant String := Name (At_Sign + 1 .. Name'Last);
+         Match        : constant Installed_Record :=
+           Choose_Installed (Name (Name'First .. At_Sign - 1), Major);
+         Package_Name : constant String := To_String (Match.Name);
+      begin
+         begin
+            if For_User then
+               User_Packages.Unhold (Package_Name, Major);
+            else
+               System_Packages_Service.Unhold (Package_Name, Major);
+            end if;
+         exception
+            when E : others =>
+               Fail ("the packages server refused to end the hold on "
+                     & Package_Name & " " & Major & ": "
+                     & Ada.Exceptions.Exception_Message (E));
+         end;
+
+         Ada.Text_IO.Put_Line
+           ("ended the hold on " & Package_Name & " " & Major);
+      end;
+   end Unhold;
 
    -----------
    -- Whose --
@@ -2541,21 +3102,31 @@ begin
             & "and sudo packages florist gives the system's");
    end if;
 
+   if For_User then
+      Check_Needs;
+   end if;
+
    if Action = "install" then
       if Archive.File_Cap /= Rose.Capabilities.Null_Capability then
          Install (Archive);
       elsif Name /= "" then
-         Install_By_Name;
+         Install_From_Sources;
       else
          Fail ("give a package to install, as florist install "
                & "leander, or an archive, with --archive PATH");
       end if;
+   elsif Action = "update" then
+      Install_From_Sources;
+   elsif Action = "hold" then
+      Hold;
+   elsif Action = "unhold" then
+      Unhold;
    elsif Action = "remove" then
       Remove;
    elsif Action = "list" then
       List;
    else
       Fail ("unknown action " & Action
-            & ": install, remove, list or sources");
+            & ": install, update, hold, unhold, remove, list or sources");
    end if;
 end Rose.Core.Florist;

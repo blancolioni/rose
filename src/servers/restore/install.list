@@ -540,6 +540,7 @@ rose/core/tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_on
 rose/core/tests/rose-core-package-test-1.1.0.zip          library  copy  test_only
 rose/core/tests/rose-core-package-needs-later-test-1.0.0.zip  library  copy  test_only
 rose/core/tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
+rose/core/tests/rose-core-package-source-test-2.1.0.zip   library  copy  test_only
 
 # The indexes of the test source fixture, which init's packages test
 # checks against the packages server's records (#2390): an ordinary
