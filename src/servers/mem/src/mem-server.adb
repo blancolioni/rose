@@ -472,6 +472,10 @@ package body Mem.Server is
 
    procedure Destroy (Id : Rose.Objects.Capability_Identifier);
 
+   procedure Suspend (Id : Rose.Objects.Capability_Identifier);
+   procedure Continue (Id : Rose.Objects.Capability_Identifier);
+   --  Process_Control.Suspend and Continue (ADR 0006, section 3; #1074).
+
    procedure Remove_Segment
      (Id           : Rose.Objects.Capability_Identifier;
       Virtual_Base : Rose.Words.Word);
@@ -834,6 +838,18 @@ package body Mem.Server is
       return True;
    end Commit_Replacement;
 
+   --------------
+   -- Continue --
+   --------------
+
+   procedure Continue (Id : Rose.Objects.Capability_Identifier) is
+      Pid : constant Process_Id := Mem.Processes.Find_Process (Id);
+   begin
+      if Pid /= 0 then
+         Mem.Processes.Set_Suspended (Pid, False);
+      end if;
+   end Continue;
+
    -----------------
    -- Control_Cap --
    -----------------
@@ -986,6 +1002,8 @@ package body Mem.Server is
          Destroy             => Destroy'Access,
          Get_Object_Id       => Mem.Processes.Get_Object_Id'Access,
          Signal_Cap          => Signal_Cap'Access,
+         Suspend             => Suspend'Access,
+         Continue            => Continue'Access,
          Instanced           => True);
 
 
@@ -2632,6 +2650,18 @@ package body Mem.Server is
       Rose.System_Calls.Invoke_Capability (Params);
       Rose.Server.Start_Server (Server);
    end Start_Server;
+
+   -------------
+   -- Suspend --
+   -------------
+
+   procedure Suspend (Id : Rose.Objects.Capability_Identifier) is
+      Pid : constant Process_Id := Mem.Processes.Find_Process (Id);
+   begin
+      if Pid /= 0 then
+         Mem.Processes.Set_Suspended (Pid, True);
+      end if;
+   end Suspend;
 
    ------------------
    -- Swap_Records --

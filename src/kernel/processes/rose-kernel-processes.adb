@@ -3139,6 +3139,15 @@ package body Rose.Kernel.Processes is
    end Is_Sending_Open_Call;
 
    ------------------
+   -- Is_Suspended --
+   ------------------
+
+   function Is_Suspended (Pid : Process_Id) return Boolean is
+   begin
+      return Entry_Of (Pid).Flags (Suspended);
+   end Is_Suspended;
+
+   ------------------
    -- Is_User_Page --
    ------------------
 
@@ -5720,6 +5729,18 @@ package body Rose.Kernel.Processes is
          Current_Process.Endpoints (Endpoint).Receive_Cap := Receive_Cap;
       end if;
    end Set_Receive_Cap;
+
+   -------------------
+   -- Set_Suspended --
+   -------------------
+
+   procedure Set_Suspended
+     (Process   : Process_Id;
+      Suspended : Boolean)
+   is
+   begin
+      Entry_Of (Process).Flags (Processes.Suspended) := Suspended;
+   end Set_Suspended;
 
    ---------------------
    -- Set_Trace_Flags --

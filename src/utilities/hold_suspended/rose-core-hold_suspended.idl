@@ -1,0 +1,19 @@
+command Rose.Core.Hold_Suspended
+  : Caps.Create_Endpoint, Streams.Standard_Output
+  with Summary     => "Keep a process suspended across a restore.",
+       Description => """
+          Hold_Suspended is a test of suspension across a restore (ADR
+          0006, section 3; #1074). Init launches it on a new install,
+          with a launcher of process_probe. It launches a probe that
+          counts in a region that both of them map, suspends the probe
+          while the probe waits for its reply, and then replies, so the
+          reply is held for the probe. At each restore, it checks that
+          the count hasn't moved, continues the probe, checks that it
+          counts, and suspends it again. It writes a line for each check
+          to standard output, ending in ok or FAIL. It never completes.
+          """,
+       Server      => Suspended_Holder.Start_Server
+is
+   Probe_Launch : in Processes.Launch
+     with Help => "the launch interface of process_probe";
+end Rose.Core.Hold_Suspended;

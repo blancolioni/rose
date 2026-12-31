@@ -12,4 +12,11 @@ interface Processes.Process_Control : Processes.Server, Caps.Cap is
    --  launcher can give to whoever may send it. A process that doesn't
    --  handle the signal is ended by it. Fails for any other signal.
 
+   procedure Suspend;
+   --  Suspend the process, as Kernel_Process.Suspend does (ADR 0006,
+   --  section 3; #1074), so that a launcher can stop its job.
+
+   procedure Continue;
+   --  Let the process go on after Suspend.
+
 end Processes.Process_Control;

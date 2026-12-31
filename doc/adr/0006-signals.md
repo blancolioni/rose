@@ -59,7 +59,7 @@ A named signal is kept only where the sender mustn't wait, the notice mustn't be
 
 ### 3. Kill, suspend and resume are operations on the process cap
 
-Killing, suspending and resuming a process need no signal. The kernel carries them out when it is called, and calling the kernel never waits for the target process. They are endpoints on the process cap: `Kill_Process` exists now, and `Suspend` and `Resume` are new. Each is its own endpoint cap, so it can be given out and derived on its own (ADR 0001). The process can't see, handle or refuse them.
+Killing, suspending and resuming a process need no signal. The kernel carries them out when it is called, and calling the kernel never waits for the target process. They are endpoints on the process cap: `Kill_Process` exists now, and `Suspend` and `Resume` are new. Each is its own endpoint cap, so it can be given out and derived on its own (ADR 0001). Resume is named `Continue` in the interfaces, `Kernel_Process.Continue` and `Process_Control.Continue`, since `Kernel_Process.Resume` is mem's resume after a fault (#1074). The process can't see, handle or refuse them.
 
 - **A suspended process is not scheduled,** whatever state it is in. If it was blocked in a call and the reply arrives, it stays suspended until it is resumed, and then sees the reply as usual.
 - **Suspension is saved in checkpoints,** so a process suspended at a checkpoint is still suspended after a restore.

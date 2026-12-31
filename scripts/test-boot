@@ -229,6 +229,13 @@ grep "hold_open_calls:" "$CONSOLE" | tail -1
 grep -q "hold_open_calls: holding three open calls" "$CONSOLE" \
     || fail "hold_open_calls did not open its calls at the install"
 
+# Hold_suspended keeps a probe suspended (ADR 0006, section 3; #1074).
+# It suspends the probe while the probe waits for its reply, which it
+# then sends, so the reply is held, and the probe's count stays at 0.
+grep "hold_suspended:" "$CONSOLE" | tail -1
+grep -q "hold_suspended: the suspended probe stays still: ok" "$CONSOLE" \
+    || fail "hold_suspended's probe ran while it was suspended at the install"
+
 # It binds the persistent server's Open_Hold by endpoint id, which the
 # server declared (ADR 0075, #2021).
 grep -q "hold_open_calls: bound Open_Hold by endpoint id" "$CONSOLE" \
@@ -484,6 +491,19 @@ wait_for_console "hold_timer: restored: a wait for the timer ended" 60 \
 wait_for_console "hold_timer: restored: the timer fired" 60 \
     || fail "hold_timer's timer did not fire after the restore"
 grep "hold_timer:" "$CONSOLE" | tail -2
+
+# Hold_suspended's probe, suspended at the install (checked there), is
+# still suspended after the restore: the checkpoint saves the suspension,
+# and the probe's count hasn't moved. Once continued, it takes the reply
+# that was held for it, and counts.
+wait_for_console "hold_suspended: restored: the continued probe counts" 60 \
+    || fail "hold_suspended did not report the restore"
+grep "hold_suspended:" "$CONSOLE" | tail -2
+if grep -q "hold_suspended: .*: FAIL" "$CONSOLE"; then
+    fail "hold_suspended found its probe wrong"
+fi
+grep -q "hold_suspended: restored: the probe is still suspended: ok" \
+    "$CONSOLE" || fail "hold_suspended's probe was not suspended after the restore"
 
 # Hold_open_calls's open call to hold_open_server, which is persistent,
 # goes on after the restore, and hold_open_server answers it. The one to

@@ -316,10 +316,13 @@
 16#2C43_0EC8_35A4_847B#  rose.interfaces.processes.interrupt_probe.slice_state return word_32
 16#AE31_2786_9F3E_0D83#  rose.interfaces.processes.interrupt_probe.crowd_server(in capability; in word_32; in word_32)
 16#6823_3DF3_3E63_3887#  rose.interfaces.processes.interrupt_probe.crowd_state return word_32
+16#F143_E0DF_D40A_8463#  rose.interfaces.processes.interrupt_probe.count(in capability; in capability)
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault
 16#5078_A364_797F_9DE6#  rose.interfaces.processes.kernel_process.signal_cap(in word_32) return capability
+16#7720_FFE5_DF6B_027E#  rose.interfaces.processes.kernel_process.suspend
+16#7962_AFAD_4E57_C5C4#  rose.interfaces.processes.kernel_process.continue
 16#E6FB_FE14_8616_BA1A#  interface rose.interfaces.processes.launch
 16#1476_1949_6120_178C#  rose.interfaces.processes.launch.launch(in capability) return interface rose.interfaces.processes.process_control
 16#EAB4_B9B0_535F_2A88#  rose.interfaces.processes.launch.launch_command(in capability) return capability
@@ -361,6 +364,8 @@
 16#E608_B425_76C7_13B0#  rose.interfaces.processes.process.publish_interface(in capability)
 16#21B8_8A78_349F_E4A8#  interface rose.interfaces.processes.process_control
 16#3DE7_FA17_4ED5_55A2#  rose.interfaces.processes.process_control.signal_cap(in word_32) return capability
+16#80A0_73E8_7069_D219#  rose.interfaces.processes.process_control.suspend
+16#D03D_C95D_2A98_C54A#  rose.interfaces.processes.process_control.continue
 16#A2FA_F926_DFA4_4891#  interface rose.interfaces.processes.record_swapper
 16#82ED_BAF1_5EAB_3CB2#  rose.interfaces.processes.record_swapper.swap_records(in capability; in capability) return boolean
 16#EB40_6EAA_1BE6_0EB4#  interface rose.interfaces.processes.replaceable

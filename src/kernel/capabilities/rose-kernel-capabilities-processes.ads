@@ -25,6 +25,15 @@ package Rose.Kernel.Capabilities.Processes is
    --  named signal in data word 0, Interrupt or Terminate (ADR 0006,
    --  section 6; #1075).
 
+   Suspend_Process_Endpoint   : constant Rose.Objects.Endpoint_Index := 12;
+   Continue_Process_Endpoint  : constant Rose.Objects.Endpoint_Index := 13;
+   --  Kernel_Process.Suspend and Continue (ADR 0006, section 3; #1074):
+   --  stop the process from being scheduled, whatever it is doing, or
+   --  let it go on. The caller never waits for the process, which can't
+   --  see, handle or refuse either. They are named Continue, not
+   --  Resume, since Resume_Process_Endpoint is mem's resume after a
+   --  fault. The kernel's idle process can't be suspended.
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);

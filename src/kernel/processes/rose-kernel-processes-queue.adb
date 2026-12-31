@@ -88,8 +88,13 @@ package body Rose.Kernel.Processes.Queue is
                   declare
                      It : Kernel_Process_Access := Process_Queue (I).First;
                   begin
+                     --  A suspended process keeps its place and its
+                     --  state, but isn't chosen (ADR 0006, section 3;
+                     --  #1074).
+
                      while It /= null loop
-                        exit when It.State = Ready;
+                        exit when It.State = Ready
+                          and then not It.Flags (Suspended);
                         It := It.Queue_Next;
                      end loop;
 
