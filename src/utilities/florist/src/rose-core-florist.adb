@@ -1955,25 +1955,31 @@ is
             declare
                Need  : constant String := Need_Line (Position, Everyone);
                Space : Natural := 0;
+               Last  : Natural := Need'Last;
                Count : Natural := 0;
             begin
                exit when Need = "";
 
-               --  "<name> <major> <needed name> <needed major>": the
-               --  needer is the text before the second space.
+               --  "<name> <major> <needed name> <needed major> <lowest
+               --  version>": the needer is the text before the second
+               --  space, and what it needs is between that and the
+               --  fourth, or the end if an older server left out the
+               --  lowest version (#2086).
 
                for I in Need'Range loop
                   if Need (I) = ' ' then
                      Count := Count + 1;
                      if Count = 2 then
                         Space := I;
+                     elsif Count = 4 then
+                        Last := I - 1;
                         exit;
                      end if;
                   end if;
                end loop;
 
                if Space > 0
-                 and then Lower (Need (Space .. Need'Last)) = Wanted
+                 and then Lower (Need (Space .. Last)) = Wanted
                then
                   if Result /= Null_Unbounded_String then
                      Append (Result, ", ");

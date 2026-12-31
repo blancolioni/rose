@@ -53,9 +53,11 @@ interface Packages.Installed : Commands.Lookup is
      return String;
    --  The need at Position, counted from 1, of the packages in this
    --  layer, in order of the needing package's name and major and then
-   --  of its manifest, as "<name> <major> <needed name> <needed major>",
-   --  such as "Display.Trellis 1 Language.Leander 1", or "" if there are
-   --  fewer. Florist names what needs a package when Remove would refuse
+   --  of its manifest, as "<name> <major> <needed name> <needed major>
+   --  <lowest version>", such as "Display.Trellis 1 Language.Leander 1
+   --  1.4.0", or "" if there are fewer. The lowest version is left out
+   --  for a package that an older packages server installed, which
+   --  didn't keep it (#2086). Florist names what needs a package when Remove would refuse
    --  it, and lists the majors that nothing needs (ADR 0077, section 6;
    --  #2082). A package installed or removed meanwhile moves the needs
    --  after it, as for Installed_At.

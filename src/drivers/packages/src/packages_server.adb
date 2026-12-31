@@ -76,7 +76,7 @@ package body Packages_Server is
    package Kinded_Clients renames
      Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 
-   Format : constant Rose.Words.Word_32 := 5;
+   Format : constant Rose.Words.Word_32 := 6;
    --  The version of this server's part of the state:
    --
    --    the system's Packages.Maintenance object's identifier
@@ -96,10 +96,13 @@ package body Packages_Server is
    --  A layer's table is the number of its packages, and each package:
    --  its name, major and version, the id of the key that signed it,
    --  whether it has a library tree, the number of its commands and each
-   --  command's name, and the number of packages that it needs and each
-   --  one's name and major. Its pending install is whether one is, and if
-   --  it is, the package's name and major, the name of its archive, and
-   --  the number of exec names that it has used, and each one.
+   --  command's name, the number of packages that it needs and each
+   --  one's name, major and lowest version, whether it is held, and the
+   --  name of its previous archive, or "" (#2086). Its pending install is
+   --  whether one is, and if it is, the package's name and major, the
+   --  name of its archive, the number of exec names that it has used, and
+   --  each one, its version, and the number of exec names of the version
+   --  that it replaces, and each one.
    --
    --  Each package's caps are named, with the layer's prefix, "" for the
    --  system and "u<number>." for a user's: its library tree,
@@ -109,7 +112,10 @@ package body Packages_Server is
    --  are its user's home, "u<number>.home", the user's packages bank,
    --  "u<number>.bank", and its archives directory, "u<number>.archives",
    --  once it has made it. Each folder's Linking_Directory is
-   --  "folder.<n>". Format 4 had no users' layers, format 3 had no index
+   --  "folder.<n>". Format 5 had no lowest versions, holds, previous
+   --  archives, or pending versions and replaced names, and its needs
+   --  read with no lowest version. Format 4 had no users' layers,
+   --  format 3 had no index
    --  records, format 2 had no folders, and format 1 had the first
    --  identifier and a count of 0, and reads as an empty table.
    --  Cap_Set_Service, Exec, Commands, Archives and Library are the
@@ -186,9 +192,13 @@ package body Packages_Server is
 
    type Need_Record is
       record
-         Name  : Unbounded_String;
-         Major : Unbounded_String;
+         Name    : Unbounded_String;
+         Major   : Unbounded_String;
+         Version : Unbounded_String;
       end record;
+   --  A package that a package needs: its name and major, and the lowest
+   --  version that it needs, or "" if the table came from a version of
+   --  the server that didn't keep it (#2086).
 
    package Need_Vectors is
      new Ada.Containers.Vectors (Positive, Need_Record);
@@ -203,12 +213,19 @@ package body Packages_Server is
                       Rose.Capabilities.Null_Capability;
          Commands : Command_Vectors.Vector;
          Needs    : Need_Vectors.Vector;
+         Held     : Boolean := False;
+         Previous : Unbounded_String;
       end record;
    --  A package that the table has: Library is the Directory of its
    --  archive's library tree, or null if it has none, and each command's
    --  Launch is exec's for its program. These are the only caps that the
    --  server keeps for a package: its archive, a file of the zip kind in
-   --  system/packages, is found by its name.
+   --  system/packages, is found by its name. Held is whether Update
+   --  refuses it (ADR 0077, section 9; #2086). Previous is the name of the
+   --  archive of the version that the last Update replaced, or "": a
+   --  process may still read that version's library tree, which deleting
+   --  the archive would end, so it is kept until the next Update or
+   --  Remove of the major (section 6).
 
    package Package_Vectors is
      new Ada.Containers.Vectors (Positive, Package_Record);
@@ -218,12 +235,16 @@ package body Packages_Server is
          Active  : Boolean := False;
          Name    : Unbounded_String;
          Major   : Unbounded_String;
-         Archive : Unbounded_String;
-         Names   : String_Vectors.Vector;
+         Archive  : Unbounded_String;
+         Names    : String_Vectors.Vector;
+         Version  : Unbounded_String;
+         Replaced : String_Vectors.Vector;
       end record;
    --  The install that has begun to change things, if Active: the
    --  package's name and major, the name of its archive in the layer's
-   --  archives directory, and the names it has given exec. It is cleared
+   --  archives directory, the names it has given exec, its version, and,
+   --  for an Update, the exec names of the version that it replaces,
+   --  which are retired once the table has the new one. It is cleared
    --  once the package is in the table and, for the system, its library
    --  is linked, and undone if the install fails or the system is
    --  restored before the package reached the table (ADR 0077, section
@@ -373,6 +394,26 @@ package body Packages_Server is
       Major : String);
 
    overriding function Archive_Deleted
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String)
+      return Boolean;
+
+   overriding procedure Update
+     (Item    : in out Layer_Object;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class);
+
+   overriding procedure Hold
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String);
+
+   overriding procedure Unhold
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String);
+
+   overriding function Is_Held
      (Item  : in out Layer_Object;
       Name  : String;
       Major : String)
@@ -537,6 +578,14 @@ package body Packages_Server is
    function Image (Value : Natural) return String;
    --  Value in decimal, without a space.
 
+   procedure Install_Archive
+     (Item      : in out Layer_Object;
+      Archive   : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Replacing : Boolean);
+   --  Install's work, and Update's if Replacing: verify Archive and put
+   --  its package in Item's table, in place of the version of its major
+   --  that the table has if Replacing (ADR 0077, sections 5 and 6).
+
    procedure Install_Commands
      (Layer     : in out Layer_Object;
       Root      : in out Directory_Clients.Directory_Client;
@@ -602,8 +651,10 @@ package body Packages_Server is
      (Stream  : not null access Ada.Streams.Root_Stream_Type'Class;
       Named   : Rose.Replacement.Named_Caps;
       Layer   : in out Layer_Object;
-      Prefix  : String);
-   --  Read Layer's table and pending install, as Write_Table wrote them.
+      Prefix  : String;
+      Version : Rose.Words.Word_32);
+   --  Read Layer's table and pending install, as Write_Table wrote them
+   --  in the state's format Version.
 
    function Registry_Has (Name : String) return Boolean;
    --  The base system's registry has a command called Name.
@@ -1657,6 +1708,24 @@ package body Packages_Server is
       return Result;
    end Hash_Of;
 
+   ----------
+   -- Hold --
+   ----------
+
+   overriding procedure Hold
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String)
+   is
+      Index : constant Natural := Find_Package (Item, Name, Major);
+   begin
+      if Index = 0 then
+         raise Constraint_Error
+           with "packages: no package " & Name & " in major " & Major;
+      end if;
+      Item.Table (Index).Held := True;
+   end Hold;
+
    -----------
    -- Image --
    -----------
@@ -1679,6 +1748,19 @@ package body Packages_Server is
    overriding procedure Install
      (Item    : in out Layer_Object;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+   begin
+      Install_Archive (Item, Archive, Replacing => False);
+   end Install;
+
+   ---------------------
+   -- Install_Archive --
+   ---------------------
+
+   procedure Install_Archive
+     (Item      : in out Layer_Object;
+      Archive   : in out Rose.Interfaces.Files.File.File_Object'Class;
+      Replacing : Boolean)
    is
       Pending     : Pending_Record renames Item.Pending;
       Table       : Package_Vectors.Vector renames Item.Table;
@@ -1922,11 +2004,59 @@ package body Packages_Server is
                end loop;
             end if;
 
-            if Find_Package (Item, Name, Major) /= 0 then
-               raise Constraint_Error
-                 with "packages: " & Name & " " & Major
-                 & " is installed; updating it isn't done yet";
-            end if;
+            --  Update replaces an installed major, and Install never
+            --  does (ADR 0077, sections 6 and 9; #2086). A held major
+            --  stays where it is, and an older version is installed only
+            --  if every package in the layer that needs the major allows
+            --  it. A need whose lowest version an older server didn't
+            --  keep doesn't stop it.
+
+            declare
+               Index : constant Natural := Find_Package (Item, Name, Major);
+            begin
+               if not Replacing and then Index /= 0 then
+                  raise Constraint_Error
+                    with "packages: " & Name & " " & Major
+                    & " is installed: Update replaces its version";
+               elsif Replacing and then Index = 0 then
+                  raise Constraint_Error
+                    with "packages: " & Name & " " & Major
+                    & " isn't installed in this layer";
+               elsif Replacing then
+                  declare
+                     Old : constant String :=
+                       To_String (Table (Index).Version);
+                  begin
+                     if Table (Index).Held then
+                        raise Constraint_Error
+                          with "packages: " & Name & " " & Major
+                          & " is held at " & Old;
+                     elsif Old = Version then
+                        raise Constraint_Error
+                          with "packages: " & Name & " " & Old
+                          & " is installed already";
+                     elsif Versions.Earlier (Version, Old) then
+                        for Other of Table loop
+                           for Need of Other.Needs loop
+                              if Same_Text (Need.Name, Name)
+                                and then Same_Text (Need.Major, Major)
+                                and then Length (Need.Version) > 0
+                                and then Versions.Earlier
+                                  (Version, To_String (Need.Version))
+                              then
+                                 raise Constraint_Error
+                                   with "packages: "
+                                   & To_String (Other.Name) & " "
+                                   & To_String (Other.Major) & " needs "
+                                   & Name & " "
+                                   & To_String (Need.Version);
+                              end if;
+                           end loop;
+                        end loop;
+                     end if;
+                  end;
+               end if;
+            end;
 
             --  3. What it needs, in this layer, or for a user's, in the
             --  system's.
@@ -1959,10 +2089,13 @@ package body Packages_Server is
                        & Manifests.Needs_Version (Manifest, N);
                   end if;
                   Installed.Needs.Append
-                    (Need_Record'(Name  => To_Unbounded_String
-                                 (Manifests.Needs_Package (Manifest, N)),
-                      Major => To_Unbounded_String
-                                 (Manifests.Needs_Major (Manifest, N))));
+                    (Need_Record'
+                       (Name    => To_Unbounded_String
+                          (Manifests.Needs_Package (Manifest, N)),
+                        Major   => To_Unbounded_String
+                          (Manifests.Needs_Major (Manifest, N)),
+                        Version => To_Unbounded_String
+                          (Manifests.Needs_Version (Manifest, N))));
                end;
             end loop;
 
@@ -1989,14 +2122,17 @@ package body Packages_Server is
 
             --  Its library directory, which for the system goes in the
             --  folder of its package, as its major, which the folder
-            --  mustn't have already. The folders are made now if they are
-            --  new, and Abandon removes them again. A user's package's
+            --  mustn't have already, unless this replaces the version
+            --  that has it. The folders are made now if they are new,
+            --  and Abandon removes them again. A user's package's
             --  library is found through the user's layer alone.
 
             declare
                Index : constant Natural := Root.Find_Entry ("library");
             begin
-               if Index /= 0 and then Is_System (Item) then
+               if Index /= 0 and then Is_System (Item)
+                 and then not Replacing
+               then
                   Pending.Name := To_Unbounded_String (Name);
                   Pending.Major := To_Unbounded_String (Major);
                   declare
@@ -2044,6 +2180,26 @@ package body Packages_Server is
             Pending.Major := To_Unbounded_String (Major);
             Pending.Archive :=
               To_Unbounded_String (Archive_Name (Name, Major, Version));
+            Pending.Version := To_Unbounded_String (Version);
+
+            --  The exec names of the version that this replaces, which
+            --  are retired once the table has this one, and on Restored
+            --  if the checkpoint caught it in between.
+
+            if Replacing then
+               declare
+                  Old : Package_Record renames
+                    Table (Find_Package (Item, Name, Major));
+               begin
+                  for Command of Old.Commands loop
+                     Pending.Replaced.Append
+                       (To_Unbounded_String
+                          (Exec_Name
+                             (Item, Name, Major, To_String (Old.Version),
+                              To_String (Command.Name))));
+                  end loop;
+               end;
+            end if;
 
             --  5. The executables, which nothing can find yet.
 
@@ -2051,13 +2207,54 @@ package body Packages_Server is
          end;
       end;
 
-      --  6. Visible in one step: the table has it from here.
+      --  6. Visible in one step: the table has it from here. An update
+      --  takes the old version's place, so that the package keeps its
+      --  short names, and then the old version's programs are retired,
+      --  and its caps go. Its archive is kept, as the record's Previous,
+      --  in place of the one before it.
 
-      Table.Append (Installed);
-      Committed := True;
+      if Replacing then
+         declare
+            Index : constant Positive :=
+              Find_Package
+                (Item, To_String (Installed.Name),
+                 To_String (Installed.Major));
+            Old   : constant Package_Record := Table (Index);
+         begin
+            Installed.Previous :=
+              To_Unbounded_String
+                (Archive_Name
+                   (To_String (Old.Name), To_String (Old.Major),
+                    To_String (Old.Version)));
+            Table (Index) := Installed;
+            Committed := True;
 
-      if Is_System (Item) then
-         Link_Library (Table.Last_Index);
+            if Is_System (Item) then
+               Link_Library (Index);
+            end if;
+
+            for Name of Pending.Replaced loop
+               Retire (To_String (Name));
+            end loop;
+            for Command of Old.Commands loop
+               Rose.System_Calls.Delete_Cap (Command.Launch);
+            end loop;
+            if Old.Library /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Old.Library);
+            end if;
+            if Length (Old.Previous) > 0
+              and then Old.Previous /= Pending.Archive
+            then
+               Delete_Archive (Item, To_String (Old.Previous));
+            end if;
+         end;
+      else
+         Table.Append (Installed);
+         Committed := True;
+
+         if Is_System (Item) then
+            Link_Library (Table.Last_Index);
+         end if;
       end if;
       Pending := (others => <>);
 
@@ -2077,7 +2274,7 @@ package body Packages_Server is
             Abandon (Item);
          end if;
          raise;
-   end Install;
+   end Install_Archive;
 
    ----------------------
    -- Install_Commands --
@@ -2257,6 +2454,25 @@ package body Packages_Server is
       end;
    end Installed_At;
 
+   -------------
+   -- Is_Held --
+   -------------
+
+   overriding function Is_Held
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String)
+      return Boolean
+   is
+      Index : constant Natural := Find_Package (Item, Name, Major);
+   begin
+      if Index = 0 then
+         raise Constraint_Error
+           with "packages: no package " & Name & " in major " & Major;
+      end if;
+      return Item.Table (Index).Held;
+   end Is_Held;
+
    --------------
    -- Layer_Of --
    --------------
@@ -2336,6 +2552,9 @@ package body Packages_Server is
             Ensure_Folder
               (Rose.Packages.Names.Package_Path (To_String (Item.Name))));
          begin
+            if Folder.Find_Entry (To_String (Item.Major)) /= 0 then
+               Folder.Delete_Directory (To_String (Item.Major));
+            end if;
             Folder.Add_Read_Only_Directory (To_String (Item.Major), Tree);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
@@ -2428,7 +2647,9 @@ package body Packages_Server is
                return To_String (Table (P).Name) & " "
                  & To_String (Table (P).Major) & " "
                  & To_String (Need.Name) & " "
-                 & To_String (Need.Major);
+                 & To_String (Need.Major)
+                 & (if Length (Need.Version) = 0 then ""
+                    else " " & To_String (Need.Version));
             end if;
          end loop;
       end loop;
@@ -2638,7 +2859,7 @@ package body Packages_Server is
 
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version not in 1 | 3 | 4 | Format then
+      if Version not in 1 | 3 | 4 | 5 | Format then
          raise Rose.Replacement.Bad_State with "packages: unknown format";
       end if;
 
@@ -2655,7 +2876,7 @@ package body Packages_Server is
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
-      Read_Table (Stream, Named, The_System, "");
+      Read_Table (Stream, Named, The_System, "", Version);
 
       if Version >= 3 then
          Natural'Read (Stream, Count);
@@ -2732,7 +2953,7 @@ package body Packages_Server is
                      Layer.Archives.Open (Archives);
                   end;
                end if;
-               Read_Table (Stream, Named, Layer.all, Prefix);
+               Read_Table (Stream, Named, Layer.all, Prefix, Version);
                Users.Append (Layer);
             end;
          end loop;
@@ -2749,7 +2970,8 @@ package body Packages_Server is
      (Stream  : not null access Ada.Streams.Root_Stream_Type'Class;
       Named   : Rose.Replacement.Named_Caps;
       Layer   : in out Layer_Object;
-      Prefix  : String)
+      Prefix  : String;
+      Version : Rose.Words.Word_32)
    is
       Pending : Pending_Record renames Layer.Pending;
       Count   : Natural;
@@ -2787,12 +3009,22 @@ package body Packages_Server is
             Natural'Read (Stream, Number);
             for N in 1 .. Number loop
                declare
-                  Need_Name : constant Unbounded_String := Next_Text;
+                  Need_Name  : constant Unbounded_String := Next_Text;
+                  Need_Major : constant Unbounded_String := Next_Text;
+                  Lowest     : constant Unbounded_String :=
+                    (if Version >= 6 then Next_Text
+                     else Null_Unbounded_String);
                begin
                   Item.Needs.Append
-                    (Need_Record'(Name => Need_Name, Major => Next_Text));
+                    (Need_Record'(Name    => Need_Name,
+                                  Major   => Need_Major,
+                                  Version => Lowest));
                end;
             end loop;
+            if Version >= 6 then
+               Boolean'Read (Stream, Item.Held);
+               Item.Previous := Next_Text;
+            end if;
             if (Has_Library
                 and then Item.Library = Rose.Capabilities.Null_Capability)
               or else (for some Command of Item.Commands =>
@@ -2814,6 +3046,13 @@ package body Packages_Server is
          for I in 1 .. Count loop
             Pending.Names.Append (Next_Text);
          end loop;
+         if Version >= 6 then
+            Pending.Version := Next_Text;
+            Natural'Read (Stream, Count);
+            for I in 1 .. Count loop
+               Pending.Replaced.Append (Next_Text);
+            end loop;
+         end if;
       end if;
    end Read_Table;
 
@@ -2963,6 +3202,9 @@ package body Packages_Server is
          end if;
 
          Delete_Archive (Item, Archive_Name (Name, Major, Version));
+         if Length (Removed.Previous) > 0 then
+            Delete_Archive (Item, To_String (Removed.Previous));
+         end if;
       end;
    end Remove;
 
@@ -3034,10 +3276,16 @@ package body Packages_Server is
            Find_Package
              (Layer, To_String (Pending.Name), To_String (Pending.Major));
       begin
-         if Index /= 0 then
+         if Index /= 0
+           and then (Length (Pending.Version) = 0
+                     or else Layer.Table (Index).Version = Pending.Version)
+         then
             if Is_System (Layer) then
                Link_Library (Index);
             end if;
+            for Name of Pending.Replaced loop
+               Retire (To_String (Name));
+            end loop;
             Pending := (others => <>);
          else
             Abandon (Layer);
@@ -3394,6 +3642,36 @@ package body Packages_Server is
       return Result;
    end Table_Names;
 
+   ------------
+   -- Unhold --
+   ------------
+
+   overriding procedure Unhold
+     (Item  : in out Layer_Object;
+      Name  : String;
+      Major : String)
+   is
+      Index : constant Natural := Find_Package (Item, Name, Major);
+   begin
+      if Index = 0 then
+         raise Constraint_Error
+           with "packages: no package " & Name & " in major " & Major;
+      end if;
+      Item.Table (Index).Held := False;
+   end Unhold;
+
+   ------------
+   -- Update --
+   ------------
+
+   overriding procedure Update
+     (Item    : in out Layer_Object;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+   begin
+      Install_Archive (Item, Archive, Replacing => True);
+   end Update;
+
    -----------------
    -- Write_State --
    -----------------
@@ -3490,7 +3768,10 @@ package body Packages_Server is
             for Need of Item.Needs loop
                String'Output (Stream, To_String (Need.Name));
                String'Output (Stream, To_String (Need.Major));
+               String'Output (Stream, To_String (Need.Version));
             end loop;
+            Boolean'Write (Stream, Item.Held);
+            String'Output (Stream, To_String (Item.Previous));
          end;
       end loop;
 
@@ -3501,6 +3782,11 @@ package body Packages_Server is
          String'Output (Stream, To_String (Pending.Archive));
          Natural'Write (Stream, Natural (Pending.Names.Length));
          for Name of Pending.Names loop
+            String'Output (Stream, To_String (Name));
+         end loop;
+         String'Output (Stream, To_String (Pending.Version));
+         Natural'Write (Stream, Natural (Pending.Replaced.Length));
+         for Name of Pending.Replaced loop
             String'Output (Stream, To_String (Name));
          end loop;
       end if;

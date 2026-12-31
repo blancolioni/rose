@@ -13,12 +13,10 @@ interface Packages.Maintenance : Packages.Installed is
    --  package that it needs must be installed, in that major and at
    --  least that version, in this layer or an earlier one. Its commands
    --  and its library become visible together, once everything else is
-   --  done (ADR 0077, section 5). A later version of an installed major
-   --  replaces it, and the old version's running processes finish with
-   --  the old code (section 6). One archive is installed at a time, so a
-   --  package's dependencies are installed before it. It fails, and
+   --  done (ADR 0077, section 5). One archive is installed at a time, so
+   --  a package's dependencies are installed before it. It fails, and
    --  changes nothing, if any check fails, or if the layer has that major
-   --  at the same version or a later one.
+   --  already: Update replaces its version.
 
    procedure Remove
      (Name  : String;
@@ -40,6 +38,43 @@ interface Packages.Maintenance : Packages.Installed is
    --  which is the archive's tree, goes with it. Florist marks such a
    --  package, which Remove still removes. The system's layer keeps its
    --  archives where no user can delete them, and answers False. It
+   --  fails if this layer doesn't have that major.
+
+   procedure Update
+     (Archive : interface Files.File);
+   --  Replace the version of a major that this layer has with the
+   --  package Archive, which is checked as Install checks a package
+   --  (ADR 0077, sections 6 and 9; #2086). The new version's programs
+   --  are installed and the old version's retired, so its running
+   --  processes finish with the old code, and the package keeps its
+   --  place, and so its short names. Its library directory becomes the
+   --  new version's, and the old version's archive is kept, for a
+   --  process that still reads its library, until the next Update or
+   --  Remove of the major. The version may be older, as replacing a
+   --  withdrawn version may need. It fails, and changes nothing, if any
+   --  check fails, if this layer doesn't have the major, if the major is
+   --  held, if it has that version already, or if the version is older
+   --  than one that a package in this layer needs.
+
+   procedure Hold
+     (Name  : String;
+      Major : String);
+   --  Hold the package Name's major Major at the version that is
+   --  installed: Update refuses it until Unhold (ADR 0077, section 9;
+   --  #2086). A hold is the layer's own, and the update boot keeps the
+   --  system's. It fails if this layer doesn't have that major.
+
+   procedure Unhold
+     (Name  : String;
+      Major : String);
+   --  End the hold on the package Name's major Major, if it has one. It
+   --  fails if this layer doesn't have that major.
+
+   function Is_Held
+     (Name  : String;
+      Major : String)
+     return Boolean;
+   --  Whether the package Name's major Major is held in this layer. It
    --  fails if this layer doesn't have that major.
 
 end Packages.Maintenance;

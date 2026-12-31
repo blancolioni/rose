@@ -26,6 +26,14 @@ section 2; #2193), and the three that test-boot gives florist (#2082,
         Rose.Core.Package_Missing_Test 1.0.0, which needs
         Rose.Core.No_Such_Package 1, which is never installed, and has
         only the file library/hello.txt
+    rose-core-package-test-1.1.0.zip
+        Rose.Core.Package_Test 1.1.0, as 1.0.0 is, to which init's
+        packages test updates the first, and goes back (#2086)
+    rose-core-package-needs-later-test-1.0.0.zip
+        Rose.Core.Package_Needs_Later_Test 1.0.0, which needs
+        Rose.Core.Package_Test 1, at least 1.1.0, and has only the file
+        library/hello.txt, which stops the packages server going back to
+        1.0.0 while it is installed (#2086)
     rose-core-package-test-2.0.0.zip
         Rose.Core.Package_Test 2.0.0, the second major, which florist
         installs beside the first (#2084), with the command package-probe,
@@ -106,10 +114,11 @@ def fail(message):
     sys.exit("make-test-packages: " + message)
 
 
-def make_package(output, command, probe, key, target, hello):
+def make_package(output, command, probe, key, target, hello,
+                 version=VERSION):
     subprocess.run(
         [sys.executable, "./scripts/make-package", output,
-         *DESCRIBE, "--package", PACKAGE, "--version", VERSION,
+         *DESCRIBE, "--package", PACKAGE, "--version", version,
          "--key", key, "--target", target,
          "--command", "package-echo=" + command,
          "--command", "package-probe=" + probe,
@@ -337,6 +346,29 @@ def main():
         check=True)
     shutil.copyfile(os.path.join(WORK, "missing", missing),
                     os.path.join(args.directory, missing))
+
+    # The next version of the first major, and a package that needs it,
+    # for updates (#2086).
+    later = "rose-core-package-test-1.1.0.zip"
+    os.makedirs(os.path.join(WORK, "later"))
+    make_package(os.path.join(WORK, "later", later), args.command,
+                 args.probe, args.key, args.target, hello, version="1.1.0")
+    shutil.copyfile(os.path.join(WORK, "later", later),
+                    os.path.join(args.directory, later))
+
+    needs_later = "rose-core-package-needs-later-test-1.0.0.zip"
+    os.makedirs(os.path.join(WORK, "needs-later"))
+    subprocess.run(
+        [sys.executable, "./scripts/make-package",
+         os.path.join(WORK, "needs-later", needs_later),
+         *DESCRIBE, "--package", "Rose.Core.Package_Needs_Later_Test",
+         "--version", VERSION,
+         "--key", args.key, "--target", args.target,
+         "--file", "hello.txt=" + hello,
+         "--needs", PACKAGE + ":1:1.1.0"],
+        check=True)
+    shutil.copyfile(os.path.join(WORK, "needs-later", needs_later),
+                    os.path.join(args.directory, needs_later))
 
     # The second major (#2084).
     major_2 = "rose-core-package-test-2.0.0.zip"
