@@ -153,7 +153,12 @@ package Rose.Init_Capabilities is
    --  init gives it to the supervisor as Processes.Accounting_Service,
    --  which passes it to petal (#2365).
 
-   Last_Cap               : constant := 48;
+   Process_Trace_Cap      : constant := 49;
+   --  Sets and reads a process's trace flags (Rose.Trace_Flags; ADR
+   --  0083, section 2; #2426), for the observe server, which serves
+   --  tracers (#2428).
+
+   Last_Cap               : constant := 49;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;

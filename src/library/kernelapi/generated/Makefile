@@ -38,6 +38,7 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     archives-zip_archive processes-memory_observer storage-store_observer \
     checkpoints-log_observer entropy-sink entropy-source entropy-timings \
     processes-system_statistics processes-observer processes-observing \
+    processes-tracer \
     processes-record_swapper time-zone time-zones time-zones_admin \
     packages-installed \
     packages-maintenance packages-user_layers

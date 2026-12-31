@@ -1,0 +1,9 @@
+--  A tracer of every process in the system: the root bank's (ADR 0083,
+--  section 2). In the category debug, not observe: tracing a system
+--  server logs every user's calls to it, with their data words, which is
+--  more than seeing how the servers are arranged. The rights broker holds
+--  it, and gives a grant of it, which Release ends. A command such as
+--  trace takes it as optional, so that "sudo debug trace mem page-faults"
+--  traces mem, and a plain trace traces the session's processes.
+role Processes.System_Tracer_Service : Processes.Tracer
+  with Category => "debug";

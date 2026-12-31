@@ -17,6 +17,7 @@ with Rose.Kernel.Panic;
 with Rose.Kernel.Capabilities;
 
 with Rose.Invocation.Trace;
+with Rose.Trace_Flags;
 
 package body Rose.Kernel.Invocation is
 
@@ -141,9 +142,8 @@ package body Rose.Kernel.Invocation is
       use Rose.Kernel.Processes;
       Pid : constant Process_Id := Current_Process_Id;
       Log         : constant Boolean :=
-                      (Rose.Kernel.Processes.Trace
-                         (Current_Process_Id)
-                       or else Log_Invocation)
+                      Rose.Kernel.Processes.Traces
+                        (Current_Process_Id, Rose.Trace_Flags.Calls)
         and then not Params.Control.Flags
           (No_Trace);
 

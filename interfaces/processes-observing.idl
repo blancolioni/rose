@@ -1,7 +1,8 @@
 --  The way into the observe server's process lists (ADR 0054, sections 1
---  and 6). Anyone may hold it: it gives an observer only for a bank's
+--  and 6), and to their trace flags (ADR 0083, section 2). Anyone may
+--  hold it: it gives an observer or a tracer only for a bank's
 --  Observer_Token, which only whoever holds the bank can get. Petal holds
---  it, and gives its commands an observer of its own bank.
+--  it, and gives its commands an observer or a tracer of its own bank.
 
 interface Processes.Observing is
 
@@ -12,5 +13,13 @@ interface Processes.Observing is
    --  Observer_Token is Token, or below it. Release it when it is no
    --  longer needed. Fails if Token names no bank, or the observe server
    --  has no room for another observer.
+
+   function Trace
+     (Token : Word_64)
+      return interface Processes.Tracer;
+   --  A tracer of the processes whose banks are the bank whose
+   --  Observer_Token is Token, or below it, as Observe's observer sees
+   --  them. Release it when it is no longer needed. Fails if Token names
+   --  no bank, or the observe server has no room for another tracer.
 
 end Processes.Observing;

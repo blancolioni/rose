@@ -63,6 +63,19 @@ package Init.Self_Tests is
    --  Then release it, and check that its caps fail. True if every
    --  check passed.
 
+   function Trace_Test
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  ADR 0083's trace flags (#2426), through init's Process_Trace cap:
+   --  init has none, takes Calls and Children, reads them back, launches
+   --  echo -n, found through Find_Cap, and clears them, which gives the
+   --  flags it had. echo is created while exec serves init's call, so it
+   --  starts with init's flags, and its calls are in the serial log,
+   --  which test-boot checks. Then a bit that isn't a flag, no words, and
+   --  a process that doesn't exist are refused. True if every check
+   --  passed.
+
    function Bind_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

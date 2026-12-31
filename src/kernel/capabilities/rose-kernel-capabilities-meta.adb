@@ -1,3 +1,4 @@
+with Rose.Trace_Flags;
 with Rose.Boot.Console;
 
 with Rose.Signals;
@@ -107,7 +108,9 @@ package body Rose.Kernel.Capabilities.Meta is
             return;
          end if;
 
-         if Log_Invocation then
+         if Rose.Kernel.Processes.Traces
+           (Process_Id, Rose.Trace_Flags.Calls)
+         then
             Rose.Kernel.Processes.Debug.Put (Process_Id);
             Rose.Boot.Console.Put
               (": new receive cap: ");
@@ -138,7 +141,8 @@ package body Rose.Kernel.Capabilities.Meta is
          end if;
 
          if Log_Endpoint_Cap_Create
-           or else Log_Invocation
+           or else Rose.Kernel.Processes.Traces
+             (Process_Id, Rose.Trace_Flags.Calls)
          then
             Rose.Kernel.Processes.Debug.Put (Process_Id);
             Rose.Boot.Console.Put
@@ -429,16 +433,6 @@ package body Rose.Kernel.Capabilities.Meta is
 
             Rose.Kernel.Processes.Set_Current_State
               (Process_Id, Rose.Kernel.Processes.Ready);
-
-         when Enable_Kernel_Debug =>
-            declare
-               use type Rose.Words.Word;
-               Enabled : constant Boolean :=
-                           Params.Data (1) /= 0;
-            begin
-               Log_Invocation := Enabled;
-               Log_Reply := Enabled;
-            end;
 
          when Exit_Process =>
             Rose.Kernel.Processes.Exit_Process (Process_Id);
