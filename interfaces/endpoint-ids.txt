@@ -283,6 +283,7 @@
 16#3391_44AB_7245_1B60#  rose.interfaces.packages.maintenance.hold(in string; in string)
 16#ED51_9386_B9A9_677B#  rose.interfaces.packages.maintenance.unhold(in string; in string)
 16#DFC2_2A69_B640_2423#  rose.interfaces.packages.maintenance.is_held(in string; in string) return boolean
+16#2A76_29C2_239B_F733#  rose.interfaces.packages.maintenance.offer(in interface rose.interfaces.files.file) return rose.interfaces.packages.maintenance.offer_result
 16#38A3_9B94_88E4_A3C7#  interface rose.interfaces.packages.user_layers
 16#F1D0_0306_AED5_E6AD#  rose.interfaces.packages.user_layers.for_user(in interface rose.interfaces.users.user) return interface rose.interfaces.packages.maintenance
 16#8CEF_3574_F911_CB64#  interface rose.interfaces.processes.exec

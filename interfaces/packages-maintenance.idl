@@ -5,6 +5,9 @@
 
 interface Packages.Maintenance : Packages.Installed is
 
+   type Offer_Result is
+     (Updated, New_Major, Current, Newer_Installed, Held, Not_Installed);
+
    procedure Install
      (Archive : interface Files.File);
    --  Verify the package Archive and install it in this layer: its
@@ -76,5 +79,20 @@ interface Packages.Maintenance : Packages.Installed is
      return Boolean;
    --  Whether the package Name's major Major is held in this layer. It
    --  fails if this layer doesn't have that major.
+
+   function Offer
+     (Archive : interface Files.File)
+     return Offer_Result;
+   --  The update boot's install of a package on the install media (ADR
+   --  0077, sections 8 and 10; #2088): install Archive in this layer if
+   --  it is a newer version of a major that the layer has, Updated, as
+   --  Update would, or a new major of a package that the layer has,
+   --  New_Major, as Install would, beside the majors it has. Otherwise it
+   --  changes nothing, and says why: the layer has that version already,
+   --  Current; a newer one, Newer_Installed, which is never replaced by
+   --  an older one; the major is held, Held; or the layer has no major of
+   --  the package, Not_Installed, since one that it doesn't have was left
+   --  out or removed, and stays so. Archive is checked as Install checks
+   --  it, and it fails, and changes nothing, if any check fails.
 
 end Packages.Maintenance;

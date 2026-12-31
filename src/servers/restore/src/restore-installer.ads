@@ -200,7 +200,10 @@ package Restore.Installer is
    --  process holds their launch caps, which launch the newest version
    --  once the old one is retired (#902). Then each restored server that
    --  implements Replaceable is replaced with the new version of its
-   --  program (Restore.Replacing, #830). The packages' archives are left
-   --  as they are: updating the system's packages is #2088.
+   --  program (Restore.Replacing, #830). Last, each package's archive on
+   --  the media is offered to the system's layer of the packages server
+   --  that took over, which installs a newer version of a major that the
+   --  system has, or a new major beside it, and leaves the rest (ADR
+   --  0077, section 8; #2088).
 
 end Restore.Installer;
