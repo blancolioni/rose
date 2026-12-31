@@ -40,6 +40,7 @@ package Terminal_Server is
       Zones    : Rose.Capabilities.Capability;
       Random   : Rose.Capabilities.Capability;
       Packages : Rose.Capabilities.Capability;
+      Layer    : Rose.Capabilities.Capability;
       Sink     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
@@ -51,6 +52,7 @@ package Terminal_Server is
    --  section 9), zones's Time.Zones (ADR 0079, section 5), the random
    --  driver's Entropy.Random (ADR 0016; #1874) and Entropy.Sink
    --  (#1875), the packages server's Packages.Installed (#2078), the
+   --  user's own layer of packages, Layer, which may be null (#2083), the
    --  console's
    --  Window_Opener for the session (#1270), and the Create_Signal cap. If
    --  the session can't start, say so, release Surface, and end. One that

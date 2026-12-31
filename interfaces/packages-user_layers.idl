@@ -2,11 +2,11 @@
 --  The packages server holds a layer for each user who has asked for one:
 --  the user's own packages, which only that user sees, kept in the
 --  user's home, as home/packages, and charged to the user's packages
---  bank. Whoever starts a user's sessions holds this, the console
---  supervisor and the windows' consoles, and gives each session its
---  user's layer, as its Packages.User_Packages and as the lookup that
---  finds its commands. Holding a User is being the user (ADR 0003), so a
---  layer is given only to whoever holds its user.
+--  bank. Only the console supervisor holds this, which init gives it: it
+--  gives each session its user's layer, as its Packages.User_Packages,
+--  and the layer's Commands.Lookup view, for Commands.Find_Command, and
+--  the console passes both to the session's windows. Holding a User is being the
+--  user (ADR 0003), so a layer is given only to whoever holds its user.
 
 interface Packages.User_Layers is
 

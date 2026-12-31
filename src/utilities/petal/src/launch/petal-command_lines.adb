@@ -58,7 +58,8 @@ package body Petal.Command_Lines is
                    | Http_Service_Cap | System_Statistics_Service_Cap
                    | Zone_Service_Cap | Zones_Service_Cap
                    | Random_Service_Cap | Installed_Service_Cap
-                   | Sink_Service_Cap | Other_Role_Cap;
+                   | User_Packages_Cap | Sink_Service_Cap
+                   | Other_Role_Cap;
    end Is_Bindable;
 
    ------------------

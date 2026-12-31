@@ -215,6 +215,7 @@ package body Terminal_Server is
       Zones    : Rose.Capabilities.Capability;
       Random   : Rose.Capabilities.Capability;
       Packages : Rose.Capabilities.Capability;
+      Layer    : Rose.Capabilities.Capability;
       Sink     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
@@ -285,6 +286,7 @@ package body Terminal_Server is
                Zones_Service    => Zones,
                Random_Service   => Random,
                Installed_Service => Packages,
+               User_Packages    => Layer,
                Sink_Service     => Sink,
                Window_Service   => Windows,
                User             => User,

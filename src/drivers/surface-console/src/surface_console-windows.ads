@@ -75,6 +75,11 @@ package Surface_Console.Windows is
    --  the Entropy.Sink_Service role (ADR 0016, section 4; #1875), or
    --  the null cap.
 
+   procedure Set_User_Packages (Layer : Rose.Capabilities.Capability);
+   --  The session user's own layer of packages, a Packages.Maintenance,
+   --  which a window's petal gives the Packages.User_Packages role (ADR
+   --  0077, section 3; #2083), or the null cap. End_Session forgets it.
+
    procedure Set_Opener (Opener : Rose.Capabilities.Capability);
    --  The session's Window_Opener, which the console serves, for the
    --  windows' sessions (#1270). End_Session forgets it.

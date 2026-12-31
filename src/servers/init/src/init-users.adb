@@ -1748,9 +1748,11 @@ package body Init.Users is
          return False;
       end if;
 
-      --  Its roles' caps and its Auth and Sessions arguments, as
-      --  src/utilities/supervisor/rose-core-supervisor.idl declares them,
-      --  each named (ADR 0052); and its result, Control.
+      --  Its roles' caps and its Auth, Sessions, Lock and User_Layers
+      --  arguments, as src/utilities/supervisor/rose-core-supervisor.idl
+      --  declares them, each named (ADR 0052); and its result, Control.
+      --  User_Layers is packages', or null if packages didn't start: the
+      --  supervisor is the only process given it (#2083).
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
@@ -1783,6 +1785,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "User_Layers");
       Rose.System_Calls.Send_Caps
         (Params,
          (Console,
@@ -1809,7 +1812,8 @@ package body Init.Users is
           Rose.Init_Capabilities.Account_Service_Cap,
           Auth,
           Sessions,
-          Lock));
+          Lock,
+          Packages_Layers));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 1);

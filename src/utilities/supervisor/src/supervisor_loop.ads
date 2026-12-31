@@ -27,6 +27,7 @@ package Supervisor_Loop is
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
+      Layers   : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
    --  Keep the caps that login and the sessions are given: the console's
    --  Terminal, the command registry, the timer, the clock, the rights
@@ -49,8 +50,10 @@ package Supervisor_Loop is
    --  Session_Console, which is given each session's caps so that it can
    --  open windows for it (#586), or null. Lock is the lock process's
    --  Session_Lock, which is told the user of each session (#507), or
-   --  null. Serve Restorable and Supervisor, whose interface cap is
-   --  Control.
+   --  null. Layers is packages' User_Layers, which gives each session's
+   --  user's own layer of packages (ADR 0077, section 2; #2083), or null:
+   --  then sessions get the system's packages. Serve Restorable and
+   --  Supervisor, whose interface cap is Control.
 
    procedure Start_Server
      with No_Return;

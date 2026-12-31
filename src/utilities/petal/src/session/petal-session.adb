@@ -44,6 +44,7 @@ with Rose.Interfaces.Files.Viewing_Kind_Table.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Packages.Installed.Client;
+with Rose.Interfaces.Packages.Maintenance;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Records.Sequence;
@@ -178,6 +179,18 @@ package body Petal.Session is
    --  The packages server's Packages.Installed view of the system's
    --  layer that Set_Packages kept, or null, and a client of it, opened
    --  the first time it is needed (#2078).
+
+   Layer_View_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The Packages.Installed view of the user's own layer that Set_Layer
+   --  made, or null (#2083). Library roles are bound from it, if there
+   --  is one, and from Installed_Cap if not.
+
+   function Binding_Cap return Rose.Capabilities.Capability
+   is (if Layer_View_Cap /= Rose.Capabilities.Null_Capability
+       then Layer_View_Cap
+       else Installed_Cap);
+   --  What library roles are bound from.
 
    function Package_Installed_Library
      (Package_Name : String;
@@ -2959,7 +2972,7 @@ package body Petal.Session is
       return Rose.Capabilities.Capability
    is
    begin
-      if Installed_Cap = Rose.Capabilities.Null_Capability
+      if Binding_Cap = Rose.Capabilities.Null_Capability
         or else Package_Name = ""
         or else Major = ""
       then
@@ -2968,7 +2981,7 @@ package body Petal.Session is
 
       if not Installed_Open then
          Rose.Interfaces.Packages.Installed.Client.Open
-           (Installed, Installed_Cap);
+           (Installed, Binding_Cap);
          Installed_Open := True;
       end if;
 
@@ -3071,7 +3084,7 @@ package body Petal.Session is
       return String
    is
    begin
-      if Installed_Cap = Rose.Capabilities.Null_Capability
+      if Binding_Cap = Rose.Capabilities.Null_Capability
         or else Package_Name = ""
         or else not Rose.Packages.Versions.Is_Version (Version)
       then
@@ -4198,6 +4211,20 @@ package body Petal.Session is
       Error_Text (1 .. Error_Last) :=
         Message (Message'First .. Message'First + Error_Last - 1);
    end Set_Error;
+
+   ---------------
+   -- Set_Layer --
+   ---------------
+
+   procedure Set_Layer (Layer : Rose.Capabilities.Capability) is
+   begin
+      if Layer /= Rose.Capabilities.Null_Capability then
+         Layer_View_Cap :=
+           Rose.System_Calls.Ancestor_Cap
+             (Layer,
+              Rose.Interfaces.Packages.Maintenance.Installed_Interface);
+      end if;
+   end Set_Layer;
 
    ----------------------
    -- Set_Names_Server --

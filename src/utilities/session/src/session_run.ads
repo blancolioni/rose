@@ -25,11 +25,14 @@ package Session_Run is
       Zones    : Rose.Capabilities.Capability;
       Random   : Rose.Capabilities.Capability;
       Packages : Rose.Capabilities.Capability;
+      Layer    : Rose.Capabilities.Capability;
       Sink     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Startup  : String;
       Interactive : Boolean);
-   --  Keep the caps and arguments that Run needs. The launch completes
+   --  Keep the caps and arguments that Run needs: Layer is the user's
+   --  own layer of packages, for petal's Packages.User_Packages role
+   --  (#2083), and may be null. The launch completes
    --  after this, and before anything calls the terminal, which is
    --  waiting for it.
 
