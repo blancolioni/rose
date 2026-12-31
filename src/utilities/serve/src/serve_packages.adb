@@ -212,6 +212,11 @@ package body Serve_Packages is
                Line   : constant String := Need_At (Position);
                Second : constant Natural := Space_After (Line, 2);
                Third  : constant Natural := Space_After (Line, 3);
+               Fourth : constant Natural := Space_After (Line, 4);
+               Last   : constant Natural :=
+                 (if Fourth = 0 then Line'Last else Fourth - 1);
+               --  The lowest version, after the fourth space, isn't
+               --  shown (#2086).
             begin
                exit when Line = "";
                if Third > 0 then
@@ -220,7 +225,7 @@ package body Serve_Packages is
                     (Needer => To_Unbounded_String
                                  (Line (Line'First .. Second - 1)),
                      Needed => To_Unbounded_String
-                                 (Line (Second + 1 .. Line'Last)));
+                                 (Line (Second + 1 .. Last)));
                end if;
             end;
             Position := Position + 1;

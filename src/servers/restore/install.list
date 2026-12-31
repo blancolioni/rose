@@ -533,6 +533,8 @@ rose/core/tests/package-test-other-key.zip        library  copy  test_only
 rose/core/tests/package-test-other-target.zip     library  copy  test_only
 rose/core/tests/rose-core-package-needs-test-1.0.0.zip    library  copy  test_only
 rose/core/tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_only
+rose/core/tests/rose-core-package-test-1.1.0.zip          library  copy  test_only
+rose/core/tests/rose-core-package-needs-later-test-1.0.0.zip  library  copy  test_only
 rose/core/tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
 
 # The indexes of the test source fixture, which init's packages test

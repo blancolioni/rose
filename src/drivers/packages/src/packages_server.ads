@@ -15,7 +15,9 @@ package Packages_Server is
    --  file of the zip kind in the layer's archives directory, installs
    --  its commands in exec, and adds it to the layer's table; for the
    --  system, it links its library tree into the library, below the
-   --  folder of its package (#2397). Remove takes it out again.
+   --  folder of its package (#2397). Update replaces an installed
+   --  major's version, unless the major is held (#2086), and Remove takes
+   --  a package out again.
    --  A new version of the program can take over from a running one (ADR
    --  0032), with the tables.
 

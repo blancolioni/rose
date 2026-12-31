@@ -2218,6 +2218,14 @@ package body Init.Self_Tests is
       Hello_Text   : constant String := "hello from a package" & NL;
       --  The test package, as scripts/make-test-packages makes it.
 
+      Later_Archive : constant String := "rose-core-package-test-1.1.0.zip";
+      Major_2       : constant String := "rose-core-package-test-2.0.0.zip";
+      Needs_Later   : constant String := "Rose.Core.Package_Needs_Later_Test";
+      Needs_Later_Archive : constant String :=
+        "rose-core-package-needs-later-test-1.0.0.zip";
+      --  The test package's next version, its second major, and a package
+      --  that needs at least the next version, for updates (#2086).
+
       Passed   : Boolean := True;
       Layer    : Layers.Maintenance_Client;
       Registry : Registries.Lookup_Client;
@@ -2246,8 +2254,18 @@ package body Init.Self_Tests is
       procedure Check (Name : String; Ok : Boolean);
       --  Report the check Name, and fail the test if it did not hold.
 
-      function Installs (Name : String) return Boolean;
-      --  Whether the layer installs the archive Name, from Tests.
+      function Installs
+        (Name      : String;
+         Replacing : Boolean := False)
+         return Boolean;
+      --  Whether the layer installs the archive Name, from Tests, or if
+      --  Replacing, updates the installed major to it.
+
+      function Lists_Version (Version : String) return Boolean;
+      --  Whether the layer lists the test package's major 1 at Version.
+
+      function Lists_Need (Need : String) return Boolean;
+      --  Whether the layer's Need_At gives Need at some position.
 
       function Checks_Index
         (Index_Name     : String;
@@ -2403,7 +2421,11 @@ package body Init.Self_Tests is
       -- Installs --
       --------------
 
-      function Installs (Name : String) return Boolean is
+      function Installs
+        (Name      : String;
+         Replacing : Boolean := False)
+         return Boolean
+      is
          Directory : Directories.Directory_Client;
          Index     : Natural;
          Archive   : Rose.Interfaces.Files.File.Client.File_Client;
@@ -2418,7 +2440,11 @@ package body Init.Self_Tests is
          if Directories.Has_Error then
             return False;
          end if;
-         Layers.Install (Layer, Archive);
+         if Replacing then
+            Layers.Update (Layer, Archive);
+         else
+            Layers.Install (Layer, Archive);
+         end if;
          Ok := not Layers.Has_Error;
          Rose.Interfaces.Files.File.Client.Close (Archive);
 
@@ -2434,6 +2460,45 @@ package body Init.Self_Tests is
          end loop;
          return Ok;
       end Installs;
+
+      ----------------
+      -- Lists_Need --
+      ----------------
+
+      function Lists_Need (Need : String) return Boolean is
+         Text : String (1 .. 128);
+         Last : Natural;
+      begin
+         for Position in 1 .. Most_Names loop
+            Layers.Need_At (Layer, Position, Text, Last);
+            if Layers.Has_Error or else Last = 0 then
+               return False;
+            elsif Text (1 .. Last) = Need then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Lists_Need;
+
+      -------------------
+      -- Lists_Version --
+      -------------------
+
+      function Lists_Version (Version : String) return Boolean is
+         Wanted : constant String := Test_Package & " 1 " & Version;
+         Text   : String (1 .. 64);
+         Last   : Natural;
+      begin
+         for Position in 1 .. Most_Names loop
+            Layers.Installed_At (Layer, Position, Text, Last);
+            if Layers.Has_Error or else Last = 0 then
+               return False;
+            elsif Text (1 .. Last) = Wanted then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Lists_Version;
 
       -----------------
       -- Reads_Hello --
@@ -2780,6 +2845,55 @@ package body Init.Self_Tests is
          end if;
 
          Check ("refuses a second install", not Installs (Test_Archive));
+
+         --  Updates and holds (ADR 0077, sections 6 and 9; #2086). The
+         --  test package ends at 1.0.0, as it was, for the tests after
+         --  this one.
+
+         Check ("refuses an update to the same version",
+                not Installs (Test_Archive, Replacing => True));
+         Check ("refuses an update of a major that isn't installed",
+                not Installs (Major_2, Replacing => True));
+         Layers.Hold (Layer, Test_Package, "1");
+         Check ("holds a major",
+                not Layers.Has_Error
+                and then Layers.Is_Held (Layer, Test_Package, "1")
+                and then not Layers.Has_Error);
+         Check ("refuses an update of a held major",
+                not Installs (Later_Archive, Replacing => True)
+                and then Lists_Version ("1.0.0"));
+         Layers.Unhold (Layer, Test_Package, "1");
+         Check ("ends a hold",
+                not Layers.Has_Error
+                and then not Layers.Is_Held (Layer, Test_Package, "1")
+                and then not Layers.Has_Error);
+         Check ("updates a major",
+                Installs (Later_Archive, Replacing => True)
+                and then Lists_Version ("1.1.0"));
+         Check ("finds the new version's command", Finds (Test_Command));
+
+         Library := Layers.Library (Layer, Test_Package, "1");
+         if Layers.Has_Error then
+            Check ("gives the new version's library", False);
+         else
+            Check ("gives the new version's library", Reads_Hello);
+            Directories.Close (Library);
+         end if;
+
+         Check ("installs a package that needs the new version",
+                Installs (Needs_Later_Archive));
+         Check ("gives the lowest version that it needs",
+                Lists_Need
+                  (Needs_Later & " 1 " & Test_Package & " 1 1.1.0"));
+         Check ("refuses to go below what a package needs",
+                not Installs (Test_Archive, Replacing => True)
+                and then Lists_Version ("1.1.0"));
+         Layers.Remove (Layer, Needs_Later, "1");
+         Check ("removes it", not Layers.Has_Error);
+         Check ("goes back to an older version",
+                Installs (Test_Archive, Replacing => True)
+                and then Lists_Version ("1.0.0"));
+         Check ("finds the older version's command", Finds (Test_Command));
       end if;
 
       --  The caps that the clients got for their operations. Closing
@@ -2790,6 +2904,9 @@ package body Init.Self_Tests is
          Layers.Get_Name_At_Cap (Layer), Layers.Get_Installed_At_Cap (Layer),
          Layers.Get_Library_Cap (Layer), Layers.Get_Install_Cap (Layer),
          Layers.Get_Remove_Cap (Layer), Layers.Get_Check_Index_Cap (Layer),
+         Layers.Get_Need_At_Cap (Layer), Layers.Get_Update_Cap (Layer),
+         Layers.Get_Hold_Cap (Layer), Layers.Get_Unhold_Cap (Layer),
+         Layers.Get_Is_Held_Cap (Layer),
          Registries.Get_Find_Cap (Registry),
          Registries.Get_First_Position_Cap (Registry),
          Registries.Get_Name_At_Cap (Registry))

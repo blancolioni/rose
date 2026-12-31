@@ -378,6 +378,26 @@ package body Rights_Server is
       Major : String)
       return Boolean;
 
+   overriding procedure Update
+     (Item    : in out Packages_Grant;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class);
+
+   overriding procedure Hold
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String);
+
+   overriding procedure Unhold
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String);
+
+   overriding function Is_Held
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+      return Boolean;
+
    type Packages_Grant_Access is access all Packages_Grant;
 
    --  A grant of Zones_Admin_Service (ADR 0079, section 8; #2161): the
@@ -894,6 +914,20 @@ package body Rights_Server is
          Last := 0;
    end Get_User_Name;
 
+   ----------
+   -- Hold --
+   ----------
+
+   overriding procedure Hold
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+   is
+   begin
+      Check (Item.Number);
+      Real_Packages.Hold (Name, Major);
+   end Hold;
+
    -------------
    -- Install --
    -------------
@@ -930,6 +964,21 @@ package body Rights_Server is
       return Rose.Capabilities.Capability
    is (Packages_Server.Cap_Of
          (Context, Item, Maintenance.Installed_Interface));
+
+   -------------
+   -- Is_Held --
+   -------------
+
+   overriding function Is_Held
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+      return Boolean
+   is
+   begin
+      Check (Item.Number);
+      return Real_Packages.Is_Held (Name, Major);
+   end Is_Held;
 
    -------------
    -- Library --
@@ -1452,6 +1501,33 @@ package body Rights_Server is
      (Item : in out Ntp_Grant)
       return Rose.Capabilities.Capability
    is (Servers_Admin_Server.Cap_Of (Context, Item));
+
+   ------------
+   -- Unhold --
+   ------------
+
+   overriding procedure Unhold
+     (Item  : in out Packages_Grant;
+      Name  : String;
+      Major : String)
+   is
+   begin
+      Check (Item.Number);
+      Real_Packages.Unhold (Name, Major);
+   end Unhold;
+
+   ------------
+   -- Update --
+   ------------
+
+   overriding procedure Update
+     (Item    : in out Packages_Grant;
+      Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
+   is
+   begin
+      Check (Item.Number);
+      Real_Packages.Update (Archive);
+   end Update;
 
    ---------------------
    -- Zones_Admin_Cap --
