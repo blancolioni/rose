@@ -1149,19 +1149,35 @@ package body Restore.Checkpoints is
                   if Segment.Region_Base /= 0 or else Segment.Region_Bound /= 0
                   then
                      declare
-                        Region : constant Rose.Interfaces.Storage.Region.Client
-                          .Region_Client :=
-                            Find_Region
-                              (Store,
-                               Rose.Objects.Object_Id (Segment.Region_Base),
-                               Rose.Objects.Object_Id (Segment.Region_Bound));
+                        package Region_Clients renames
+                          Rose.Interfaces.Storage.Region.Client;
+                        package Access_Clients renames
+                          Rose.Interfaces.Storage.Region_Access.Client;
+                        Region : Region_Clients.Region_Client :=
+                          Find_Region
+                            (Store,
+                             Rose.Objects.Object_Id (Segment.Region_Base),
+                             Rose.Objects.Object_Id (Segment.Region_Bound));
                         Is_Private : constant Boolean :=
                           (Segment.Flags
                            and Rose.Checkpoints.Segment_Private_Region) /= 0;
+                        Access_Client : Access_Clients.Region_Access_Client;
+                        Region_Cap    : Rose.Capabilities.Capability;
                      begin
                         --  mem owns a private segment's region, and is
                         --  given only the Region_Access of any other, as
                         --  Add_Segment gives it (#403).
+
+                        if Is_Private then
+                           Region_Cap :=
+                             Region_Clients.Get_Interface_Cap (Region);
+                        else
+                           Access_Client :=
+                             Region_Clients.Conversions.To_Region_Access
+                               (Region);
+                           Region_Cap :=
+                             Access_Clients.Get_Interface_Cap (Access_Client);
+                        end if;
 
                         Restore_Segment
                           (Item          => Mem,
@@ -1170,16 +1186,20 @@ package body Restore.Checkpoints is
                            Bound         => Rose.Words.Word (Segment.Bound),
                            Limit         => Rose.Words.Word (Segment.Limit),
                            Flags         => Rose.Words.Word (Segment.Flags),
-                           Region        =>
-                             (if Is_Private
-                              then Rose.Interfaces.Storage.Region.Client
-                                .Get_Interface_Cap (Region)
-                              else Rose.Interfaces.Storage.Region_Access
-                                .Client.Get_Interface_Cap
-                                  (Rose.Interfaces.Storage.Region.Client
-                                   .Conversions.To_Region_Access (Region))),
+                           Region        => Region_Cap,
                            Region_Offset =>
                              Rose.Words.Word (Segment.Region_Offset));
+
+                        --  Mem has its own copy of the cap now. Restore
+                        --  keeps none of a segment's caps: there are about
+                        --  a thousand segments, and up to 12 caps for each
+                        --  filled most of restore-install's caps (#2468).
+                        --  Forget, not Close: Close releases the region.
+
+                        if not Is_Private then
+                           Access_Clients.Close (Access_Client);
+                        end if;
+                        Region_Clients.Forget (Region);
                      end;
                   else
                      Restore_Zero_Segment
