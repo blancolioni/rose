@@ -1,3 +1,4 @@
+with Rose.Trace_Flags;
 with Rose.Boot.Console;
 
 with Rose.Kernel.Processes;
@@ -57,7 +58,19 @@ package body Rose.Kernel.Capabilities.Reply is
          Rose.Boot.Console.Put (": receiver is not waiting for reply");
          Rose.Boot.Console.New_Line;
       else
-         if Trace_Launch
+         if Rose.Kernel.Processes.Traces
+           (From_Pid, Rose.Trace_Flags.Replies)
+         then
+            Rose.Kernel.Processes.Debug.Put (From_Pid);
+            Rose.Boot.Console.Put (": reply to ");
+            Rose.Kernel.Processes.Debug.Put (To_Pid);
+            Rose.Boot.Console.New_Line;
+         end if;
+
+         if (Rose.Kernel.Processes.Traces
+               (From_Pid, Rose.Trace_Flags.Events)
+             or else Rose.Kernel.Processes.Traces
+               (To_Pid, Rose.Trace_Flags.Events))
            and then Rose.Kernel.Processes.Is_Command (From_Pid)
          then
             Rose.Kernel.Processes.Debug.Put (From_Pid);

@@ -89,6 +89,10 @@ private
    Log_Cap_Copy             : Boolean := False;
    Log_Endpoint_Cap_Create  : Boolean := False;
    Log_Page_Faults          : Boolean := False;
+   --  Log_Invocation, Log_Reply, Log_Port_IO and Log_Page_Faults are the
+   --  command line's log-invocation, log-reply, log-port-io and
+   --  log-page-faults. Each is a trace flag for every process, as
+   --  Trace_Launch is (Rose.Trace_Flags; ADR 0083, section 1).
    Trace_Launch             : Boolean := False;
    --  Write trace events to the log: those that processes send through
    --  their trace caps, and the kernel's own events for commands

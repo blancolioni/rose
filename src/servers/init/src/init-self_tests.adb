@@ -41,6 +41,7 @@ with Rose.Interfaces.Caps.Releasable_Cap_Set.Client;
 with Rose.Interfaces.Processes.Replacement.Client;
 with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Objects;
+with Rose.Trace_Flags;
 
 with Init.Boot_Steps;
 with Init.Calls;
@@ -174,6 +175,13 @@ package body Init.Self_Tests is
    --  call, so that another process's output can't land inside the line,
    --  where the boot tests' patterns would miss it.
 
+   function Run_Echo
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch echo -n, found through Find_Cap, with no words, so that it
+   --  writes nothing to Standard_Output; True if it completed.
+
    function Test_Bank return Rose.Capabilities.Capability;
    --  A new sub-bank of the system bank, or the null cap if there is no
    --  system bank.
@@ -252,9 +260,6 @@ package body Init.Self_Tests is
       In_Order   : Boolean := True;
       Paired     : Boolean := True;
       Named      : Boolean := True;
-
-      function Run_Echo return Boolean;
-      --  Launch echo -n with no words; True if it completed.
 
       -----------
       -- Check --
@@ -441,46 +446,6 @@ package body Init.Self_Tests is
          end loop;
       end Release;
 
-      --------------
-      -- Run_Echo --
-      --------------
-
-      function Run_Echo return Boolean is
-         Launch_Cap : constant Rose.Capabilities.Capability :=
-           Init.Calls.Find_In_Map (Find_Cap, "echo");
-         Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
-         Endpoint   : Rose.Capabilities.Capability;
-         Params     : aliased Rose.Invocation.Invocation_Record;
-      begin
-         if Launch_Cap = Rose.Capabilities.Null_Capability then
-            return False;
-         end if;
-
-         Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
-         Endpoint :=
-           Rose.Interfaces.Processes.Launch.Client.Launch_Command
-             (Launcher, Rose.Capabilities.Null_Capability);
-         if Endpoint = Rose.Capabilities.Null_Capability then
-            return False;
-         end if;
-
-         --  Its role, as src/utilities/echo/rose-core-echo.idl declares
-         --  it, and New_Line false, so that it writes nothing.
-
-         Rose.System_Calls.Initialize_Send (Params, Endpoint);
-         Rose.Launch_Calls.Start;
-         Rose.Launch_Calls.Send_Cap
-           (Params, "Streams.Standard_Output", Standard_Output);
-         Rose.Launch_Calls.Send_Word (Params, "New_Line", 0);
-         Rose.Launch_Calls.Send_Names (Params);
-         Rose.System_Calls.Receive_Words (Params, 1);
-         Rose.System_Calls.Invoke_Capability (Params);
-
-         return not Params.Control.Flags (Rose.Invocation.Error)
-           and then Params.Control.Flags (Rose.Invocation.Send_Words)
-           and then Params.Data (0) = Completed;
-      end Run_Echo;
-
    begin
       Check ("an account is made", Make (0, Account));
       if not Passed then
@@ -494,7 +459,8 @@ package body Init.Self_Tests is
              and then R.Served_Count = 0);
 
       Check ("init is charged", Invoke (Charge_Cap));
-      Check ("echo runs charged", Run_Echo);
+      Check ("echo runs charged",
+             Run_Echo (Find_Cap, Standard_Output));
       Check ("init stops being charged", Invoke (Stop_Cap));
 
       Check ("the account reads", Read);
@@ -551,7 +517,8 @@ package body Init.Self_Tests is
       Release (Second);
 
       Check ("init is charged to the traced account", Invoke (Charge_Cap));
-      Check ("echo runs traced", Run_Echo);
+      Check ("echo runs traced",
+             Run_Echo (Find_Cap, Standard_Output));
       Check ("init stops being charged to it", Invoke (Stop_Cap));
 
       Read_Trace (Read_Cap);
@@ -3967,6 +3934,51 @@ package body Init.Self_Tests is
         and then Params.Data (0) = Completed;
    end Run;
 
+   --------------
+   -- Run_Echo --
+   --------------
+
+   function Run_Echo
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "echo");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Launch_Cap = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its role, as src/utilities/echo/rose-core-echo.idl declares it,
+      --  and New_Line false, so that it writes nothing.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output", Standard_Output);
+      Rose.Launch_Calls.Send_Word (Params, "New_Line", 0);
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+        and then Params.Data (0) = Completed;
+   end Run_Echo;
+
    --------------------------
    -- Start_Cap_Set_Holder --
    --------------------------
@@ -5031,6 +5043,102 @@ package body Init.Self_Tests is
 
    function Test_Bank return Rose.Capabilities.Capability
    is (Init.Grants.Bank (Test_Page_Limit, Test_Region_Limit));
+
+   ----------------
+   -- Trace_Test --
+   ----------------
+
+   function Trace_Test
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+
+      Traced   : constant Rose.Words.Word :=
+                   Rose.Trace_Flags.Calls + Rose.Trace_Flags.Children;
+      Init_Oid : constant Rose.Words.Word :=
+                   Rose.Words.Word (Rose.Objects.Init_Object_Id);
+      No_Oid   : constant Rose.Words.Word := 16#7FFF_FFF0#;
+      --  An object id that no process has.
+
+      Passed   : Boolean := True;
+      Result   : Rose.Words.Word;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Call
+        (Words  : Natural;
+         Oid    : Rose.Words.Word;
+         Flags  : Rose.Words.Word;
+         Result : out Rose.Words.Word)
+         return Boolean;
+      --  Invoke Process_Trace with the first Words of Oid and Flags; True
+      --  if it didn't fail, with the word it replied in Result.
+
+      ----------
+      -- Call --
+      ----------
+
+      function Call
+        (Words  : Natural;
+         Oid    : Rose.Words.Word;
+         Flags  : Rose.Words.Word;
+         Result : out Rose.Words.Word)
+         return Boolean
+      is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Result := 0;
+         Rose.System_Calls.Initialize_Send
+           (Params, Rose.Init_Capabilities.Process_Trace_Cap);
+         if Words >= 1 then
+            Rose.System_Calls.Send_Word (Params, Oid);
+         end if;
+         if Words >= 2 then
+            Rose.System_Calls.Send_Word (Params, Flags);
+         end if;
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            return False;
+         end if;
+         if Params.Control.Flags (Rose.Invocation.Send_Words) then
+            Result := Params.Data (0);
+         end if;
+         return True;
+      end Call;
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Report_Check (Standard_Output, "trace", Name, Ok);
+         Passed := Passed and then Ok;
+      end Check;
+
+   begin
+      Check ("init has no flags",
+             Call (1, Init_Oid, 0, Result) and then Result = 0);
+      Check ("init takes calls and children",
+             Call (2, Init_Oid, Traced, Result) and then Result = 0);
+      Check ("init's flags read back",
+             Call (1, Init_Oid, 0, Result) and then Result = Traced);
+      Check ("echo runs traced", Run_Echo (Find_Cap, Standard_Output));
+      Check ("init's flags are cleared",
+             Call (2, Init_Oid, 0, Result) and then Result = Traced);
+      Check ("init has no flags again",
+             Call (1, Init_Oid, 0, Result) and then Result = 0);
+      Check ("a bit that isn't a flag is refused",
+             not Call (2, Init_Oid, Rose.Trace_Flags.All_Flags + 1, Result));
+      Check ("no words are refused", not Call (0, 0, 0, Result));
+      Check ("a process that doesn't exist is refused",
+             not Call (1, No_Oid, 0, Result));
+      return Passed;
+   end Trace_Test;
 
    -----------
    -- Works --

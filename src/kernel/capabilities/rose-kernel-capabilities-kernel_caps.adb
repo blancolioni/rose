@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Trace_Flags;
 with Rose.Words;
 
 with Rose.Account_Readings;
@@ -265,6 +266,7 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                   --  (ADR 0081, section 2; #2364).
 
                   Inherit_Account (Pid, Current_Process_Id);
+                  Inherit_Trace (Pid, Current_Process_Id);
 
                   if Params.Control.Flags (Rose.Invocation.Send_Caps) then
                      for Index in 0 .. Params.Control.Last_Sent_Cap loop
@@ -397,7 +399,9 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                Rose.Kernel.Processes.Ready);
 
          when Trace_Endpoint =>
-            if Trace_Launch
+            if Rose.Kernel.Processes.Traces
+                (Rose.Kernel.Processes.Current_Process_Id,
+                 Rose.Trace_Flags.Events)
               and then Params.Control.Flags (Rose.Invocation.Send_Words)
             then
                declare
@@ -1128,6 +1132,53 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                Reply_With_Word (Params, Rose.Words.Word (Count));
                Rose.Invocation.Send_Word (Params.all, Next);
             end;
+
+         when Process_Trace_Endpoint =>
+
+            --  Set or read a process's trace flags by its object id (ADR
+            --  0083, section 2; #2426).
+
+            declare
+               use type Rose.Words.Word;
+               use type Rose.Kernel.Processes.Process_Id;
+               Count : constant Natural :=
+                         (if Params.Control.Flags
+                            (Rose.Invocation.Send_Words)
+                          then Rose.Invocation.Sent_Word_Count (Params.all)
+                          else 0);
+               Pid   : constant Rose.Kernel.Processes.Process_Id :=
+                         (if Count > 0
+                          then Rose.Kernel.Processes.To_Process_Id
+                            (Rose.Objects.Object_Id (Params.Data (0)))
+                          else Rose.Kernel.Processes.Null_Process_Id);
+            begin
+               if Count = 0
+                 or else (Count > 1
+                          and then Params.Data (1)
+                            > Rose.Trace_Flags.All_Flags)
+               then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Request_Error);
+               elsif Pid = Rose.Kernel.Processes.Null_Process_Id then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Invalid_Object);
+               else
+                  declare
+                     Old : constant Rose.Words.Word :=
+                             Rose.Kernel.Processes.Trace_Flags (Pid);
+                  begin
+                     if Count > 1 then
+                        Rose.Kernel.Processes.Set_Trace_Flags
+                          (Pid, Params.Data (1));
+                     end if;
+                     Reply_With_Word (Params, Old);
+                  end;
+               end if;
+            end;
+
+            Rose.Kernel.Processes.Set_Current_State
+              (Rose.Kernel.Processes.Current_Process_Id,
+               Rose.Kernel.Processes.Ready);
 
          when Create_Account_Endpoint =>
 

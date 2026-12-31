@@ -58,10 +58,32 @@ package Rose.Kernel.Processes is
    procedure Kill_Process
      (Process : Process_Id);
 
-   function Trace (Process : Process_Id) return Boolean;
+   function Traces
+     (Process : Process_Id;
+      Flag    : Rose.Words.Word)
+      return Boolean;
+   --  True if the kernel logs Process's events of the kind Flag, one of
+   --  Rose.Trace_Flags' bits: the command line's flag for it is on, or
+   --  Process has the flag (ADR 0083, section 1; #2426). Process need
+   --  not be valid: then only the command line counts.
 
-   procedure Start_Trace (Process : Process_Id);
-   procedure Stop_Trace (Process : Process_Id);
+   function Trace_Flags (Process : Process_Id) return Rose.Words.Word;
+   --  Process's own trace flags, as Rose.Trace_Flags' bits.
+
+   procedure Set_Trace_Flags
+     (Process : Process_Id;
+      Flags   : Rose.Words.Word);
+   --  Set Process's own trace flags to those of Rose.Trace_Flags' bits
+   --  in Flags.
+
+   procedure Inherit_Trace
+     (Child   : Process_Id;
+      Creator : Process_Id);
+   --  Child, which Creator has just made, starts with Creator's trace
+   --  flags if they include Children, or else with those of the process
+   --  whose call Creator serves, if theirs do: a command that petal
+   --  launches is created by exec, while it serves petal's call (ADR
+   --  0083, section 1).
 
    procedure Set_Current_Invocation
      (Invocation : Rose.Invocation.Invocation_Record);
@@ -1029,12 +1051,15 @@ private
 
    type Process_Flag is
      (Receive_Any, Receive_Cap, Invoke_Reply, Wait_Reply,
-      Interrupt_Resume, Message_Queued, Trace, Boot_Module,
+      Interrupt_Resume, Message_Queued, Retired_Trace, Boot_Module,
       Persistent, Checkpoint_Page_Fault, Fault_Pending, Restore_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
       Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending,
       Ended_By_Interrupt, Sending_Open_Call);
    --  Flags are saved in a checkpoint by position, so new ones go last.
+   --  Retired_Trace is never set: it was a process's one trace flag
+   --  until ADR 0083 gave each process a word of them (Trace_Flags),
+   --  which isn't saved, and it keeps its place.
    --  Memory_Registered: mem was told about the process when it was
    --  loaded, so mem ends it when it exits. Exit_Pending: it has exited,
    --  and mem is to be told when it next receives (#697). Call_Restart:
@@ -1333,6 +1358,15 @@ private
          --  True if the process charged itself to Account with an account
          --  cap's Charge, and then the account it was charged to before
          --  (#2365). Not saved either.
+         Trace_Flags       : Rose.Words.Word_8 := 0;
+         --  What the kernel logs for the process, as Rose.Trace_Flags'
+         --  bits (ADR 0083; #2426). Not saved in a checkpoint: at a
+         --  restore every process starts with none.
+         Serving_Trace     : Rose.Words.Word_8 := 0;
+         --  The flags that a process created by this one starts with
+         --  because of the call that it serves (Child_Trace): from the
+         --  call's delivery until it replies or receives again, as
+         --  Serving_Account. Not saved either.
       end record;
 
    function Current_Tick return Rose.Words.Word_64;
@@ -1539,10 +1573,6 @@ private
 
    function Current_Object_Id return Rose.Objects.Object_Id
    is (Current_Process.Oid);
-
-   function Trace (Process : Process_Id) return Boolean
-   is (Is_Valid_Process_Id (Process)
-       and then Entry_Of (Process).Flags (Trace));
 
    function Directory_Page
      (Pid : Process_Id)

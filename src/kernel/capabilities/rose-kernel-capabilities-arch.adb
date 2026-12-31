@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Trace_Flags;
 with Rose.Arch;
 with Rose.Words;
 
@@ -32,7 +33,10 @@ package body Rose.Kernel.Capabilities.Arch is
       Size       : constant Port_IO_Size :=
                      Port_IO_Size'Val
                        (Natural (Cap.Payload / 2 ** 16 mod 4));
-      Log_Calls : constant Boolean := Log_Port_IO;
+      Log_Calls : constant Boolean :=
+                    Rose.Kernel.Processes.Traces
+                      (Rose.Kernel.Processes.Current_Process_Id,
+                       Rose.Trace_Flags.Port_IO);
 
       procedure Send_To_Encoded_Port (Value : Word);
       procedure Send_To_First_Port (Value : Word);
