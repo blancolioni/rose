@@ -73,9 +73,18 @@ package body Restore.Replacing is
    Waited_For_Room : Boolean := False;
    --  This update has said that it waits for a checkpoint
 
+   Replacer      : Rose.Interfaces.Processes.Replacer.Client.Replacer_Client;
+   Replacer_Open : Boolean := False;
+   --  The Replacer client, opened once for every server it replaces
+
    Last_Error : Integer := 0;
    --  The position of the invocation error at which the last replacement
    --  stopped, if a call failed
+
+   function Cap_Count return Natural;
+   --  How many caps restore holds: test-update-repeat checks it after
+   --  the handovers, which ran restore-install out of caps when they and
+   --  the restore of the checkpoint kept the caps they took (#2468)
 
    function Has_Previous (Text : String) return Boolean;
    --  True if the command whose metadata is Text has a Previous argument:
@@ -112,6 +121,22 @@ package body Restore.Replacing is
          Programs (Program_Count).Launch := Launch;
       end if;
    end Add_Program;
+
+   ---------------
+   -- Cap_Count --
+   ---------------
+
+   function Cap_Count return Natural is
+      Cap   : Rose.Capabilities.Capability :=
+        Rose.System_Calls.Next_Slot (Rose.Capabilities.Null_Capability);
+      Count : Natural := 0;
+   begin
+      while Cap /= Rose.Capabilities.Null_Capability loop
+         Count := Count + 1;
+         Cap := Rose.System_Calls.Next_Slot (Cap);
+      end loop;
+      return Count;
+   end Cap_Count;
 
    ------------------
    -- Has_Previous --
@@ -215,11 +240,18 @@ package body Restore.Replacing is
    is
       package Replacements renames Rose.Interfaces.Processes.Replacement
         .Client;
-      Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
-      Replacer : Rose.Interfaces.Processes.Replacer.Client.Replacer_Client;
-      Last     : Natural;
-      Endpoint : Rose.Capabilities.Capability;
-      Params   : aliased Rose.Invocation.Invocation_Record;
+      package Launch_Client renames Rose.Interfaces.Processes.Launch.Client;
+      package Replacer_Client renames
+        Rose.Interfaces.Processes.Replacer.Client;
+      package Bank_Client renames Rose.Interfaces.Storage.Bank.Client;
+
+      Launcher    : Launch_Client.Launch_Client;
+      Replacement : Replacements.Replacement_Client;
+      Sibling     : Bank_Client.Bank_Client;
+      Endpoint    : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+      Params      : aliased Rose.Invocation.Invocation_Record;
+      Result      : Outcome;
 
       function Completes return Boolean
       is (not Params.Control.Flags (Rose.Invocation.Error)
@@ -227,111 +259,60 @@ package body Restore.Replacing is
           and then Params.Data (0) = Completed);
       --  The launch call in Params completed
 
-      function Wait_Until_Ready
-        (Replacement : Replacements.Replacement_Client)
-         return Boolean;
+      function Wait_Until_Ready return Boolean;
       --  Ask Replacement until the old version is between calls, up to
       --  a limit. Between the questions, wait on the timer: the old
       --  version runs at a lower priority than this server and mem, so
       --  asking again at once leaves it no time to get back to its
       --  receive, and the replacement failed (as in #1544).
 
-      ----------------------
-      -- Wait_Until_Ready --
-      ----------------------
+      function Start_Replacement return Replacements.Replacement_Client;
+      --  Ask mem to start the replacement. Mem refuses with
+      --  Request_Would_Block until a checkpoint has made room for the
+      --  handover, which the kernel won't checkpoint (#2122): wait on
+      --  the timer, which lets the checkpoint run, and ask again, up
+      --  to Room_Waits times.
 
-      function Wait_Until_Ready
-        (Replacement : Replacements.Replacement_Client)
-         return Boolean
-      is
-      begin
-         if Restore.Timer.Has_Timer then
-            for Attempt in 1 .. Ready_Waits loop
-               if Replacements.Ready (Replacement) then
-                  return True;
-               end if;
-               Restore.Timer.Wait (Ready_Wait_Milliseconds);
-            end loop;
-         else
-            for Attempt in 1 .. 2_000 loop
-               if Replacements.Ready (Replacement) then
-                  return True;
-               end if;
-            end loop;
-         end if;
-         return Replacements.Ready (Replacement);
-      end Wait_Until_Ready;
+      function Attempt return Outcome;
+      --  The replacement, up to the step at which it stopped
 
-   begin
-      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, New_Launch);
-      Read_Metadata
-        (Rose.Interfaces.Processes.Launch.Client.Get_Metadata_Cap (Launcher),
-         Last);
-      if not Has_Previous (Metadata_Text (1 .. Last)) then
-         return No_Metadata;
-      end if;
+      procedure Delete_Caps;
+      --  Delete every cap that Attempt took. Restore-install replaces
+      --  about two hundred servers in an update, and keeping two dozen
+      --  caps for each ran it out of caps (#2468). Launch's own cap is
+      --  the program's, which the next server of the same program uses,
+      --  so only the caps opened from it go.
 
-      Rose.Interfaces.Processes.Replacer.Client.Open (Replacer, Replacer_Cap);
-      if Rose.Interfaces.Processes.Replacer.Client
-        .Get_Replace_Process_Cap (Replacer)
-        = Rose.Capabilities.Null_Capability
-      then
-         return No_Replacer;
-      end if;
+      -------------
+      -- Attempt --
+      -------------
 
-      declare
+      function Attempt return Outcome is
          use type Rose.Invocation.Invocation_Error;
-
-         function Start_Replacement return Replacements.Replacement_Client;
-         --  Ask mem to start the replacement. Mem refuses with
-         --  Request_Would_Block until a checkpoint has made room for the
-         --  handover, which the kernel won't checkpoint (#2122): wait on
-         --  the timer, which lets the checkpoint run, and ask again, up
-         --  to Room_Waits times.
-
-         -----------------------
-         -- Start_Replacement --
-         -----------------------
-
-         function Start_Replacement return Replacements.Replacement_Client
-         is
-            package Replacer_Client renames
-              Rose.Interfaces.Processes.Replacer.Client;
-         begin
-            for Attempt in 1 .. Room_Waits loop
-               declare
-                  Result : constant Replacements.Replacement_Client :=
-                    Replacer_Client.Replace_Process (Replacer, Control);
-               begin
-                  if not Replacer_Client.Has_Error
-                    or else Replacer_Client.Get_Last_Error
-                      /= Rose.Invocation.Request_Would_Block
-                    or else not Restore.Timer.Has_Timer
-                  then
-                     return Result;
-                  end if;
-               end;
-
-               if not Waited_For_Room then
-                  Rose.Console_IO.Put_Line
-                    ("restore: waiting for a checkpoint to make room for"
-                     & " the handovers");
-                  Waited_For_Room := True;
-               end if;
-               Restore.Timer.Wait (Room_Wait_Milliseconds);
-            end loop;
-            return Replacer_Client.Replace_Process (Replacer, Control);
-         end Start_Replacement;
-
-         Replacement : constant Replacements.Replacement_Client :=
-           Start_Replacement;
-         Committed   : Boolean;
+         Last : Natural;
       begin
-         if Rose.Interfaces.Processes.Replacer.Client.Has_Error then
+         Launch_Client.Open (Launcher, New_Launch);
+         Read_Metadata (Launch_Client.Get_Metadata_Cap (Launcher), Last);
+         if not Has_Previous (Metadata_Text (1 .. Last)) then
+            return No_Metadata;
+         end if;
+
+         if not Replacer_Open then
+            Replacer_Client.Open (Replacer, Replacer_Cap);
+            Replacer_Open := True;
+         end if;
+         if Replacer_Client.Get_Replace_Process_Cap (Replacer)
+           = Rose.Capabilities.Null_Capability
+         then
+            return No_Replacer;
+         end if;
+
+         Replacement := Start_Replacement;
+         if Replacer_Client.Has_Error then
             Last_Error :=
               Rose.Invocation.Invocation_Error'Pos
-                (Rose.Interfaces.Processes.Replacer.Client.Get_Last_Error);
-            if Rose.Interfaces.Processes.Replacer.Client.Get_Last_Error
+                (Replacer_Client.Get_Last_Error);
+            if Replacer_Client.Get_Last_Error
               = Rose.Invocation.Request_Would_Block
             then
                return No_Room;
@@ -345,7 +326,7 @@ package body Restore.Replacing is
 
          --  The old version has to be between calls (section 4).
 
-         if not Wait_Until_Ready (Replacement) then
+         if not Wait_Until_Ready then
             Replacements.Release (Replacement);
             return Not_Ready;
          end if;
@@ -353,17 +334,10 @@ package body Restore.Replacing is
          --  The new version is launched against the bank that mem gives,
          --  a sibling of the old version's (section 6).
 
-         declare
-            Sibling : constant Rose.Interfaces.Storage.Bank.Client
-              .Bank_Client :=
-              Replacements.Bank (Replacement);
-         begin
-            Endpoint :=
-              Rose.Interfaces.Processes.Launch.Client.Launch_Command
-                (Launcher,
-                 Rose.Interfaces.Storage.Bank.Client
-                   .Get_Interface_Cap (Sibling));
-         end;
+         Sibling := Replacements.Bank (Replacement);
+         Endpoint :=
+           Launch_Client.Launch_Command
+             (Launcher, Bank_Client.Get_Interface_Cap (Sibling));
 
          if Endpoint = Rose.Capabilities.Null_Capability then
             Replacements.Release (Replacement);
@@ -387,15 +361,107 @@ package body Restore.Replacing is
          --  The old version has just answered the new version's calls,
          --  and has to be between calls again (#926).
 
-         if Completes and then not Wait_Until_Ready (Replacement) then
+         if Completes and then not Wait_Until_Ready then
             Replacements.Release (Replacement);
             return Not_Ready;
          end if;
 
-         Committed := Completes and then Replacements.Commit (Replacement);
-         Replacements.Release (Replacement);
-         return (if Committed then Replaced else Not_Taken_Over);
-      end;
+         declare
+            Committed : constant Boolean :=
+              Completes and then Replacements.Commit (Replacement);
+         begin
+            Replacements.Release (Replacement);
+            return (if Committed then Replaced else Not_Taken_Over);
+         end;
+      end Attempt;
+
+      -----------------
+      -- Delete_Caps --
+      -----------------
+
+      procedure Delete_Caps is
+      begin
+         if not Params.Control.Flags (Rose.Invocation.Error) then
+            for I in 0 .. Rose.Invocation.Sent_Cap_Count (Params) - 1 loop
+               Rose.System_Calls.Delete_Cap
+                 (Rose.Invocation.Sent_Cap
+                    (Params, Rose.Invocation.Capability_Index (I)));
+            end loop;
+         end if;
+         Rose.System_Calls.Delete_Cap (Endpoint);
+         Bank_Client.Close (Sibling);
+         Replacements.Forget (Replacement);
+         Rose.System_Calls.Delete_Cap
+           (Launch_Client.Get_Launch_Cap (Launcher));
+         Rose.System_Calls.Delete_Cap
+           (Launch_Client.Get_Launch_Command_Cap (Launcher));
+         Rose.System_Calls.Delete_Cap
+           (Launch_Client.Get_Metadata_Cap (Launcher));
+         Rose.System_Calls.Delete_Cap
+           (Launch_Client.Get_Launch_Command_With_Interrupt_Cap (Launcher));
+      end Delete_Caps;
+
+      -----------------------
+      -- Start_Replacement --
+      -----------------------
+
+      function Start_Replacement return Replacements.Replacement_Client
+      is
+         use type Rose.Invocation.Invocation_Error;
+      begin
+         for Try in 1 .. Room_Waits loop
+            declare
+               Started : Replacements.Replacement_Client :=
+                 Replacer_Client.Replace_Process (Replacer, Control);
+            begin
+               if not Replacer_Client.Has_Error
+                 or else Replacer_Client.Get_Last_Error
+                   /= Rose.Invocation.Request_Would_Block
+                 or else not Restore.Timer.Has_Timer
+               then
+                  return Started;
+               end if;
+               Replacements.Forget (Started);
+            end;
+
+            if not Waited_For_Room then
+               Rose.Console_IO.Put_Line
+                 ("restore: waiting for a checkpoint to make room for"
+                  & " the handovers");
+               Waited_For_Room := True;
+            end if;
+            Restore.Timer.Wait (Room_Wait_Milliseconds);
+         end loop;
+         return Replacer_Client.Replace_Process (Replacer, Control);
+      end Start_Replacement;
+
+      ----------------------
+      -- Wait_Until_Ready --
+      ----------------------
+
+      function Wait_Until_Ready return Boolean is
+      begin
+         if Restore.Timer.Has_Timer then
+            for Try in 1 .. Ready_Waits loop
+               if Replacements.Ready (Replacement) then
+                  return True;
+               end if;
+               Restore.Timer.Wait (Ready_Wait_Milliseconds);
+            end loop;
+         else
+            for Try in 1 .. 2_000 loop
+               if Replacements.Ready (Replacement) then
+                  return True;
+               end if;
+            end loop;
+         end if;
+         return Replacements.Ready (Replacement);
+      end Wait_Until_Ready;
+
+   begin
+      Result := Attempt;
+      Delete_Caps;
+      return Result;
    end Replace;
 
    ---------------------
@@ -477,6 +543,7 @@ package body Restore.Replacing is
                      end if;
                   end;
                end if;
+               Rose.System_Calls.Delete_Cap (Control);
             end if;
          end;
       end loop;
@@ -486,6 +553,10 @@ package body Restore.Replacing is
       Rose.Console_IO.Put ("; unchanged: ");
       Rose.Console_IO.Put (Integer (Failed_Count));
       Rose.Console_IO.New_Line;
+
+      Rose.Console_IO.Put ("restore: holds ");
+      Rose.Console_IO.Put (Cap_Count);
+      Rose.Console_IO.Put_Line (" caps after the handovers");
    end Replace_Servers;
 
 end Restore.Replacing;

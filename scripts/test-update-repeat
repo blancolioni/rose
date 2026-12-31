@@ -30,7 +30,10 @@
 #      that each of those updates restarts into: exec leaked two caps a
 #      program at each update (#1536), and four for each new version's
 #      Launch object (#1537), and restore reads at most 1428 caps a
-#      process (#1409);
+#      process (#1409). Restore-install has to hold fewer than half of
+#      the 16,127 caps a process can have after the handovers: it kept
+#      the caps it took for each segment it restored and each server it
+#      replaced, and an update ran out of them (#2468);
 #   4. runs check-log.py on the disk, which has to find the log
 #      consistent.
 #
@@ -115,6 +118,14 @@ while [ $update -le "$COUNT" ]; do
         "$WORK/console-update-$update"
     grep -q "^exec: can't follow" "$WORK/console-update-$update" \
         && { echo "FAIL: exec couldn't follow a process"; exit 1; }
+    RESTORE_CAPS=$(sed -n 's/^restore: holds \([0-9]*\) caps after the handovers.*/\1/p' \
+        "$WORK/console-update-$update" | tail -1)
+    [ -n "$RESTORE_CAPS" ] \
+        || { echo "FAIL: restore didn't say how many caps it holds"; exit 1; }
+    echo "Update $update: restore holds $RESTORE_CAPS caps after the handovers"
+    [ "$RESTORE_CAPS" -lt 8000 ] \
+        || { echo "FAIL: restore holds $RESTORE_CAPS caps after the" \
+                  "handovers, of the 16,127 it can have"; exit 1; }
 
     if [ $update -ge 2 ]; then
         PAGES=$(in_use "$WORK/console-update-$update")
