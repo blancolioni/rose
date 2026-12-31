@@ -47,10 +47,13 @@ command Rose.Core.Florist
           names, florist installs the newest version that isn't
           withdrawn, unless the version installed is at least the one
           needed, and what that needs in turn: two majors of one package
-          are installed side by side. A major that is installed keeps
-          its version: replacing it, as a package or as what one needs,
-          is refused, and comes with florist update (#2086). It writes
-          what it chose and why,
+          are installed side by side. A major that is installed at a
+          version below the one needed is updated, as florist update
+          updates it, unless it is held, which is refused, naming the
+          hold (#2086). A version that is named is installed in place of
+          the version of its major that is installed, even an older one,
+          and florist warns that an older version refuses the state that
+          a newer one has converted. It writes what it chose and why,
           asks once, and installs what is needed first. A need that no
           source's version meets is refused before anything is
           installed, naming the package, the version and what needs it.
@@ -62,7 +65,24 @@ command Rose.Core.Florist
           chooses a major when two are installed. A package that another
           one needs isn't removed, and florist names what needs it.
           florist list writes each package with its major and version, and
-          marks the majors that nothing needs.
+          marks the majors that nothing needs, and those that are held.
+
+          florist update NAME installs the newest version that isn't
+          withdrawn of each installed major of NAME, from the first
+          source that has the package, and florist update alone does it
+          for every package, with what the new versions need, as florist
+          install does (ADR 0077, section 6; #2086). A new major is
+          never an update: florist says that it is there, and florist
+          install NAME@MAJOR installs it beside the old one. A withdrawn
+          version that is installed is named, with its reason, and
+          replaced with the newest version that isn't withdrawn, even an
+          older one, unless what needs the major needs a later one;
+          florist warns that the older version refuses the state that the
+          withdrawn one has converted, and to wait for the version that
+          fixes it. florist hold NAME@VERSION holds the major at VERSION,
+          which is the version installed, and florist update skips a held
+          major and says so; florist unhold NAME@MAJOR ends the hold.
+          Under sudo packages, each works on the system's packages.
 
           florist sources lists the sources that packages come from
           (ADR 0077, section 7), in the order that florist reads them,
@@ -86,12 +106,18 @@ command Rose.Core.Florist
           system's. A package of the user's whose archive has been
           deleted from home/packages is marked, with the florist remove
           that removes it. florist remove removes only the user's own.
+          Since the system's packages can't see the user's, the system
+          can remove a major that a user's package needs, or take it
+          below the version that it needs: each florist run but florist
+          sources writes each need of the user's packages that isn't met,
+          with the two ways out, installing what is needed or removing
+          what needs it.
           """
 is
    Action : String
-     with Help => "install, remove, list or sources";
+     with Help => "install, update, hold, unhold, remove, list or sources";
    Name : String := ""
-     with Help => "the package to remove, as kilo, or to install, as kilo, kilo@0.1 or kilo@0.1.0";
+     with Help => "the package to install, as kilo, kilo@0.1 or kilo@0.1.0, to update or remove, as kilo or kilo@0.1, to hold, as kilo@0.1.0, or to unhold, as kilo@0.1";
    Archive : in Files.File := null
      with Short_Name => 'a',
           Help       => "the archive of the package to install";

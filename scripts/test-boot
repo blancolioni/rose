@@ -1568,6 +1568,20 @@ in_section "^removed Rose.Core.Package_Test 2" \
 in_section "^package-probe: state: probed\$" \
     || { show_section; fail "the short name did not go back to major 1"; }
 
+# The system's packages can't see a user's (#2086): the system removes
+# the test package's major 1, which the user's package needs, and the
+# user's florist says so, with the two ways out. The system's major 1 is
+# installed again for what comes after.
+check_section florist-user-unmet 180
+in_section "^Rose.Core.Package_Needs_Test 1 needs Rose.Core.Package_Test 1, at least 1.0.0, which isn't installed" \
+    || { show_section; fail "florist did not say that the user's package needs what the system removed"; }
+in_section "florist install Rose.Core.Package_Test@1 installs it for you, or florist remove Rose.Core.Package_Needs_Test@1 removes what needs it" \
+    || { show_section; fail "florist did not give the ways out of an unmet need"; }
+in_section "^removed Rose.Core.Package_Needs_Test 1" \
+    || { show_section; fail "florist did not remove the user's package"; }
+in_section "^installed Rose.Core.Package_Test 1.0.0" \
+    || { show_section; fail "florist did not install the system's test package again"; }
+
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of
 # //system/version shows the version, and a source that doesn't exist is
@@ -2242,15 +2256,12 @@ if [ "$NETWORK_CARD" != none ]; then
         # is refused when it is named; and what a package needs, both
         # majors of a diamond, in the order that installs what is
         # needed first, and refuses a need that no version meets. A
-        # major that is installed isn't replaced: that is florist
-        # update (#2086).
+        # major that is installed is updated (#2086).
         check_section florist-choose-major 300
-        in_section "1.0.0 is installed: updating it to 1.1.0 comes with florist update" \
-            || { show_section; fail "florist did not refuse to replace the version of an installed major"; }
         in_section "^chose Rose.Core.Package_Source_Test 1.1.0 from fixture" \
             || { show_section; fail "florist did not choose the newest version of major 1"; }
-        in_section "^installed Rose.Core.Package_Source_Test 1.1.0" \
-            || { show_section; fail "florist did not install the newest version of major 1"; }
+        in_section "^updated Rose.Core.Package_Source_Test 1.0.0 to 1.1.0" \
+            || { show_section; fail "florist did not update an installed major to its newest version"; }
         check_section florist-choose-candidate 240
         in_section "^installed Rose.Core.Package_Source_Test 1.2.0-rc1" \
             || { show_section; fail "florist did not install a release candidate that was named"; }
@@ -2284,6 +2295,51 @@ if [ "$NETWORK_CARD" != none ]; then
         if in_section "^installed "; then
             show_section; fail "florist installed something for a need that no version meets"
         fi
+        # florist update (#2086): the newest version of a major, saying
+        # that a newer major is there; going back by name, with its
+        # warning; a hold, which keeps only the installed version, which
+        # list marks, and which update skips, until unhold ends it; a
+        # withdrawn version that is installed, which update replaces
+        # with the newest one that isn't, though it is older; and a hold
+        # below what a package to install needs, which refuses it.
+        check_section florist-update 300
+        in_section "Rose.Core.Package_Source_Test major 2 is newer: florist install Rose.Core.Package_Source_Test@2 installs it beside major 1" \
+            || { show_section; fail "florist update did not say that a newer major is there"; }
+        in_section "^updated Rose.Core.Package_Source_Test 1.0.0 to 1.1.0" \
+            || { show_section; fail "florist update did not update a major"; }
+        check_section florist-update-hold 300
+        in_section "^  going back from 1.1.0 to 1.0.0: " \
+            || { show_section; fail "florist did not warn that it goes back"; }
+        in_section "^updated Rose.Core.Package_Source_Test 1.1.0 to 1.0.0" \
+            || { show_section; fail "florist did not go back to a version that was named"; }
+        in_section "a hold keeps the version installed" \
+            || { show_section; fail "florist held a version that isn't installed"; }
+        in_section "^held Rose.Core.Package_Source_Test 1 at 1.0.0" \
+            || { show_section; fail "florist did not hold a major"; }
+        in_section "^Rose.Core.Package_Source_Test 1 1.0.0, held" \
+            || { show_section; fail "florist list did not mark a held major"; }
+        in_section "Rose.Core.Package_Source_Test 1 is held at 1.0.0: florist unhold" \
+            || { show_section; fail "florist update did not say that it skipped a held major"; }
+        if in_section "^updated Rose.Core.Package_Source_Test 1.0.0 to"; then
+            show_section; fail "florist update updated a held major"
+        fi
+        in_section "^ended the hold on Rose.Core.Package_Source_Test 1" \
+            || { show_section; fail "florist did not end a hold"; }
+        check_section florist-update-withdrawn 300
+        in_section "Rose.Core.Package_Source_Test 2.1.0 is withdrawn: it breaks the tests" \
+            || { show_section; fail "florist update did not say that the installed version is withdrawn"; }
+        in_section "^  going back from 2.1.0 to 2.0.0: " \
+            || { show_section; fail "florist update did not warn that it goes back"; }
+        in_section "^updated Rose.Core.Package_Source_Test 2.1.0 to 2.0.0" \
+            || { show_section; fail "florist update did not replace a withdrawn version"; }
+        check_section florist-hold-needs 300
+        in_section "Rose.Core.Package_Diamond_Base 1 is held at 1.0.0: florist unhold" \
+            || { show_section; fail "florist did not refuse a package that needs more than a hold allows"; }
+        if in_section "^installed Rose.Core.Package_Diamond_Left"; then
+            show_section; fail "florist installed a package that needs more than a hold allows"
+        fi
+        in_section "^removed Rose.Core.Package_Diamond_Base 1" \
+            || { show_section; fail "florist did not remove the held package after its hold ended"; }
         check_section florist-choose-remove 180
         for removed in "Package_Diamond_Top 1" "Package_Diamond_Left 1" \
                        "Package_Diamond_Right 1" "Package_Diamond_Base 1" \
