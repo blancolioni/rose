@@ -133,8 +133,10 @@ def main():
                         f"{name}: a name can't start with . or have /")
             if action != "install":
                 problem(number, "a package's action is install")
-            if line_flags:
-                problem(number, "a package has no flags")
+            if not set(line_flags) <= {"test_only", "display_only"}:
+                problem(number,
+                        "a package's only flags are test_only and "
+                        "display_only")
         else:
             if len(name) > MAX_NAME:
                 problem(number, "the name is too long")
