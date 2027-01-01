@@ -30,7 +30,7 @@
 # It refuses ARCH=x86_64: Bochs 3.1 raises a divide error on every 64-bit
 # signed divide (#2110), and exec does one during the install.
 #
-# It takes about half an hour, and needs bochs (with its term display),
+# It takes more than an hour, and needs bochs (with its term display),
 # python3 and truncate. It exits with 0 if everything passed, and keeps
 # the disk image and Bochs's files if anything failed.
 
@@ -216,7 +216,9 @@ echo "Installing"
 start_bochs cdrom
 boot_files
 choose_last_entry
-wait_for_bochs_install 3600 || fail "the install did not finish"
+# The install's self tests took it past an hour on the nightly's
+# machine (#2485), so it has two.
+wait_for_bochs_install 7200 || fail "the install did not finish"
 sleep 15
 stop_bochs
 check_install
