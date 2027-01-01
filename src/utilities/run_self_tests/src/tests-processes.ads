@@ -28,7 +28,7 @@ package Tests.Processes is
    --  Terminate cap from its Process_Control, and send it: the probe
    --  doesn't handle Terminate, so it is ended, and its caps fail. Then a
    --  probe that handles it (Probe_Server): its handler runs, it answers
-   --  once more, and then it exits by itself. A launcher gets no cap for
-   --  Restored, which only the kernel sends, or for Stop, until #1622.
+   --  once more, and then it exits by itself. A launcher gets a cap for
+   --  Stop, but none for Restored, which only the kernel sends.
 
 end Tests.Processes;

@@ -193,8 +193,9 @@ package Mem.Processes is
      (Process : Process_Id;
       Signal  : Rose.Words.Word_32)
       return Rose.Capabilities.Capability;
-   --  A signal cap for Process's named signal Signal, Interrupt or
-   --  Terminate, for its launcher (Process_Control.Signal_Cap, #1075).
+   --  A signal cap for Process's named signal Signal, Interrupt,
+   --  Terminate or Stop, for its launcher (Process_Control.Signal_Cap,
+   --  #1075, #1622).
    --  The kernel makes it through the process's kernel cap the first time
    --  it is asked for, and it is kept, as the Process_Control cap is.
    --  Null for any other signal, or if the kernel refuses.

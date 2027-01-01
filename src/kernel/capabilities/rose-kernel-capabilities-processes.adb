@@ -169,8 +169,7 @@ package body Rose.Kernel.Capabilities.Processes is
             --  A signal cap for one of the process's named signals, for
             --  whoever holds its kernel cap: mem, which gives it to the
             --  process's launcher (ADR 0006, section 6; #1075). Restored
-            --  is the kernel's alone to send (#1077), and Stop waits for
-            --  suspension (#1622).
+            --  is the kernel's alone to send (#1077).
 
             declare
                use Rose.Capabilities, Rose.Capabilities.Layout;
@@ -182,6 +181,7 @@ package body Rose.Kernel.Capabilities.Processes is
                  or else Params.Data (0) not in
                    Rose.Words.Word (Rose.Signals.Interrupt_Signal)
                    | Rose.Words.Word (Rose.Signals.Terminate_Signal)
+                   | Rose.Words.Word (Rose.Signals.Stop_Signal)
                then
                   Rose.Kernel.Processes.Return_Error
                     (Params, Request_Error);

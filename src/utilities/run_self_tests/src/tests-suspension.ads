@@ -19,4 +19,19 @@ package Tests.Suspension is
    --  restore is hold_suspended's test, in test-boot. Skipped without the
    --  Create_Endpoint cap or a bank, as when petal runs it.
 
+   function Stop_Test return Boolean;
+   --  The Stop signal, from the probe's launcher cap (ADR 0006, section
+   --  3; #1622). Each probe writes to a region that this process reads:
+   --
+   --  * A counting probe that doesn't handle Stop is suspended by it: the
+   --    count stops, and goes on after Continue.
+   --
+   --  * A probe that handles Stop runs its handler, which writes 1 and
+   --    suspends the probe itself (Rose.System_Calls.Suspend_Self). The
+   --    word stays 1 until Continue, and then the handler writes 2.
+   --
+   --  * A counting probe that ignores Stop goes on counting.
+   --
+   --  Skipped as Suspend_Test is.
+
 end Tests.Suspension;

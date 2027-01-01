@@ -29,7 +29,8 @@ package body Rose.Kernel.Capabilities.Meta is
    procedure Handle_Named_Signal
      (Params : Rose.Invocation.Invocation_Access);
    --  The caller handles the named signal in data word 0 (#1075), takes
-   --  a pending Interrupt (#1664), or ignores the signal (#1663), as data
+   --  a pending Interrupt (#1664), ignores the signal (#1663), or
+   --  suspends itself as Stop's default action would (#1622), as data
    --  word 1 says.
 
    ---------------------
@@ -452,17 +453,19 @@ package body Rose.Kernel.Capabilities.Meta is
    is
       use Rose.Invocation;
       use type Rose.Words.Word;
+      use type Rose.Kernel.Processes.Process_Id;
       Process_Id : constant Rose.Kernel.Processes.Process_Id :=
                      Rose.Kernel.Processes.Current_Process_Id;
    begin
-      --  Stop waits for #1622, and Restored for #1077. Until then they
-      --  keep their default actions. A handled Interrupt cancels the
+      --  Restored is the kernel's alone (#1077): it is handled by
+      --  registering an endpoint for it. A handled Interrupt cancels the
       --  process's call (#1076).
 
       if not Params.Control.Flags (Send_Words)
         or else Params.Data (0)
           not in Rose.Words.Word (Rose.Signals.Interrupt_Signal)
                | Rose.Words.Word (Rose.Signals.Terminate_Signal)
+               | Rose.Words.Word (Rose.Signals.Stop_Signal)
       then
          Rose.Kernel.Processes.Return_Error (Params, Request_Error);
          return;
@@ -472,19 +475,36 @@ package body Rose.Kernel.Capabilities.Meta is
         and then Params.Data (1) = Ignore_Signal_Operation
       then
 
-         --  Only Interrupt can be ignored for now: Terminate never can,
-         --  and Stop waits for #1622 (#1663).
+         --  Terminate can never be ignored (#1663).
 
          if Params.Data (0)
-           /= Rose.Words.Word (Rose.Signals.Interrupt_Signal)
+           = Rose.Words.Word (Rose.Signals.Terminate_Signal)
          then
             Rose.Kernel.Processes.Return_Error (Params, Request_Error);
             return;
          end if;
 
          Rose.Kernel.Processes.Ignore_Signal
-           (Process_Id, Rose.Signals.Interrupt_Signal);
+           (Process_Id, Rose.Signals.Named_Signal (Params.Data (0)));
          Params.Control.Flags := (Reply => True, others => False);
+
+      elsif Params.Control.Last_Sent_Word >= 1
+        and then Params.Data (1) = Suspend_Signal_Operation
+      then
+
+         --  Stop's default action, taken by the process on itself
+         --  (#1622). It is ready, so that it goes on from here with the
+         --  reply when it is continued, but it isn't chosen until then.
+
+         if Params.Data (0) /= Rose.Words.Word (Rose.Signals.Stop_Signal)
+           or else Process_Id = Rose.Kernel.Processes.Idle_Process_Id
+         then
+            Rose.Kernel.Processes.Return_Error (Params, Request_Error);
+            return;
+         end if;
+
+         Params.Control.Flags := (Reply => True, others => False);
+         Rose.Kernel.Processes.Set_Suspended (Process_Id, True);
 
       elsif Params.Control.Last_Sent_Word >= 1
         and then Params.Data (1) /= Handle_Signal_Operation

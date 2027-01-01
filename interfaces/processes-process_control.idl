@@ -7,10 +7,12 @@
 interface Processes.Process_Control : Processes.Server, Caps.Cap is
 
    function Signal_Cap (Signal : Word_32) return Capability;
-   --  A signal cap for the process's named signal Signal, Interrupt or
-   --  Terminate (Rose.Signals; ADR 0006, section 6; #1075), which the
-   --  launcher can give to whoever may send it. A process that doesn't
-   --  handle the signal is ended by it. Fails for any other signal.
+   --  A signal cap for the process's named signal Signal, Interrupt,
+   --  Terminate or Stop (Rose.Signals; ADR 0006, section 6; #1075,
+   --  #1622), which the launcher can give to whoever may send it. A
+   --  process that doesn't handle or ignore the signal is ended by
+   --  Interrupt or Terminate, and suspended by Stop until Continue.
+   --  Fails for any other signal.
 
    procedure Suspend;
    --  Suspend the process, as Kernel_Process.Suspend does (ADR 0006,

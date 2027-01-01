@@ -413,8 +413,9 @@ package body Tests.Processes is
          Rose.System_Calls.Delete_Cap (Signal);
       end;
 
-      --  Restored is the kernel's alone to send (#1077), and Stop waits
-      --  for suspension (#1622), so a launcher gets no cap for either.
+      --  Restored is the kernel's alone to send (#1077), so a launcher
+      --  gets no cap for it, nor for the probe's own bits. What Stop does
+      --  is the suspension tests' (#1622).
 
       declare
          Control : Rose.Interfaces.Processes.Process_Control
@@ -423,8 +424,8 @@ package body Tests.Processes is
          if not Refused (Control, Rose.Signals.Restored_Signal) then
             return Fail ("the launcher got a cap for Restored");
          end if;
-         if not Refused (Control, Rose.Signals.Stop_Signal) then
-            return Fail ("the launcher got a cap for Stop");
+         if Refused (Control, Rose.Signals.Stop_Signal) then
+            return Fail ("the launcher got no cap for Stop");
          end if;
          if not Refused (Control, Rose.Signals.First_Own_Signal) then
             return Fail ("the launcher got a cap for the probe's own bit");
