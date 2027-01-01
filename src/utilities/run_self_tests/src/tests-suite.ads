@@ -20,6 +20,7 @@ with Tests.Library_Roles;
 with Tests.Invalid_Caps;
 with Tests.Memory;
 with Tests.Numerics;
+with Tests.Pausable;
 with Tests.Processes;
 with Tests.Records;
 with Tests.Zip;
@@ -77,6 +78,7 @@ package Tests.Suite is
                    Tests.Interrupts.Interrupt_Test'Access,
                    Tests.Suspension.Suspend_Test'Access,
                    Tests.Suspension.Stop_Test'Access,
+                   Tests.Pausable.Pausable_Test'Access,
                    Tests.Server.Endpoint_Limit_Test'Access,
                    Tests.Server.Offset_Buffer_Test'Access,
                    Tests.Server.Large_Buffer_Test'Access,

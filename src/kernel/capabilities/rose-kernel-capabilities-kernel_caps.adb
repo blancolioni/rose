@@ -1355,7 +1355,8 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
               (case Current_Activity (First) is
                   when Other     => 0,
                   when Receiving => 1,
-                  when Calling   => 2);
+                  when Calling   => 2,
+                  when Pausing   => 2);
 
          when others =>
             null;

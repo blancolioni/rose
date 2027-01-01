@@ -126,7 +126,10 @@ is
       Too_Many_Words,
       Interrupted,
       Buffer_Too_Large,
-      Restarted);
+      Restarted,
+      Pausable,
+      Signalled,
+      Not_Sent);
    --  No_Invoke_Buffer is reported by the user library, and never by the
    --  kernel, when a process sends text or a storage array without having
    --  set up an invoke buffer (#239). Buffer_Too_Small is reported by the
@@ -143,7 +146,22 @@ is
    --  Rose.Limits.Max_Buffer_Pages pages, and the call isn't delivered
    --  (#1910). Restarted is sent by the kernel, as the reply to an open
    --  call that a restore ended: no restored process could answer it
-   --  (#1068). It is last, so that the others keep their numbers.
+   --  (#1068). New values go last, so that the others keep their
+   --  numbers.
+   --
+   --  Pausable, Signalled and Not_Sent are statuses, never errors: they
+   --  are in the Error field with the Error flag clear, which otherwise
+   --  means nothing (ADR 0006, section 5, as amended by #2482). Pausable,
+   --  on a call, makes it pausable; on a receive, it is Wait_Reply, which
+   --  waits for the paused call's reply. Signalled, on the return, says
+   --  that a signal that the process handles paused the call, and
+   --  Not_Sent that it withdrew the call before the server took it: data
+   --  word 0 has the signal bits, as in a Signalled message. The kernel
+   --  clears the status in every call that it delivers and every reply
+   --  that it makes, so only the kernel gives one, and only to a pausable
+   --  caller.
+
+   subtype Invocation_Status is Invocation_Error range Pausable .. Not_Sent;
 
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Object_Id;
@@ -272,6 +290,19 @@ is
    function Waiting (Invocation : Invocation_Record) return Boolean
    is (Invocation.Control.Flags (Block)
        or else Invocation.Control.Flags (Receive));
+
+   function Status (Params : Invocation_Record) return Invocation_Error
+   is (if Params.Control.Flags (Error) then OK else Params.Control.Error);
+   --  Params's status, Pausable, Signalled or Not_Sent, or OK if it has
+   --  none, or has an error instead (#2482).
+
+   procedure Set_Status
+     (Params : in out Invocation_Record;
+      Status : Invocation_Error)
+   with Pre  => Status = OK or else Status in Invocation_Status,
+        Post => Rose.Invocation.Status (Params) = Status;
+   --  Give Params the status Status, or none if Status is OK. The Error
+   --  flag is cleared.
 
    Object_Fits_In_Word : constant Boolean :=
                            Rose.Objects.Object_Id'Size <= Word'Size;

@@ -93,6 +93,15 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  through its own mapping of the region, without calling the probe,
    --  which it suspends (ADR 0006, section 3; #1074).
 
+   procedure Pausable_Call (Region : Capability; Server : Capability);
+   --  Map Region, a Storage.Region_Access, as a shared segment, and set
+   --  its first three words to 0. Handle Stop by adding one to the second
+   --  word, and going on, and the Restored signal by adding one to the
+   --  third. Then reply, and call Server with one data word, 16#2482#,
+   --  through Rose.Threads.Pausable_Call. When the call returns, set the
+   --  first word to the reply's data word 0, or to 16#E000# plus the
+   --  error's position if it failed (ADR 0006, section 5; #2482).
+
    procedure Handle_Stop (Region : Capability);
    --  Map Region, a Storage.Region_Access, as a shared segment, set its
    --  first word to 0, and handle Stop. The handler sets the word to 1,

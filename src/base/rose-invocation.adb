@@ -123,4 +123,17 @@ is
       Params.Control.Last_Sent_Word := 3;
    end Set_Error;
 
+   ----------------
+   -- Set_Status --
+   ----------------
+
+   procedure Set_Status
+     (Params : in out Invocation_Record;
+      Status : Invocation_Error)
+   is
+   begin
+      Params.Control.Flags (Error) := False;
+      Params.Control.Error := Status;
+   end Set_Status;
+
 end Rose.Invocation;

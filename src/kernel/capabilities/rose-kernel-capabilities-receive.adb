@@ -22,7 +22,24 @@ package body Rose.Kernel.Capabilities.Receive is
 
       Rose.Kernel.Processes.Stop_Serving (Receiver_Id);
 
-      if Rose.Kernel.Processes.Has_Pending_Memory_Request (Receiver_Id) then
+      --  A receive with the status Pausable is Wait_Reply: it waits for
+      --  the reply to the process's paused call, or for a signal, and
+      --  takes nothing else (ADR 0006, section 5; #2482).
+
+      if Rose.Invocation."="
+        (Rose.Invocation.Status (Params.all), Rose.Invocation.Pausable)
+      then
+         if not Rose.Kernel.Processes.Has_Paused_Call (Receiver_Id) then
+            Rose.Kernel.Processes.Return_Error
+              (Params, Rose.Invocation.Request_Error);
+         else
+            Rose.Kernel.Processes.Receive (Receiver_Id, Params.all);
+            Rose.Kernel.Processes.Wait_Paused (Receiver_Id);
+            Rose.Kernel.Processes.Get_Current_Invocation
+              (Receiver_Id, Params.all);
+         end if;
+      elsif Rose.Kernel.Processes.Has_Pending_Memory_Request (Receiver_Id)
+      then
          Rose.Kernel.Processes.Send_Pending_Memory_Request;
          Rose.Kernel.Processes.Get_Current_Invocation
            (Receiver_Id, Params.all);

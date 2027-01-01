@@ -238,6 +238,23 @@ package body Rose.Threads is
    procedure Dispatch (Params : in out Rose.Invocation.Invocation_Record);
    --  Make ready the thread that the received Params is for.
 
+   procedure Take_Signals
+     (Params : Rose.Invocation.Invocation_Record;
+      Direct : Boolean);
+   --  Take the signals in Params, a Signalled message, or a pausable
+   --  call's Signalled or Not_Sent return: the bits are in data word 0.
+   --  The timer's bit and the Restored bit are the library's, and the
+   --  threads that wait for signals get the rest. In a process that
+   --  serves, those that no thread waits for go to the server: as a
+   --  message, or, if Direct, to the Signal_Dispatcher now.
+
+   Dispatcher : Signal_Dispatcher := null;
+   --  Set_Signal_Dispatcher's.
+
+   In_Pausable : Boolean := False;
+   --  Pausable_Call is running the handlers, whose calls aren't
+   --  pausable.
+
    procedure Make_Ready (Thread : Thread_Id);
    --  Put Thread at the end of its priority's ready queue.
 
@@ -732,52 +749,7 @@ package body Rose.Threads is
       elsif Params.Endpoint
         = Rose.Interfaces.Processes.Signalled.Signal_Endpoint
       then
-         declare
-            Bits : Rose.Words.Word_32 :=
-                     Rose.Words.Word_32
-                       (Params.Data (0) and 16#FFFF_FFFF#);
-         begin
-            if (Bits and 2 ** Timeout_Bit) /= 0 then
-               Bits := Bits and not (2 ** Timeout_Bit);
-               Wake_Expired;
-
-               --  The timer forgets a timer that has fired (#503). One
-               --  that this one replaced may fire later, for nothing. The
-               --  timer can also fire before the deadline, as it counts
-               --  whole ticks: the next wait sets it again for what is
-               --  left, rather than wait for a signal that won't come.
-
-               Armed := False;
-               if Timer_Handle /= Rose.Capabilities.Null_Capability then
-                  Rose.System_Calls.Delete_Cap (Timer_Handle);
-                  Timer_Handle := Rose.Capabilities.Null_Capability;
-               end if;
-            end if;
-
-            --  The restore notice comes before the signals that came
-            --  with it, and before anything after them (ADR 0004).
-
-            if (Bits and 2 ** Rose.Signals.Restored_Signal) /= 0 then
-               Restored (Params);
-            end if;
-
-            Pending_Signals := Pending_Signals or Bits;
-            Deliver_Signals;
-
-            --  In a process that serves, the signals that no thread
-            --  waits for go to the server, as they did when it received
-            --  them itself (#363).
-
-            if Serving and then Pending_Signals /= 0 then
-               declare
-                  Forward : Rose.Invocation.Invocation_Record := Params;
-               begin
-                  Forward.Data (0) := Rose.Words.Word (Pending_Signals);
-                  Pending_Signals := 0;
-                  Pass_Message (Forward);
-               end;
-            end if;
-         end;
+         Take_Signals (Params, Direct => False);
 
       else
          Pass_Message (Params);
@@ -947,8 +919,75 @@ package body Rose.Threads is
       end if;
    end Pass_Message;
 
-   -----------------
-   -- Poll_Events --
+   -------------------
+   -- Pausable_Call --
+   -------------------
+
+   procedure Pausable_Call
+     (Params : in out Rose.Invocation.Invocation_Record)
+   is
+      Request : constant Rose.Invocation.Invocation_Record := Params;
+      Work    : aliased Rose.Invocation.Invocation_Record;
+
+      procedure Handle_Signals;
+      --  Run the handlers of the signals that paused or withdrew the
+      --  call, whose calls aren't pausable.
+
+      --------------------
+      -- Handle_Signals --
+      --------------------
+
+      procedure Handle_Signals is
+      begin
+         In_Pausable := True;
+         Take_Signals (Work, Direct => True);
+         In_Pausable := False;
+      exception
+         when others =>
+            In_Pausable := False;
+            raise;
+      end Handle_Signals;
+
+   begin
+      if Hook_Set or else In_Pausable then
+         Work := Params;
+         Rose.System_Calls.Invoke_Capability (Work);
+         Params := Work;
+         return;
+      end if;
+
+      loop
+         Work := Request;
+         Rose.Invocation.Set_Status (Work, Rose.Invocation.Pausable);
+         Rose.System_Calls.Invoke_Capability (Work);
+
+         --  Paused: the server has the call, and the reply is held for
+         --  the wait that comes after the handlers (Wait_Reply, a receive
+         --  with the status Pausable).
+
+         while Rose.Invocation.Status (Work) = Rose.Invocation.Signalled loop
+            Handle_Signals;
+            Open_Receive_Cap;
+            Rose.System_Calls.Initialize_Receive (Work, Receive_Cap);
+            Rose.System_Calls.Receive_Words
+              (Work, Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
+            Rose.System_Calls.Receive_Caps
+              (Work, Natural (Rose.Invocation.Capability_Index'Last) + 1);
+            Rose.Invocation.Set_Status (Work, Rose.Invocation.Pausable);
+            Rose.System_Calls.Invoke_Capability (Work);
+         end loop;
+
+         exit when Rose.Invocation.Status (Work) /= Rose.Invocation.Not_Sent;
+
+         --  Withdrawn: the server never saw the call, which is made
+         --  again after the handlers.
+
+         Handle_Signals;
+      end loop;
+
+      Params := Work;
+   end Pausable_Call;
+
    -----------------
 
    procedure Poll_Events is
@@ -1321,8 +1360,15 @@ package body Rose.Threads is
       Register_Notices;
    end Set_Restored_Handler;
 
-   -----------
-   -- Start --
+   ---------------------------
+   -- Set_Signal_Dispatcher --
+   ---------------------------
+
+   procedure Set_Signal_Dispatcher (Dispatcher : Signal_Dispatcher) is
+   begin
+      Rose.Threads.Dispatcher := Dispatcher;
+   end Set_Signal_Dispatcher;
+
    -----------
 
    procedure Start is
@@ -1424,6 +1470,69 @@ package body Rose.Threads is
    begin
       return Hold_Count > 0;
    end Switching_Held;
+
+   ------------------
+   -- Take_Signals --
+   ------------------
+
+   procedure Take_Signals
+     (Params : Rose.Invocation.Invocation_Record;
+      Direct : Boolean)
+   is
+   begin
+      declare
+         Bits : Rose.Words.Word_32 :=
+                  Rose.Words.Word_32
+                    (Params.Data (0) and 16#FFFF_FFFF#);
+      begin
+         if (Bits and 2 ** Timeout_Bit) /= 0 then
+            Bits := Bits and not (2 ** Timeout_Bit);
+            Wake_Expired;
+
+            --  The timer forgets a timer that has fired (#503). One
+            --  that this one replaced may fire later, for nothing. The
+            --  timer can also fire before the deadline, as it counts
+            --  whole ticks: the next wait sets it again for what is
+            --  left, rather than wait for a signal that won't come.
+
+            Armed := False;
+            if Timer_Handle /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Timer_Handle);
+               Timer_Handle := Rose.Capabilities.Null_Capability;
+            end if;
+         end if;
+
+         --  The restore notice comes before the signals that came
+         --  with it, and before anything after them (ADR 0004).
+
+         if (Bits and 2 ** Rose.Signals.Restored_Signal) /= 0 then
+            Restored (Params);
+         end if;
+
+         Pending_Signals := Pending_Signals or Bits;
+         Deliver_Signals;
+
+         --  In a process that serves, the signals that no thread
+         --  waits for go to the server, as they did when it received
+         --  them itself (#363).
+
+         if Pending_Signals /= 0
+           and then (Serving or else Direct)
+         then
+            declare
+               Forward : Rose.Invocation.Invocation_Record := Params;
+            begin
+               Forward.Data (0) := Rose.Words.Word (Pending_Signals);
+               Pending_Signals := 0;
+               if Direct and then Dispatcher /= null then
+                  Dispatcher (Forward);
+               elsif Serving then
+                  Pass_Message (Forward);
+               end if;
+            end;
+         end if;
+      end;
+   end Take_Signals;
 
    ------------------
    -- Thread_Start --

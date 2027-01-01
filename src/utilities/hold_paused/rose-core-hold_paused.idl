@@ -1,0 +1,20 @@
+command Rose.Core.Hold_Paused
+  : Caps.Create_Endpoint, Streams.Standard_Output
+  with Summary     => "Keep a pausable call waiting across a restore.",
+       Description => """
+          Hold_Paused is a test of pausable calls across a restore (ADR
+          0006, section 5, as amended by #2482). Init launches it on a
+          new install, with a launcher of process_probe. It launches a
+          probe that makes a pausable call to it, takes the call, and
+          doesn't answer it. At the first restore, it checks that the
+          probe heard of the restore while its call waited, and that the
+          call hasn't returned. Then it replies, and checks that the
+          probe's call returns the reply. It writes a line for each
+          check to standard output, ending in ok or FAIL. It never
+          completes.
+          """,
+       Server      => Paused_Holder.Start_Server
+is
+   Probe_Launch : in Processes.Launch
+     with Help => "the launch interface of process_probe";
+end Rose.Core.Hold_Paused;

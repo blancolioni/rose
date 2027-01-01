@@ -474,8 +474,10 @@ package Rose.Checkpoints is
    --  its number; the order of its reply among the process's held
    --  replies; the caps that it asked for in the reply; its buffer, as
    --  the pages lent writable and the pages pinned; and its reply, in
-   --  the layout of an invocation record, if it has one. The page's
-   --  Reply_Order is the order that the process's last reply had.
+   --  the layout of an invocation record, if it has one. Paused is 1 for
+   --  a pausable call (#2482); it was an unused word, which is 0 in the
+   --  calls that earlier checkpoints saved. The page's Reply_Order is the
+   --  order that the process's last reply had.
 
    Open_Call_Page_Magic  : constant := 16#4F50_4543_414C_4C31#;
    Max_Saved_Open_Calls  : constant := Rose.Limits.Max_Open_Calls;
@@ -501,7 +503,7 @@ package Rose.Checkpoints is
          Lent_Pages   : Rose.Words.Word_32 := 0;
          Pinned_Page  : Rose.Words.Word_32 := 0;
          Pinned_Pages : Rose.Words.Word_32 := 0;
-         Unused       : Rose.Words.Word_32 := 0;
+         Paused       : Rose.Words.Word_32 := 0;
          Reply        : System.Storage_Elements.Storage_Array
                           (1 .. Saved_Invocation_Bytes) :=
                             (others => 0);
