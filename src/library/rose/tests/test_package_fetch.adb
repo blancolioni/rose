@@ -111,6 +111,22 @@ begin
    Check ("the last part isn't a full name",
           not Is_Full_Name ("kilo", "Editor.Kilo"));
    Check ("nothing isn't a full name", not Is_Full_Name ("", "Kilo"));
+   Check ("a part of a name, in any case",
+          Is_Part ("LEAND", "Language.Leander"));
+   Check ("a part of a summary",
+          Is_Part ("fiction",
+                   "A Z-machine interpreter for interactive fiction"));
+   Check ("the whole text is a part of it", Is_Part ("kilo", "Kilo"));
+   Check ("what isn't in the text isn't a part",
+          not Is_Part ("haskell", "Language.Leander"));
+   Check ("a word longer than the text isn't a part",
+          not Is_Part ("Language.Leander.X", "Language.Leander"));
+   Check ("nothing is a part of every text", Is_Part ("", "Kilo"));
+   Check ("nothing is a part of nothing", Is_Part ("", ""));
+   Check ("a keyword, in any case", Is_Keyword ("Game", "game"));
+   Check ("a part of a keyword isn't the keyword",
+          not Is_Keyword ("gam", "game"));
+   Check ("nothing isn't a keyword", not Is_Keyword ("", "game"));
 
    --  Records
 

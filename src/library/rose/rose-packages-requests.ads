@@ -65,4 +65,23 @@ package Rose.Packages.Requests is
    --  "leander" and "language.leander" name Language.Leander, and "lang"
    --  and "Leander.Language" don't.
 
+   --  Searching (#2423): a word of florist search matches a package when
+   --  it is a part of the package's name or of its summary, or one of its
+   --  keywords.
+
+   function Is_Part
+     (Word : String;
+      Text : String)
+      return Boolean;
+   --  Whether Word is a part of Text, ignoring case: "LEAND" is a part of
+   --  "Language.Leander", and "haskell" isn't. Nothing is a part of every
+   --  text.
+
+   function Is_Keyword
+     (Word    : String;
+      Keyword : String)
+      return Boolean;
+   --  Whether Word is Keyword, ignoring case: "Game" is the keyword game,
+   --  and "gam" isn't.
+
 end Rose.Packages.Requests;
