@@ -83,6 +83,19 @@ package body Rose.Packages.Requests is
       return Name /= "" and then Lower (Name) = Lower (Package_Name);
    end Is_Full_Name;
 
+   ----------------
+   -- Is_Keyword --
+   ----------------
+
+   function Is_Keyword
+     (Word    : String;
+      Keyword : String)
+      return Boolean
+   is
+   begin
+      return Word /= "" and then Lower (Word) = Lower (Keyword);
+   end Is_Keyword;
+
    --------------
    -- Is_Named --
    --------------
@@ -98,6 +111,26 @@ package body Rose.Packages.Requests is
         and then (Wanted = Lower (Package_Name)
                   or else Wanted = Lower (Last_Part (Package_Name)));
    end Is_Named;
+
+   -------------
+   -- Is_Part --
+   -------------
+
+   function Is_Part
+     (Word : String;
+      Text : String)
+      return Boolean
+   is
+      Low_Word : constant String := Lower (Word);
+      Low_Text : constant String := Lower (Text);
+   begin
+      for Start in Low_Text'First .. Low_Text'Last - Low_Word'Length + 1 loop
+         if Low_Text (Start .. Start + Low_Word'Length - 1) = Low_Word then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Is_Part;
 
    ----------------
    -- Is_Request --

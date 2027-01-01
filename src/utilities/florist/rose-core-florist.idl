@@ -84,6 +84,19 @@ command Rose.Core.Florist
           major and says so; florist unhold NAME@MAJOR ends the hold.
           Under sudo packages, each works on the system's packages.
 
+          florist search WORD... lists the packages in the sources that
+          every WORD matches (ADR 0077, section 7; #2423): a word matches
+          one of a package's keywords exactly, or a part of its name or
+          of its summary, ignoring case, and florist search alone lists
+          every package. It reads each source's index as florist install
+          does, and checks it the same way. A source whose index can't be
+          read is named and skipped, and florist search fails only if no
+          source can be read. Each package is one line: its name, after
+          the source's name when there is more than one source, the
+          version that florist install would choose, its summary, and
+          the majors of it that are installed, sorted by name. It needs
+          no sudo packages.
+
           florist sources lists the sources that packages come from
           (ADR 0077, section 7), in the order that florist reads them,
           each with its URL, the use and id of each of its keys, and its
@@ -115,9 +128,9 @@ command Rose.Core.Florist
           """
 is
    Action : String
-     with Help => "install, update, hold, unhold, remove, list or sources";
-   Name : String := ""
-     with Help => "the package to install, as kilo, kilo@0.1 or kilo@0.1.0, to update or remove, as kilo or kilo@0.1, to hold, as kilo@0.1.0, or to unhold, as kilo@0.1";
+     with Help => "install, update, hold, unhold, remove, list, search or sources";
+   Names : String_List
+     with Help => "the package to install, as kilo, kilo@0.1 or kilo@0.1.0, to update or remove, as kilo or kilo@0.1, to hold, as kilo@0.1.0, or to unhold, as kilo@0.1; or the words to search for";
    Archive : in Files.File := null
      with Short_Name => 'a',
           Help       => "the archive of the package to install";

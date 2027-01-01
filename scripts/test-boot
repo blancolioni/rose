@@ -2367,6 +2367,40 @@ if [ "$NETWORK_CARD" != none ]; then
             || { show_section; fail "florist did not install from the source"; }
         in_section "^Rose.Core.Package_Source_Test 1 1.0.0" \
             || { show_section; fail "florist list did not list the package from the source"; }
+        # florist search (#2423): every word matches a part of a
+        # package's name or summary, or one of its keywords. Each package
+        # is one line, sorted by name, with the version that florist
+        # install would choose, never a withdrawn version or an unoffered
+        # release candidate, its summary, and the majors installed. Every
+        # fixture has the summary "A package for the packages tests".
+        # Searching needs no sudo: the user sees the system's majors.
+        fixture_summary="A package for the packages tests"
+        check_section florist-search 180
+        [ "$(show_section | grep -c '^Rose.Core.Package_Diamond_')" = 4 ] \
+            || { show_section; fail "florist search did not find the four packages by a part of their names"; }
+        [ "$(show_section | grep '^Rose.Core.Package_Diamond_' | sed 's/ .*//' | tr '\n' ' ')" \
+              = "Rose.Core.Package_Diamond_Base Rose.Core.Package_Diamond_Left Rose.Core.Package_Diamond_Right Rose.Core.Package_Diamond_Top " ] \
+            || { show_section; fail "florist search did not sort the packages by name"; }
+        in_section "^Rose.Core.Package_Diamond_Base 2.0.0  $fixture_summary\$" \
+            || { show_section; fail "florist search did not show the newest version and the summary"; }
+        [ "$(show_section | grep -c '^Rose.Core.Package_Source_Test ')" = 1 ] \
+            || { show_section; fail "florist search did not need every word to match"; }
+        in_section "^Rose.Core.Package_Source_Test 2.0.0  $fixture_summary  (installed: 1)\$" \
+            || { show_section; fail "florist search did not pass over the withdrawn version, or did not show the installed major"; }
+        in_section "^no package matches nothing-here" \
+            || { show_section; fail "florist search did not say that nothing matched"; }
+        check_section florist-search-every 120
+        for listed in "Package_Diamond_Top 1.0.0" "Package_Unmet 1.0.0" \
+                      "Package_Source_Test 2.0.0"; do
+            in_section "^Rose.Core.$listed  " \
+                || { show_section; fail "florist search alone did not list Rose.Core.$listed"; }
+        done
+        if in_section "1.2.0-rc1\|2.1.0"; then
+            show_section; fail "florist search showed a release candidate or a withdrawn version"
+        fi
+        check_section florist-search-user 120
+        in_section "^Rose.Core.Package_Source_Test 2.0.0  $fixture_summary  (installed: 1)\$" \
+            || { show_section; fail "florist search without sudo did not search the system's sources"; }
         check_section florist-source-missing 120
         in_section "fixture doesn't have package_source_test 9.9.9" \
             || { show_section; fail "florist did not say the source lacks a version"; }
@@ -2488,6 +2522,10 @@ if [ "$NETWORK_CARD" != none ]; then
         check_section florist-source-stale 120
         in_section "the index of fixture is older than its longest age" \
             || { show_section; fail "an index older than the longest age was not refused"; }
+        in_section "^skipped the source fixture: " \
+            || { show_section; fail "florist search did not name the source that it could not read"; }
+        in_section "no source could be read" \
+            || { show_section; fail "florist search did not fail when no source could be read"; }
         check_section florist-source-remove 120
         in_section "^removed Rose.Core.Package_Source_Test 2" \
             || { show_section; fail "florist did not remove the package from the source"; }

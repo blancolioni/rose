@@ -1,4 +1,5 @@
 with Ada.Characters.Handling;
+with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
@@ -56,7 +57,7 @@ procedure Rose.Core.Florist
    Clock_Service           : in out
      Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Action                  : String;
-   Name                    : String := "";
+   Names                   : Rose.Command_Line.String_List;
    Archive                 : in out
      Rose.Interfaces.Files.File.File_Object'Class;
    Yes                     : Boolean := False;
@@ -84,6 +85,13 @@ is
    --  as Packages.User_Packages (ADR 0077, section 3; #2083), unless it
    --  runs under sudo packages, which gives it the system's. The
    --  system's are then seen through Packages.Installed_Service.
+
+   Name : constant String :=
+     (if Rose.Command_Line.Length (Names) = 0 then ""
+      else Rose.Command_Line.Element (Names, 1));
+   --  The package that the action names, or "" if it names none: every
+   --  action but florist search takes at most one, and florist search
+   --  takes Names as its words (#2423).
 
    package Choices renames Rose.Packages.Choices;
    package Index_Checks renames Rose.Packages.Index_Checks;
@@ -209,7 +217,8 @@ is
    --  archives into the cache, and install them, what is needed first.
    --  florist update [NAME[@MAJOR]]: the same, for the newest version of
    --  each installed major of NAME, or of every package (ADR 0077,
-   --  section 6; #2086).
+   --  section 6; #2086). florist search [WORD...]: list the packages in
+   --  the sources' indexes that every WORD matches (#2423).
 
    procedure Install_Package
      (From         : in out Rose.Interfaces.Files.File.File_Object'Class;
@@ -938,7 +947,8 @@ is
       --  The most bytes that florist reads from a URL, an index or an
       --  archive.
 
-      Is_Asked      : constant Boolean := Requests.Is_Request (Name);
+      Is_Asked      : constant Boolean :=
+        Action /= "search" and then Requests.Is_Request (Name);
       Wanted_Source : constant String :=
         (if Is_Asked and then Requests.Has_Source (Name)
          then Requests.Source (Name) else "");
@@ -1081,6 +1091,11 @@ is
       --  Write each withdrawn version of Package_Name in Item, in Major
       --  unless it is "", that comes after the version at After, or every
       --  one if After is 0, with its reason and what replaces it.
+
+      procedure Search;
+      --  florist search [WORD...]: write each package in the sources'
+      --  indexes that every WORD matches, one line each, sorted by name
+      --  (ADR 0077, section 7; #2423). Fails if no source can be read.
 
       function Read_File (Path : String) return String;
       --  The bytes of the file Path, as text.
@@ -2006,6 +2021,182 @@ is
       end Say_Withdrawn;
 
       ------------
+      -- Search --
+      ------------
+
+      procedure Search is
+
+         type Result_Record is
+            record
+               Key    : Unbounded_String;
+               Source : Positive := 1;
+               Line   : Unbounded_String;
+            end record;
+         --  A package that matches: its name in lower case, which sorts
+         --  it, the source that it is in, and the line that says what it
+         --  is.
+
+         function "<" (Left, Right : Result_Record) return Boolean
+         is (Left.Key < Right.Key
+             or else (Left.Key = Right.Key
+                      and then Left.Source < Right.Source));
+
+         package Result_Vectors is
+           new Ada.Containers.Vectors (Positive, Result_Record);
+         package Result_Sorting is new Result_Vectors.Generic_Sorting;
+
+         Have       : constant Installed_Array := Installed;
+         Results    : Result_Vectors.Vector;
+         Read_Count : Natural := 0;
+
+         function Installed_Majors (Package_Name : String) return String;
+         --  The majors of Package_Name that are installed, as "1, 2", or
+         --  "" if none is.
+
+         function Matches
+           (Item         : Indexes.Index;
+            Package_Name : String)
+            return Boolean;
+         --  Whether every word matches Package_Name in Item: a part of
+         --  its name or of its summary, or one of its keywords.
+
+         ----------------------
+         -- Installed_Majors --
+         ----------------------
+
+         function Installed_Majors (Package_Name : String) return String is
+            Majors : Unbounded_String;
+         begin
+            for H of Have loop
+               if Lower (To_String (H.Name)) = Lower (Package_Name) then
+                  if Majors /= Null_Unbounded_String then
+                     Append (Majors, ", ");
+                  end if;
+                  Append (Majors, H.Major);
+               end if;
+            end loop;
+            return To_String (Majors);
+         end Installed_Majors;
+
+         -------------
+         -- Matches --
+         -------------
+
+         function Matches
+           (Item         : Indexes.Index;
+            Package_Name : String)
+            return Boolean
+         is
+            Summary : constant String := Indexes.About (Item, Package_Name);
+         begin
+            for W in 1 .. Rose.Command_Line.Length (Names) loop
+               declare
+                  Word       : constant String :=
+                    Rose.Command_Line.Element (Names, W);
+                  Found_Word : Boolean :=
+                    Requests.Is_Part (Word, Package_Name)
+                    or else Requests.Is_Part (Word, Summary);
+               begin
+                  for K in 1 .. Indexes.Keyword_Count (Item, Package_Name)
+                  loop
+                     exit when Found_Word;
+                     Found_Word :=
+                       Requests.Is_Keyword
+                         (Word, Indexes.Keyword (Item, Package_Name, K));
+                  end loop;
+                  if not Found_Word then
+                     return False;
+                  end if;
+               end;
+            end loop;
+            return True;
+         end Matches;
+
+      begin
+         for S in 1 .. Found_Count loop
+            declare
+               Item : constant Index_Access := Index_Of (S);
+            begin
+               if Item /= null then
+                  Read_Count := Read_Count + 1;
+                  for V in 1 .. Indexes.Version_Count (Item.all) loop
+                     declare
+                        Package_Name : constant String :=
+                          Indexes.Package_Name (Item.all, V);
+                     begin
+                        if (V = 1
+                            or else Indexes.Package_Name (Item.all, V - 1)
+                                      /= Package_Name)
+                          and then Matches (Item.all, Package_Name)
+                        then
+                           declare
+                              Major    : constant String :=
+                                Choices.Newest_Major
+                                  (Item.all, Package_Name,
+                                   Found (S).Candidates);
+                              Position : constant Natural :=
+                                (if Major = "" then 0
+                                 else Choices.Newest
+                                   (Item.all, Package_Name, Major,
+                                    Found (S).Candidates));
+                              Summary  : constant String :=
+                                Indexes.About (Item.all, Package_Name);
+                              Majors   : constant String :=
+                                Installed_Majors (Package_Name);
+                              Result   : constant Result_Record :=
+                                (Key    => To_Unbounded_String
+                                             (Lower (Package_Name)),
+                                 Source => S,
+                                 Line   => To_Unbounded_String
+                                   ((if Found_Count > 1
+                                     then To_String (Found (S).Name) & ":"
+                                     else "")
+                                    & Package_Name & " "
+                                    & (if Position = 0
+                                       then "(no version to install)"
+                                       else Indexes.Version
+                                         (Item.all, Position))
+                                    & (if Summary = "" then ""
+                                       else "  " & Summary)
+                                    & (if Majors = "" then ""
+                                       else "  (installed: " & Majors
+                                       & ")")));
+                           begin
+                              Results.Append (Result);
+                           end;
+                        end if;
+                     end;
+                  end loop;
+               end if;
+            end;
+         end loop;
+
+         if Read_Count = 0 then
+            Fail ("no source could be read");
+         end if;
+
+         Result_Sorting.Sort (Results);
+
+         if Results.Is_Empty then
+            declare
+               Words : Unbounded_String;
+            begin
+               for W in 1 .. Rose.Command_Line.Length (Names) loop
+                  Append (Words, " " & Rose.Command_Line.Element (Names, W));
+               end loop;
+               Ada.Text_IO.Put_Line
+                 (if Words = Null_Unbounded_String
+                  then "no packages in the sources"
+                  else "no package matches" & To_String (Words));
+            end;
+         end if;
+
+         for Result of Results loop
+            Ada.Text_IO.Put_Line (To_String (Result.Line));
+         end loop;
+      end Search;
+
+      ------------
       -- Series --
       ------------
 
@@ -2053,6 +2244,16 @@ is
       end Write_File;
 
    begin
+      if Action = "search" then
+         Read_Sources (Show => False);
+         if Found_Count = 0 then
+            Fail ("no sources: florist searches only the sources' "
+                  & "indexes");
+         end if;
+         Search;
+         return;
+      end if;
+
       if Action = "update" then
          Read_Sources (Show => False);
          if Found_Count = 0 then
@@ -3112,6 +3313,11 @@ is
    end Whose;
 
 begin
+   if Action /= "search" and then Rose.Command_Line.Length (Names) > 1 then
+      Fail ("florist " & Action & " takes one package, not"
+            & Natural'Image (Rose.Command_Line.Length (Names)));
+   end if;
+
    if Action = "sources" then
       Read_Sources (Show => True);
       return;
@@ -3148,8 +3354,11 @@ begin
       Remove;
    elsif Action = "list" then
       List;
+   elsif Action = "search" then
+      Install_From_Sources;
    else
       Fail ("unknown action " & Action
-            & ": install, update, hold, unhold, remove, list or sources");
+            & ": install, update, hold, unhold, remove, list, search or "
+            & "sources");
    end if;
 end Rose.Core.Florist;

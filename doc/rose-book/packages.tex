@@ -79,7 +79,7 @@ A new major can read the state that the previous major left, through \code{Files
 \code{florist} takes an action and, for most actions, a package's name:
 
 \begin{lstlisting}
-florist list
+florist list                    florist search [WORD...]
 florist install NAME            florist install --archive PATH
 florist update [NAME]           florist remove NAME
 florist hold NAME@VERSION       florist unhold NAME@MAJOR
@@ -106,6 +106,24 @@ Rose.Core.Package_Test 1 1.0.0, nothing needs it
 
 A major that nothing needs can be removed.
 A held major is marked \code{held}.
+
+\subsection{Searching}
+
+\code{florist search WORD...} finds packages in the sources by what they are (\issue{2423}).
+A package matches when every word does: a word matches one of the package's keywords exactly, or a part of its name or of its summary, in any case.
+\code{florist search} with no words lists every package.
+Each package is one line: its name, the version that \code{florist install} would choose, its summary, and the majors of it that are installed, sorted by name:
+
+\begin{lstlisting}
+petal> florist search source packages
+fixture: index 3, published 2027-01-10T00:00:00Z
+Rose.Core.Package_Source_Test 2.0.0  A package for the packages tests  (installed: 1)
+\end{lstlisting}
+
+\code{florist} reads each source's index and checks it as \code{florist install} does, so a search shows only what could be installed.
+With more than one source, each name comes after its source's, as \code{rose:Game.Aragain}, the form that \code{florist install} takes.
+A source that can't be read is named and skipped, and the search fails only if no source can be.
+The index carries each package's summary and keywords, so searching downloads no archive, and it needs no \code{sudo}.
 
 \subsection{Installing}
 
@@ -471,7 +489,7 @@ It tests the whole pipeline, from the build to the published index, every night,
 \label{_packages_not_yet}
 
 \begin{itemize}
-\item \textbf{Searching} a source by what a package is, \code{florist search}, is \issue{2423}, and a source's pages for people are \issue{2422}.
+\item \textbf{A source's pages for people,} which list its packages on rose-os.org, are \issue{2422}.
 \item \textbf{A package that runs a server of its own,} started when it is installed and replaced by the update boot in order, needs a decision of its own; \code{null\_stream} is the first to try it (\issue{2458}).
 \item \textbf{Going back} to an older version doesn't yet check the user's state before it installs: the older version's own refusal protects the state (\issue{2477}).
 \item \textbf{A user forgetting a package's state,} \code{florist forget}, and \textbf{a package that changes the base system,} such as the display, which the base system finds through a point that a package provides, come with the display's package (\issue{2081}).
