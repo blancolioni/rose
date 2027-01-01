@@ -405,7 +405,7 @@ package Rose.Kernel.Processes is
       Params          : Rose.Invocation.Invocation_Record);
 
    type Message_Kind is
-     (Call, Restore_Notice, Signals, Interrupt, Timeout, Unknown);
+     (Call, Signals, Interrupt, Timeout, Unknown);
    --  What a message sent with Send_To_Endpoint is: a call from a
    --  process, or one of the messages the kernel sends itself. It is
    --  kept with a queued message, so that a message lost from the queue
@@ -495,17 +495,6 @@ package Rose.Kernel.Processes is
    --  program that exits through mem is, so that mem frees its memory
    --  before it kills the process. The kernel ends any other process
    --  itself (#697).
-
-   function Has_Restore_Notice
-     (Process  : Process_Id;
-      Endpoint : Rose.Objects.Endpoint_Index)
-      return Boolean;
-   --  True if Process has been restored and resumed, has not yet been
-   --  told, and Endpoint is 0 (any) or its Restorable.Restored endpoint.
-
-   procedure Send_Restore_Notice
-     (Process : Process_Id);
-   --  Send Restorable.Restored to Process.
 
    --  Signals (ADR 0006, #708). Each process has 32 signal bits. Bits 8
    --  to 31 are its own, and it gives out caps that set them (signal
@@ -605,7 +594,8 @@ package Rose.Kernel.Processes is
    procedure Send_Signals
      (Process : Process_Id);
    --  Send Signalled.Signal to Process, with its signal bits, and clear
-   --  them.
+   --  them. With the Restored bit come the reply caps that the restore
+   --  deleted, in the words after the bits (#1114, #1077).
 
    function Next_Blocked_Sender
      (Receiver_Id : Process_Id;
@@ -1067,14 +1057,16 @@ private
    type Process_Flag is
      (Receive_Any, Receive_Cap, Invoke_Reply, Wait_Reply,
       Interrupt_Resume, Message_Queued, Retired_Trace, Boot_Module,
-      Persistent, Checkpoint_Page_Fault, Fault_Pending, Restore_Notice,
+      Persistent, Checkpoint_Page_Fault, Fault_Pending, Retired_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
       Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending,
       Ended_By_Interrupt, Sending_Open_Call, Suspended);
    --  Flags are saved in a checkpoint by position, so new ones go last.
    --  Retired_Trace is never set: it was a process's one trace flag
    --  until ADR 0083 gave each process a word of them (Trace_Flags),
-   --  which isn't saved, and it keeps its place.
+   --  which isn't saved, and it keeps its place. Retired_Notice is never
+   --  set either: it was Restore_Notice, until the Restored signal took
+   --  the restore notice's place (ADR 0006, section 7; #1077).
    --  Memory_Registered: mem was told about the process when it was
    --  loaded, so mem ends it when it exits. Exit_Pending: it has exited,
    --  and mem is to be told when it next receives (#697). Call_Restart:
@@ -1228,12 +1220,13 @@ private
    type Open_Call_Index is range 1 .. Rose.Kernel.Limits.Max_Open_Calls;
    type Open_Call_Array is array (Open_Call_Index) of Open_Call_Record;
 
-   Max_Orphan_Replies : constant := Rose.Invocation.Max_Parameter_Words;
+   Max_Orphan_Replies : constant :=
+                          Rose.Invocation.Max_Parameter_Words - 1;
    type Orphan_Reply_Array is
      array (1 .. Max_Orphan_Replies) of Rose.Capabilities.Capability;
    --  The reply caps that a restore deleted from a process, because their
-   --  callers weren't restored, as many as the restore notice can name
-   --  (#1114).
+   --  callers weren't restored, as many as the signal message can name
+   --  after its signal word (#1114, #1077).
 
    type Kernel_Process_Entry is
       record
@@ -1337,9 +1330,9 @@ private
          Orphan_Replies     : Orphan_Reply_Array := (others => 0);
          Orphan_Reply_Count : Natural := 0;
          --  The reply caps that Resume_Restored_Process deleted, which
-         --  the restore notice names, so that Rose.Server forgets the
-         --  deferred calls they would have answered (#1114). Not saved
-         --  in a checkpoint.
+         --  the signal message with the Restored bit names, so that
+         --  Rose.Server forgets the deferred calls they would have
+         --  answered (#1114, #1077). Not saved in a checkpoint.
          CPU_Ticks         : Rose.Words.Word_64 := 0;
          Invocations       : Rose.Words.Word_64 := 0;
          Received          : Rose.Words.Word_64 := 0;

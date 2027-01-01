@@ -299,13 +299,13 @@ package body Rose.Kernel.Processes.Snapshot is
            (" reply caps for callers that weren't restored");
       end if;
 
-      --  A deferred call past the ones the notice names stays, and
-      --  would be answered into an unmapped slot: say so.
+      --  A deferred call past the ones the Restored signal names stays,
+      --  and would be answered into an unmapped slot: say so.
 
       if Deleted > P.Orphan_Reply_Count then
          Debug.Put (Pid);
          Rose.Boot.Console.Put_Line
-           (": restore: too many to name in the restore notice");
+           (": restore: too many to name with the Restored signal");
       end if;
    end Delete_Orphan_Reply_Caps;
 
@@ -1460,24 +1460,19 @@ package body Rose.Kernel.Processes.Snapshot is
             Delete_Orphan_Reply_Caps (Pid);
 
             --  A process with a Restorable interface is told, the next
-            --  time it receives, that it has been restored.
+            --  time it receives, that it has been restored: the Restored
+            --  bit, which comes before any other message (ADR 0006,
+            --  section 7; #1077). It says that it handles Restored by
+            --  registering Restored's endpoint, as it did for the notice
+            --  that the bit replaces, and needs no Handle_Signal cap. A
+            --  receive on the signal endpoint alone takes the bit too, so
+            --  a process that was waiting for the timer, which is a boot
+            --  module and has lost every timer (#1378), stops waiting
+            --  (#2440).
 
-            P.Flags (Restore_Notice) :=
-              Find_Endpoint
+            if Find_Endpoint
                 (Pid, Rose.Interfaces.Processes.Restorable
-                  .Restored_Endpoint) /= 0;
-
-            --  The notice reaches only a receive on any endpoint or on
-            --  Restored's. A process that was waiting for the timer, on
-            --  a receive on Signal's alone, would wait for good, since
-            --  the timer is a boot module and has lost every timer
-            --  (#1378). So it gets the Restored bit too, which such a
-            --  receive takes, and its wait ends (#2440). Rose.Server
-            --  ignores the bit, and the notice still comes at the next
-            --  receive that can take it. This is the first part of
-            --  Restored as a signal (ADR 0006, section 7; #1077).
-
-            if P.Flags (Restore_Notice)
+                  .Restored_Endpoint) /= 0
               and then Find_Endpoint
                 (Pid, Rose.Interfaces.Processes.Signalled.Signal_Endpoint)
                 /= 0

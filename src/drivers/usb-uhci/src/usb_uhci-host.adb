@@ -6,6 +6,7 @@ with Rose.Devices.Port_IO;
 with Rose.Invocation;
 with Rose.Signals;
 with Rose.System_Calls.Server;
+with Rose.Threads;
 
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Devices.Interrupt_Handler;
@@ -1157,7 +1158,9 @@ package body USB_UHCI.Host is
       begin
          loop
             Rose.System_Calls.Initialize_Receive (Params, Wait_Receive);
-            Rose.System_Calls.Receive_Words (Params, 1);
+            Rose.System_Calls.Receive_Words
+              (Params,
+               Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
             Rose.System_Calls.Invoke_Capability (Params);
 
             if not Params.Control.Flags (Rose.Invocation.Error) then
@@ -1176,7 +1179,14 @@ package body USB_UHCI.Host is
                   --  The kernel gives a restored process the Restored
                   --  bit, which ends the wait: the timer is a boot
                   --  module, and lost the timer that this wait set when
-                  --  the checkpoint was taken (#1378, #2440).
+                  --  the checkpoint was taken (#1378, #2440). The bit is
+                  --  the restore notice, which starts the controller
+                  --  again, so it goes back to Rose.Threads, to come
+                  --  before anything else (#1077).
+
+                  if (Params.Data (0) and Restored_Bit) /= 0 then
+                     Rose.Threads.Keep_Restored (Params);
+                  end if;
 
                   exit when (Params.Data (0)
                              and (2 ** Wait_Bit or Restored_Bit)) /= 0;

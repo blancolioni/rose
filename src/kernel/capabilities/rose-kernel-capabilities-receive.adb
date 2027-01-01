@@ -26,24 +26,14 @@ package body Rose.Kernel.Capabilities.Receive is
          Rose.Kernel.Processes.Send_Pending_Memory_Request;
          Rose.Kernel.Processes.Get_Current_Invocation
            (Receiver_Id, Params.all);
-      elsif Rose.Kernel.Processes.Has_Restore_Notice
-        (Receiver_Id, Cap.Header.Endpoint)
-      then
-
-         --  The notice arrives as a message from the kernel does: the
-         --  process blocks in its receive, the notice is sent to it, and
-         --  the receive returns it.
-
-         Rose.Kernel.Processes.Receive (Receiver_Id, Params.all);
-         Rose.Kernel.Processes.Send_Restore_Notice (Receiver_Id);
-         Rose.Kernel.Processes.Get_Current_Invocation
-           (Receiver_Id, Params.all);
       elsif Rose.Kernel.Processes.Has_Pending_Signals
         (Receiver_Id, Cap.Header.Endpoint)
       then
 
-         --  Signals arrive the same way, after the restore notice and
-         --  before any other message (ADR 0006).
+         --  Signals arrive as a message from the kernel does, before any
+         --  other message: the process blocks in its receive, the signals
+         --  are sent to it, and the receive returns them. The Restored
+         --  bit is the restore notice (ADR 0006, sections 5 and 7).
 
          Rose.Kernel.Processes.Receive (Receiver_Id, Params.all);
          Rose.Kernel.Processes.Send_Signals (Receiver_Id);

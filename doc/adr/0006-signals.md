@@ -121,8 +121,12 @@ Amended by #512. Some processes must hear of a signal while they wait for a long
 ### 7. The timer and the restore notice use signals
 
 - **`Set_Timer` is given a signal cap.** The timer invokes the cap it is given when the time is up. With a signal cap, an expiry can't be lost. The timer's interface doesn't change, but it should refuse caps that aren't signal caps, so the old, lossy path goes away.
-- **`Restored` replaces the `Restore_Notice` flag.** The kernel sets the `Restored` bit on every process that restore resumes, and `Rose.Server` calls the process's `Restored` handler. A process that implements `Restorable` sees no change. ADR 0004's guarantee holds: the notice arrives before anything else the process receives. So far (#2440), the bit is set alongside the notice, on a process with a signal endpoint, and only a receive on the signal endpoint alone acts on it.
-- **A process blocked in a pausable call hears of a restore at once,** not when the call returns (section 5). This is what the console supervisor needs (#512).
+- **`Restored` replaces the `Restore_Notice` flag.** The kernel sets the `Restored` bit on every process that restore resumes, and `Rose.Server` calls the process's `Restored` handler. A process that implements `Restorable` sees no change. ADR 0004's guarantee holds: the notice arrives before anything else the process receives. Done in #1077:
+  - **The kernel sets the bit only on a process that has registered `Restorable.Restored`'s endpoint,** as it sent the notice, and the signal endpoint. That is how a process says it handles `Restored`: it needs no `Handle_Signal` cap, which most servers don't have. `Rose.Server` registers both when a `Restorable` server registers its handler, and `Rose.Threads` does when it needs signals. The bit's signal message also carries the reply caps that the restore deleted (#1114), in the words after the signal bits.
+  - **`Rose.Threads` turns the bit into the old notice:** a `Restorable.Restored` message, with those reply caps and no reply cap, which it gives to the server.
+  - **A receive made directly on the signal endpoint,** such as `Rose.Timer_Waits`', gives a `Restored` bit that it takes back to `Rose.Threads` (`Keep_Restored`), so that the notice isn't lost.
+  - **The `Restore_Notice` flag** is never set now, and keeps its place among the saved flags.
+- **A process blocked in a pausable call hears of a restore at once,** not when the call returns (section 5). This is what the console supervisor needs (#512). It waits for pausable calls (#2482).
 - **`Kernel_Process.Notify` is removed.** Signal caps replace it.
 
 ## Consequences
