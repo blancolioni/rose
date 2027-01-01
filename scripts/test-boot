@@ -1661,6 +1661,34 @@ in_section "^removed Rose.Core.Package_Needs_Test 1" \
 in_section "^installed Rose.Core.Package_Test 1.0.0" \
     || { show_section; fail "florist did not install the system's test package again"; }
 
+# A user's own version of a system package (ADR 0077, section 3; #2090):
+# the user installs the test package's 1.1.0 over the system's 1.0.0.
+# The user's florist lists the user's version beside the system's, and
+# the system's florist still lists only its own; the command runs either
+# way, and once the user removes their version, the user's list has only
+# the system's.
+check_section florist-user-override 180
+in_section "^installed Rose.Core.Package_Test 1.1.0" \
+    || { show_section; fail "florist did not install the user's version of a system package"; }
+in_section "^hello from the user's 1.1.0\$" \
+    || { show_section; fail "the command did not run with the user's version installed"; }
+in_section "^Rose.Core.Package_Test 1 1.1.0, yours" \
+    || { show_section; fail "the user's florist list did not list the user's version"; }
+in_section "^Rose.Core.Package_Test 1 1.0.0, nothing needs it" \
+    || { show_section; fail "the system's list did not keep the system's version"; }
+if in_section "^Rose.Core.Package_Test 1 1.1.0, nothing needs it"; then
+    show_section
+    fail "the system's packages have the user's version"
+fi
+in_section "^removed Rose.Core.Package_Test 1" \
+    || { show_section; fail "florist did not remove the user's version"; }
+in_section "^Rose.Core.Package_Test 1 1.0.0, the system's" \
+    || { show_section; fail "the user's florist list did not list the system's version"; }
+[ "$(show_section | grep -c "^Rose.Core.Package_Test 1 1.1.0, yours")" -eq 1 ] \
+    || { show_section; fail "the user's list still had the user's version after the remove"; }
+in_section "^hello from the system's 1.0.0\$" \
+    || { show_section; fail "the command did not run after the user's version was removed"; }
+
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of
 # //system/version shows the version, and a source that doesn't exist is
