@@ -390,13 +390,18 @@ is
       System_Match : Boolean := False;
       --  Whether Wanted names one of the system's packages, which florist
       --  changes only under sudo packages.
+      Has_Full     : constant Boolean :=
+        (for some H of Installed => Lower (To_String (H.Name)) = Lower_Wanted);
+      --  A package named in full wins over the last part of another's
+      --  (#2341).
    begin
       for H of Installed loop
          declare
             Full  : constant String := To_String (H.Name);
             Named : constant Boolean :=
               Lower (Full) = Lower_Wanted
-              or else Lower (Last_Part (Full)) = Lower_Wanted;
+              or else (not Has_Full
+                       and then Lower (Last_Part (Full)) = Lower_Wanted);
          begin
             if For_User and then H.Everyone then
                System_Match := System_Match or else Named;
@@ -1262,9 +1267,19 @@ is
          Source_Name : constant String := To_String (Found (Source).Name);
          Candidates  : constant Boolean := Found (Source).Candidates;
          Full        : Unbounded_String;
+         Has_Full    : constant Boolean :=
+           (for some I in 1 .. Indexes.Version_Count (Item) =>
+              Requests.Is_Full_Name
+                (Wanted_Name, Indexes.Package_Name (Item, I)));
+         --  A package named in full wins over the last part of another's
+         --  (#2341).
       begin
          for I in 1 .. Indexes.Version_Count (Item) loop
-            if Requests.Is_Named (Wanted_Name, Indexes.Package_Name (Item, I))
+            if (if Has_Full
+                then Requests.Is_Full_Name
+                  (Wanted_Name, Indexes.Package_Name (Item, I))
+                else Requests.Is_Named
+                  (Wanted_Name, Indexes.Package_Name (Item, I)))
             then
                if Full /= Null_Unbounded_String
                  and then To_String (Full) /= Indexes.Package_Name (Item, I)
@@ -1609,6 +1624,12 @@ is
                      else Name (Name'First .. At_Sign - 1));
             Wanted_Major : constant String :=
               (if At_Sign = 0 then "" else Name (At_Sign + 1 .. Name'Last));
+            Has_Full     : constant Boolean :=
+              Wanted_Text /= ""
+              and then (for some H of Installed =>
+                          Lower (To_String (H.Name)) = Wanted_Text);
+            --  A package named in full wins over the last part of
+            --  another's (#2341).
          begin
             for H of Installed loop
                declare
@@ -1616,7 +1637,9 @@ is
                   Named : constant Boolean :=
                     Wanted_Text = ""
                     or else Lower (Full) = Wanted_Text
-                    or else Lower (Last_Part (Full)) = Wanted_Text;
+                    or else (not Has_Full
+                             and then Lower (Last_Part (Full))
+                               = Wanted_Text);
                begin
 
                   --  The system's, when florist works on the user's.

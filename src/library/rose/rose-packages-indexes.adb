@@ -422,6 +422,19 @@ package body Rose.Packages.Indexes is
             return;
          end if;
       end loop;
+
+      for Left in 1 .. Item.Count loop
+         for Right in Left + 1 .. Item.Count loop
+            if Package_Name (Item, Left) /= Package_Name (Item, Right)
+              and then Names.Lower_Dashed (Package_Name (Item, Left))
+                = Names.Lower_Dashed (Package_Name (Item, Right))
+            then
+               Number := 0;
+               Fail (Colliding_Names);
+               return;
+            end if;
+         end loop;
+      end loop;
    end Check;
 
    ---------------------

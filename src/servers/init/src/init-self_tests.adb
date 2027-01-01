@@ -2502,7 +2502,9 @@ package body Init.Self_Tests is
       -------------------
 
       function Lists_Version (Version : String) return Boolean is
-         Wanted : constant String := Test_Package & " 1 " & Version;
+         Prefix : constant String := Test_Package & " 1 ";
+         --  Compared in two parts, so that nothing on the stack has the
+         --  length of Version, which may be unbounded.
          Text   : String (1 .. 64);
          Last   : Natural;
       begin
@@ -2510,7 +2512,10 @@ package body Init.Self_Tests is
             Layers.Installed_At (Layer, Position, Text, Last);
             if Layers.Has_Error or else Last = 0 then
                return False;
-            elsif Text (1 .. Last) = Wanted then
+            elsif Last = Prefix'Length + Version'Length
+              and then Text (1 .. Prefix'Length) = Prefix
+              and then Text (Prefix'Length + 1 .. Last) = Version
+            then
                return True;
             end if;
          end loop;
@@ -2862,6 +2867,22 @@ package body Init.Self_Tests is
          end if;
 
          Check ("refuses a second install", not Installs (Test_Archive));
+
+         --  A package's name doesn't count case, and two names that give
+         --  one archive name can't both be installed (ADR 0077,
+         --  section 9; #2341).
+
+         Library := Layers.Library (Layer, "rose.core.PACKAGE_TEST", "1");
+         if Layers.Has_Error then
+            Check ("finds it by its name in other case", False);
+         else
+            Check ("finds it by its name in other case", True);
+            Directories.Close (Library);
+         end if;
+         Check ("takes its name in other case for it",
+                not Installs ("package-test-case.zip"));
+         Check ("refuses a name that gives its archive name",
+                not Installs ("package-test-dotted.zip"));
 
          --  Updates and holds (ADR 0077, sections 6 and 9; #2086). The
          --  test package ends at 1.0.0, as it was, for the tests after

@@ -1689,6 +1689,21 @@ in_section "^Rose.Core.Package_Test 1 1.0.0, the system's" \
 in_section "^hello from the system's 1.0.0\$" \
     || { show_section; fail "the command did not run after the user's version was removed"; }
 
+# A full name wins over the last part of another's (#2341): with
+# Package_Test installed beside Rose.Core.Package_Test, package_test
+# names Package_Test, which florist removes, and leaves the test package.
+check_section florist-full-name 180
+in_section "^installed Package_Test 1.0.0" \
+    || { show_section; fail "florist did not install Package_Test"; }
+in_section "^removed Package_Test 1" \
+    || { show_section; fail "florist did not take package_test for Package_Test"; }
+in_section "^Rose.Core.Package_Test 1 1.0.0" \
+    || { show_section; fail "florist removed the test package in place of Package_Test"; }
+if in_section "^Package_Test 1 "; then
+    show_section
+    fail "florist list still lists Package_Test"
+fi
+
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of
 # //system/version shows the version, and a source that doesn't exist is

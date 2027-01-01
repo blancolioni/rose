@@ -129,8 +129,9 @@ PACKAGE_TEST_KEY=build/package-keys/test
 # test package's second major, which florist installs beside the first
 # (#2084), its next version and a package that needs it, for updates
 # (#2086), the source fixture's withdrawn version, which florist update
-# replaces (#2086), and the key that the packages server doesn't trust,
-# which signs one of them.
+# replaces (#2086), three whose names meet the test package's (#2341),
+# and the key that the packages server doesn't trust, which signs one of
+# them.
 PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     package-test-other-key.zip package-test-other-target.zip \
     rose-core-package-needs-test-1.0.0.zip \
@@ -139,6 +140,7 @@ PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     rose-core-package-needs-later-test-1.0.0.zip \
     rose-core-package-test-2.0.0.zip \
     rose-core-package-source-test-2.1.0.zip \
+    package-test-case.zip package-test-dotted.zip package-test-short.zip \
     index-1 index-1.signature index-2 index-2.signature \
     index-2-other index-2-other.signature \
     index-elsewhere index-elsewhere.signature \
@@ -256,7 +258,8 @@ RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
     rose-core-package-missing-test-1.0.0.zip \
     rose-core-package-test-1.1.0.zip \
     rose-core-package-needs-later-test-1.0.0.zip \
-    rose-core-package-test-2.0.0.zip
+    rose-core-package-test-2.0.0.zip \
+    package-test-case.zip package-test-dotted.zip package-test-short.zip
 RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
     $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(RELEASE_SIGNED_TESTS))
 RELEASE_TAKE=python3 ./scripts/release-packages take \

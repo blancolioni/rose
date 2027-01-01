@@ -1417,6 +1417,17 @@ def parse_index(data):
                           "doesn't list"
                           % (package, version, release.withdrawn.replacement)]
 
+    # Two packages whose names differ but give one archive name, as
+    # Foo.Bar and Foo_Bar, or Kilo and kilo, give foo-bar and kilo, would
+    # share archives and exec's names (ADR 0077, section 9; #2341).
+    folded = {}
+    for package, _ in index.releases:
+        name = archive_name(package, "")
+        other = folded.setdefault(name, package)
+        if other != package:
+            return None, ["index: %s and %s would both be named %s"
+                          % (other, package, name[:-5])]
+
     if index.text().encode("ascii") != data:
         # Not reached if the checks above are right.
         return None, ["index: not in its canonical form"]

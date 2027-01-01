@@ -39,6 +39,19 @@ section 2; #2193), and the three that test-boot gives florist (#2082,
         installs beside the first (#2084), with the command package-probe,
         from the executable --probe-2, whose metadata names major 2, and
         the file library/hello.txt; package-echo is major 1's alone
+    package-test-case.zip
+        Rose.Core.PACKAGE_TEST 1.0.0, the test package's name in other
+        case, with only the file library/hello.txt, which the packages
+        server takes for the test package, whose major 1 is installed
+        (#2341)
+    package-test-dotted.zip
+        Rose.Core.Package.Test 1.0.0, whose archive and exec names would
+        be the test package's, with only the file library/hello.txt,
+        which the packages server refuses beside it (#2341)
+    package-test-short.zip
+        Package_Test 1.0.0, whose full name is the last part of the test
+        package's, with only the file library/hello.txt, which florist
+        names by package_test in place of the test package (#2341)
     rose-core-package-source-test-2.1.0.zip
         the source fixture's Rose.Core.Package_Source_Test 2.1.0, which
         its index withdraws (below), so that florist can install it with
@@ -392,6 +405,28 @@ def main():
         check=True)
     shutil.copyfile(os.path.join(WORK, "major-2", major_2),
                     os.path.join(args.directory, major_2))
+
+    # Names that fold together, and a full name that is another's last
+    # part (#2341).
+    for name, package in (("package-test-case.zip", "Rose.Core.PACKAGE_TEST"),
+                          ("package-test-dotted.zip",
+                           "Rose.Core.Package.Test"),
+                          ("package-test-short.zip", "Package_Test")):
+        # make-package names the archive for its package, and the copy
+        # has a name of its own.
+        directory = os.path.join(WORK, name[:-4])
+        made = os.path.join(
+            directory,
+            package.lower().replace(".", "-").replace("_", "-")
+            + "-" + VERSION + ".zip")
+        os.makedirs(directory)
+        subprocess.run(
+            [sys.executable, "./scripts/make-package", made,
+             *DESCRIBE, "--package", package, "--version", VERSION,
+             "--key", args.key, "--target", args.target,
+             "--file", "hello.txt=" + hello],
+            check=True)
+        shutil.copyfile(made, os.path.join(args.directory, name))
 
     make_indexes(args.directory, args.key, args.target)
     make_source(args.source, args.key, args.target, hello, args.directory)

@@ -106,6 +106,11 @@ begin
    Check ("the parts reversed don't",
           not Is_Named ("Leander.Language", "Language.Leander"));
    Check ("nothing doesn't", not Is_Named ("", "Language.Leander"));
+   Check ("a full name is a full name, in any case",
+          Is_Full_Name ("KILO", "Kilo"));
+   Check ("the last part isn't a full name",
+          not Is_Full_Name ("kilo", "Editor.Kilo"));
+   Check ("nothing isn't a full name", not Is_Full_Name ("", "Kilo"));
 
    --  Records
 

@@ -48,6 +48,14 @@ package Rose.Packages.Requests is
                    and then Wanted (Request) = One_Version;
    --  "1.6.0-rc1" in leander@1.6.0-rc1
 
+   function Is_Full_Name
+     (Name         : String;
+      Package_Name : String)
+      return Boolean;
+   --  Whether Name is Package_Name in full, ignoring case. A full name
+   --  wins over the last part of another's (#2341): with Editor.Kilo and
+   --  Kilo both there, "kilo" names Kilo.
+
    function Is_Named
      (Name         : String;
       Package_Name : String)
