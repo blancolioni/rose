@@ -80,3 +80,6 @@ echo == florist-full-name
 sudo packages florist install -y --archive //library/rose/core/tests/package-test-short.zip
 sudo packages florist remove package_test
 sudo packages florist list
+echo == florist-malformed
+sudo packages florist install -y --archive //library/rose/core/tests/package-huge-entry.zip
+sudo packages florist install -y --archive //library/rose/core/tests/package-damaged.zip

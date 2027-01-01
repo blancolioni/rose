@@ -52,6 +52,11 @@ section 2; #2193), and the three that test-boot gives florist (#2082,
         Package_Test 1.0.0, whose full name is the last part of the test
         package's, with only the file library/hello.txt, which florist
         names by package_test in place of the test package (#2341)
+    package-huge-entry.zip, package-damaged.zip
+        package-test-short.zip with its manifest's entry claiming about
+        4 GiB, and with its manifest's CRC-32 wrong: florist reads an
+        archive's entries before anything has checked them, and refuses
+        both (#2340)
     rose-core-package-source-test-2.1.0.zip
         the source fixture's Rose.Core.Package_Source_Test 2.1.0, which
         its index withdraws (below), so that florist can install it with
@@ -103,6 +108,7 @@ import subprocess
 import sys
 import importlib.util
 import re
+import struct
 import zipfile
 
 # Loading package-format.py as a module would leave its bytecode in
@@ -207,6 +213,33 @@ CHOICES = (
                        "Rose.Core.Package_Diamond_Right:1:1.0.0")),)),
     ("Rose.Core.Package_Unmet",
      (("1.0.0", None, ("Rose.Core.Package_Diamond_Base:1:1.5.0",)),)))
+
+
+def damage_entry(data, name, field, value):
+    """Change the entry NAME of the zip archive DATA, in its central
+    directory header and in its local header: its uncompressed size to
+    VALUE if FIELD is "size", and its CRC-32 to another if FIELD is
+    "crc" (#2340)."""
+    encoded = name.encode("ascii")
+    central = data.find(b"PK\x01\x02")
+    while central >= 0:
+        length = struct.unpack_from("<H", data, central + 28)[0]
+        if data[central + 46:central + 46 + length] == encoded:
+            break
+        central = data.find(b"PK\x01\x02", central + 46)
+    else:
+        raise SystemExit("make-test-packages: no %s in the archive" % name)
+    local = struct.unpack_from("<I", data, central + 42)[0]
+    if data[local:local + 4] != b"PK\x03\x04":
+        raise SystemExit("make-test-packages: %s's local header isn't "
+                         "where its central header says" % name)
+    for at in ((central + 24, local + 22) if field == "size"
+               else (central + 16, local + 14)):
+        if field == "size":
+            struct.pack_into("<I", data, at, value)
+        else:
+            crc = struct.unpack_from("<I", data, at)[0]
+            struct.pack_into("<I", data, at, crc ^ 0xFFFFFFFF)
 
 
 def make_source(source, key_path, target, hello, tests):
@@ -427,6 +460,18 @@ def main():
              "--file", "hello.txt=" + hello],
             check=True)
         shutil.copyfile(made, os.path.join(args.directory, name))
+
+    # Archives whose manifest can't be read (#2340).
+    with open(os.path.join(args.directory, "package-test-short.zip"),
+              "rb") as f:
+        short = f.read()
+    for name, field, value in (
+            ("package-huge-entry.zip", "size", 0xFFFFFF00),
+            ("package-damaged.zip", "crc", None)):
+        data = bytearray(short)
+        damage_entry(data, "manifest", field, value)
+        with open(os.path.join(args.directory, name), "wb") as f:
+            f.write(data)
 
     make_indexes(args.directory, args.key, args.target)
     make_source(args.source, args.key, args.target, hello, args.directory)

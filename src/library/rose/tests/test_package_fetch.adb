@@ -4,10 +4,12 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Crypto.SHA_256;
+with Rose.Find_Elf_Section;
 with Rose.Packages.Choices;
 with Rose.Packages.Index_Checks;      use Rose.Packages.Index_Checks;
 with Rose.Packages.Indexes;
 with Rose.Packages.Requests;          use Rose.Packages.Requests;
+with Rose.Words;
 
 procedure Test_Package_Fetch is
 
@@ -15,7 +17,9 @@ procedure Test_Package_Fetch is
    --  (#2390): what florist install is asked for, and the checks of a
    --  source's index against the record of the last one read, and against
    --  its longest age; and of Rose.Packages.Choices (#2085), the version
-   --  that florist chooses from an index.
+   --  that florist chooses from an index; and of Rose.Find_Elf_Section,
+   --  which florist runs on an archive's executables before anything has
+   --  checked them (#2340).
 
    use type System.Storage_Elements.Storage_Array;
 
@@ -314,6 +318,193 @@ begin
           not Is_Too_Old ("2027-01-10T00:00:00Z", "2027-01-03T00:00:00Z", 1));
    Check ("the same time isn't",
           not Is_Too_Old ("2027-01-10T00:00:00Z", "2027-01-10T00:00:00Z", 1));
+
+   --  Rose.Find_Elf_Section (#2340): a malformed image has no section,
+   --  and nothing raises.
+
+   declare
+      use System.Storage_Elements;
+      use type Rose.Words.Word_64;
+
+      Image : Storage_Array (0 .. 511);
+
+      procedure Read
+        (Offset : Storage_Count;
+         Data   : out Storage_Array;
+         Valid  : out Boolean);
+      --  Data from Image, starting at Offset.
+
+      procedure Find is new Rose.Find_Elf_Section (Read);
+
+      function Finds (Name : String := ".rose_command") return Boolean;
+      --  Whether Find finds Name in Image at 400, 16 bytes long.
+
+      procedure Make (Is_64 : Boolean);
+      --  A good image, ELF64 if Is_64 and ELF32 if not, whose section
+      --  table at 64 has three sections: none, .rose_command, at 400 and
+      --  16 bytes long, and the names, at 448.
+
+      function Not_Found (Name : String := ".rose_command") return Boolean;
+      --  Whether Find says that Image has no section Name.
+
+      procedure Put
+        (At_Byte : Storage_Offset;
+         Value   : Rose.Words.Word_64;
+         Size    : Positive);
+      --  Write Value at At_Byte in Image, little-endian, in Size bytes.
+
+      -----------
+      -- Finds --
+      -----------
+
+      function Finds (Name : String := ".rose_command") return Boolean is
+         Offset : Storage_Count;
+         Length : Storage_Count;
+         Found  : Boolean;
+      begin
+         Find (Name, Offset, Length, Found);
+         return Found and then Offset = 400 and then Length = 16;
+      end Finds;
+
+      ----------
+      -- Make --
+      ----------
+
+      procedure Make (Is_64 : Boolean) is
+         Entry_Size : constant Storage_Offset := (if Is_64 then 64 else 40);
+         Offset_At  : constant Storage_Offset := (if Is_64 then 24 else 16);
+         Size_At    : constant Storage_Offset := (if Is_64 then 32 else 20);
+         Field_Size : constant Positive := (if Is_64 then 8 else 4);
+         Names      : constant String := ".rose_command";
+      begin
+         Image := (others => 0);
+         Image (0 .. 3) :=
+           (16#7F#, Character'Pos ('E'), Character'Pos ('L'),
+            Character'Pos ('F'));
+         Image (4) := (if Is_64 then 2 else 1);
+         Put ((if Is_64 then 40 else 32), 64, Field_Size);
+         Put ((if Is_64 then 58 else 46),
+              Rose.Words.Word_64 (Entry_Size), 2);
+         Put ((if Is_64 then 60 else 48), 3, 2);
+         Put ((if Is_64 then 62 else 50), 2, 2);
+         Put (64 + Entry_Size, 1, 4);
+         Put (64 + Entry_Size + Offset_At, 400, Field_Size);
+         Put (64 + Entry_Size + Size_At, 16, Field_Size);
+         Put (64 + 2 * Entry_Size + Offset_At, 448, Field_Size);
+         for I in Names'Range loop
+            Image (448 + Storage_Offset (I)) := Character'Pos (Names (I));
+         end loop;
+      end Make;
+
+      ---------------
+      -- Not_Found --
+      ---------------
+
+      function Not_Found (Name : String := ".rose_command") return Boolean
+      is
+         Offset : Storage_Count;
+         Length : Storage_Count;
+         Found  : Boolean;
+      begin
+         Find (Name, Offset, Length, Found);
+         return not Found and then Offset = 0 and then Length = 0;
+      end Not_Found;
+
+      ---------
+      -- Put --
+      ---------
+
+      procedure Put
+        (At_Byte : Storage_Offset;
+         Value   : Rose.Words.Word_64;
+         Size    : Positive)
+      is
+         Rest : Rose.Words.Word_64 := Value;
+      begin
+         for I in 0 .. Storage_Offset (Size) - 1 loop
+            Image (At_Byte + I) := Storage_Element (Rest mod 256);
+            Rest := Rest / 256;
+         end loop;
+      end Put;
+
+      ----------
+      -- Read --
+      ----------
+
+      procedure Read
+        (Offset : Storage_Count;
+         Data   : out Storage_Array;
+         Valid  : out Boolean)
+      is
+      begin
+         Data := (others => 0);
+         if Offset > Image'Length
+           or else Data'Length > Image'Length - Offset
+         then
+            Valid := False;
+         else
+            Data := Image (Offset .. Offset + Data'Length - 1);
+            Valid := True;
+         end if;
+      end Read;
+
+   begin
+      Make (Is_64 => True);
+      Check ("ELF64: the section is found", Finds);
+      Check ("ELF64: a section that isn't there isn't found",
+             Not_Found (".rose_other"));
+      Make (Is_64 => False);
+      Check ("ELF32: the section is found", Finds);
+
+      Make (Is_64 => True);
+      Image (1) := Character'Pos ('X');
+      Check ("no ELF identification, no section", Not_Found);
+      Make (Is_64 => True);
+      Image (4) := 3;
+      Check ("an unknown class, no section", Not_Found);
+
+      Make (Is_64 => True);
+      Put (40 + 4, 1, 4);
+      Check ("ELF64: a table offset beyond 32 bits, no section", Not_Found);
+      Make (Is_64 => True);
+      Put (64 + 64 + 24 + 4, 1, 4);
+      Check ("ELF64: a section offset beyond 32 bits, no section",
+             Not_Found);
+      Make (Is_64 => True);
+      Put (64 + 64 + 32 + 4, 1, 4);
+      Check ("ELF64: a section size beyond 32 bits, no section", Not_Found);
+
+      Make (Is_64 => False);
+      Put (32, 16#FFFF_FF00#, 4);
+      Check ("ELF32: a table beyond the image, no section", Not_Found);
+      Make (Is_64 => False);
+      Put (46, 39, 2);
+      Check ("ELF32: entries smaller than a section header, no section",
+             Not_Found);
+      Make (Is_64 => False);
+      Put (46, 16#FFFF#, 2);
+      Put (48, 16#FFFF#, 2);
+      Check ("ELF32: the most entries of the largest size, no section",
+             Not_Found);
+      Make (Is_64 => False);
+      Put (50, 3, 2);
+      Check ("the names' section past the last, no section", Not_Found);
+      Make (Is_64 => False);
+      Put (64 + 40, 16#FFFF_FFFF#, 4);
+      Check ("ELF32: a name beyond the image, no section", Not_Found);
+
+      Make (Is_64 => False);
+      Put (64 + 40 + 16, 16#FFFF_FFF0#, 4);
+      declare
+         Offset : Storage_Count;
+         Length : Storage_Count;
+         Found  : Boolean;
+      begin
+         Find (".rose_command", Offset, Length, Found);
+         Check ("ELF32: an offset past 2**31 is read whole",
+                Found and then Offset = 16#FFFF_FFF0# and then Length = 16);
+      end;
+   end;
 
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("test_package_fetch: all passed");

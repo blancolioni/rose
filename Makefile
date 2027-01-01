@@ -141,6 +141,7 @@ PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
     rose-core-package-test-2.0.0.zip \
     rose-core-package-source-test-2.1.0.zip \
     package-test-case.zip package-test-dotted.zip package-test-short.zip \
+    package-huge-entry.zip package-damaged.zip \
     index-1 index-1.signature index-2 index-2.signature \
     index-2-other index-2-other.signature \
     index-elsewhere index-elsewhere.signature \

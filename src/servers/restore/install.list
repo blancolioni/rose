@@ -546,6 +546,8 @@ rose/core/tests/rose-core-package-source-test-2.1.0.zip   library  copy  test_on
 rose/core/tests/package-test-case.zip             library  copy  test_only
 rose/core/tests/package-test-dotted.zip           library  copy  test_only
 rose/core/tests/package-test-short.zip            library  copy  test_only
+rose/core/tests/package-huge-entry.zip            library  copy  test_only
+rose/core/tests/package-damaged.zip               library  copy  test_only
 
 # The indexes of the test source fixture, which init's packages test
 # checks against the packages server's records (#2390): an ordinary

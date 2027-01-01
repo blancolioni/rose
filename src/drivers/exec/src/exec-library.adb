@@ -581,6 +581,13 @@ package body Exec.Library is
 
    procedure Check_Metadata_Length (Program : Installed_Program_Record) is
       Last : Natural := 0;
+
+      function Count_Image (X : Storage_Count) return String
+      is (if X < 10 then (1 => Character'Val (48 + Natural (X)))
+          else Count_Image (X / 10) & Count_Image (X mod 10));
+      --  X, with no leading space. The length can be more than a Natural
+      --  holds on x86_64, up to 2**32 - 1 (#2340).
+
    begin
       if Program.Metadata_Length <= Rose.Limits.Max_Command_Metadata then
          return;
@@ -594,7 +601,7 @@ package body Exec.Library is
       Exec.Output.Put_Line
         ("exec: " & Program.Name (Program.Name'First .. Last)
          & "'s metadata is "
-         & Image (Natural (Program.Metadata_Length))
+         & Count_Image (Program.Metadata_Length)
          & " bytes; only "
          & Image (Rose.Limits.Max_Command_Metadata)
          & " are served");
