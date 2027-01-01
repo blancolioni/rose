@@ -16,6 +16,8 @@ procedure Rose.Find_Elf_Section
 --  command's metadata (ADR 0002), in an ELF image that Read reads: its
 --  offset in the image and its length. Found is False if the image isn't
 --  ELF32 or ELF64, has no such section, or gives an offset or a size
---  that doesn't fit in 32 bits, which is beyond any image (#1769).
+--  that doesn't fit in 32 bits, which is beyond any image (#1769), or in
+--  a Storage_Count (#2340). It never raises for a malformed image:
+--  florist runs it on archives before their signatures are checked.
 --  Exec finds an installed program's metadata with it, and florist a
 --  package's commands' metadata in their executables (#2082).

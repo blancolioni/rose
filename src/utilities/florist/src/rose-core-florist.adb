@@ -75,6 +75,7 @@ is
    use type System.Storage_Elements.Storage_Offset;
    use type Rose.Capabilities.Capability;
    use type Zip_Trees.Node_Id;
+   use type Zip_Trees.Size_Type;
 
    For_User : constant Boolean :=
      System_Packages_Service.Maintenance_Cap
@@ -111,6 +112,11 @@ is
    --  same level, and lives until florist ends.
 
    Read_Size : constant := 8192;
+
+   Max_Download : constant := 64 * 1024 * 1024;
+   --  The most bytes that florist holds of one thing: what it reads from
+   --  a URL, an index or an archive, and an entry of an archive, whose
+   --  size the archive claims before anything has checked it (#2340).
 
    System_Sources : constant String := "florist/settings/sources";
    --  The system's sources, in the package's library: the build
@@ -509,6 +515,9 @@ is
 
          if Node = Zip_Trees.No_Node or else Tree.Is_Directory (Node) then
             return null;
+         elsif Tree.Size (Node) > Max_Download then
+            Fail ("the archive's " & Path & " is larger than"
+                  & Max_Download'Image & " bytes");
          end if;
 
          declare
@@ -520,13 +529,19 @@ is
             Last   : Ada.Streams.Stream_Element_Offset;
             Reader : Zip_Trees.File_Reader;
          begin
-            Reader.Open (Tree, Node);
-            while Next <= Size loop
-               Reader.Read (Bytes (Next .. Size), Last);
-               exit when Last < Next;
-               Next := Last + 1;
-            end loop;
-            Reader.Close;
+            begin
+               Reader.Open (Tree, Node);
+               while Next <= Size loop
+                  Reader.Read (Bytes (Next .. Size), Last);
+                  exit when Last < Next;
+                  Next := Last + 1;
+               end loop;
+               Reader.Close;
+            exception
+               when E : Zip_Trees.Unreadable_File | Zip_Trees.Damaged_File =>
+                  Fail ("the archive's " & Path & " can't be read: "
+                        & Ada.Exceptions.Exception_Message (E));
+            end;
             if Next <= Size then
                Fail ("the archive's " & Path & " ends early");
             end if;
@@ -565,6 +580,10 @@ is
          Next   : Ada.Streams.Stream_Element_Offset := 1;
          Last   : Ada.Streams.Stream_Element_Offset;
       begin
+         if Size > Max_Download then
+            Fail ("the archive is larger than" & Max_Download'Image
+                  & " bytes");
+         end if;
          Archive_Bytes := new Ada.Streams.Stream_Element_Array (1 .. Size);
          while Next <= Size loop
             Reader.Read
@@ -650,7 +669,8 @@ is
 
          Find (".rose_command", Offset, Length, Found);
          if not Found
-           or else Offset + Length > Storage_Count (Image'Length)
+           or else Offset > Storage_Count (Image'Length)
+           or else Length > Storage_Count (Image'Length) - Offset
          then
             Ada.Text_IO.Put_Line
               ("  command " & Command & ": no signature in its executable");
@@ -942,10 +962,6 @@ is
 
       package Requests renames Rose.Packages.Requests;
       use type Requests.Wanted_Kind;
-
-      Max_Download : constant := 64 * 1024 * 1024;
-      --  The most bytes that florist reads from a URL, an index or an
-      --  archive.
 
       Is_Asked      : constant Boolean :=
         Action /= "search" and then Requests.Is_Request (Name);

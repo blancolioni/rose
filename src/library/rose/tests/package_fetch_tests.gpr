@@ -23,6 +23,8 @@ project Package_Fetch_Tests is
       "rose-crypto-ecdsa.adb",
       "rose-crypto-sha_256.ads",
       "rose-crypto-sha_256.adb",
+      "rose-find_elf_section.ads",
+      "rose-find_elf_section.adb",
       "rose-packages.ads",
       "rose-packages-choices.ads",
       "rose-packages-choices.adb",
@@ -43,7 +45,8 @@ project Package_Fetch_Tests is
       "rose-packages-sources.ads",
       "rose-packages-sources.adb",
       "rose-packages-versions.ads",
-      "rose-packages-versions.adb");
+      "rose-packages-versions.adb",
+      "rose-words.ads");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_package_fetch.adb");

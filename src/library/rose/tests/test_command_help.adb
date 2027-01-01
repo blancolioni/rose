@@ -368,6 +368,47 @@ begin
              and then not Item.Role_Caps (1).Optional);
    end;
 
+   --  Metadata that nobody has checked is refused, never raised on
+   --  (#2340): a short name that isn't one character, and a number that
+   --  doesn't fit in a Natural.
+
+   declare
+      Item : Rose.Command_Signatures.Signature;
+   begin
+      Rose.Command_Signatures.Parse
+        (Metadata (Header & "argument Yes/type boolean/short y/"), Item);
+      Check ("a short name of one character is read",
+             Item.Valid and then Item.Arguments (1).Short_Name = 'y');
+      Rose.Command_Signatures.Parse
+        (Metadata (Header & "argument Yes/type boolean/short /"), Item);
+      Check ("an empty short name is refused", not Item.Valid);
+      Rose.Command_Signatures.Parse
+        (Metadata (Header & "argument Yes/type boolean/short yes/"), Item);
+      Check ("a short name of three characters is refused",
+             not Item.Valid);
+      Rose.Command_Signatures.Parse
+        (Metadata
+           (Header & "argument Count/type natural/place word 2147483647/"),
+         Item);
+      Check ("the largest Natural is read",
+             Item.Valid and then Item.Arguments (1).Index = Natural'Last);
+      Rose.Command_Signatures.Parse
+        (Metadata
+           (Header & "argument Count/type natural/place word 2147483648/"),
+         Item);
+      Check ("one more than the largest Natural is refused",
+             not Item.Valid);
+      Rose.Command_Signatures.Parse
+        (Metadata
+           (Header & "cap Random_Service Entropy.Random "
+            & "123456789012345678901234567890/"),
+         Item);
+      Check ("a role's index of thirty digits is refused", not Item.Valid);
+      Rose.Command_Signatures.Parse
+        (Metadata (Header & "cap Random_Service Entropy.Random 0/"), Item);
+      Check ("the next metadata is read again", Item.Valid);
+   end;
+
    if Failures > 0 then
       Ada.Text_IO.Put_Line (Natural'Image (Failures) & " failed");
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

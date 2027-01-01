@@ -1720,6 +1720,19 @@ if in_section "^Package_Test 1 "; then
     show_section
     fail "florist list still lists Package_Test"
 fi
+# Florist reads an archive's entries before anything has checked them,
+# and refuses one that it can't read, without raising (#2340): an entry
+# whose size claims more than florist holds, and one whose CRC-32 is
+# wrong.
+check_section florist-malformed 120
+in_section "the archive's manifest is larger than 67108864 bytes" \
+    || { show_section; fail "florist did not refuse an entry that claims 4 GiB"; }
+in_section "the archive's manifest can't be read: " \
+    || { show_section; fail "florist did not refuse an entry whose CRC-32 is wrong"; }
+if in_section "^installed \|CONSTRAINT_ERROR\|STORAGE_ERROR"; then
+    show_section
+    fail "florist installed or raised on an archive that it can't read"
+fi
 
 # Copy reads its source through a reader that petal opens on the path
 # (#1385), and writes a version of its target in //home: a copy of

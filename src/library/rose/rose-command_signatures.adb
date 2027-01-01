@@ -5,7 +5,6 @@ package body Rose.Command_Signatures is
        then Character'Val (Character'Pos (Ch) + 32)
        else Ch);
 
-   function To_Natural (Text : String) return Natural;
    --  The number at the start of Text, or zero.
 
    function First_Word
@@ -78,12 +77,6 @@ package body Rose.Command_Signatures is
        and then Text (Text'First .. Text'First + Prefix'Length - 1)
                   = Prefix);
 
-   function After
-     (Text   : String;
-      Prefix : String)
-      return Natural
-   is (To_Natural (Text (Text'First + Prefix'Length .. Text'Last)));
-   --  The number after Prefix in Text, which Starts with it.
 
    -----------
    -- Parse --
@@ -96,6 +89,23 @@ package body Rose.Command_Signatures is
       Line_First : Positive;
       Current    : Natural := 0;
       --  The argument that the argument lines are about.
+
+      Malformed : Boolean := False;
+      --  Whether a line can't be read: a number that doesn't fit in a
+      --  Natural, or a short name that isn't one character. The metadata
+      --  is then refused, since petal and florist read metadata that
+      --  nobody has checked (#2340).
+
+      function To_Natural (Text : String) return Natural;
+      --  The number that Text starts with, or 0 if it starts with no
+      --  digit. One that doesn't fit in a Natural sets Malformed.
+
+      function After
+        (Text   : String;
+         Prefix : String)
+         return Natural
+      is (To_Natural (Text (Text'First + Prefix'Length .. Text'Last)));
+      --  The number after Prefix in Text, which Starts with it.
 
       procedure Line (First, Last : Positive);
       --  Take in the line Result.Text (First .. Last).
@@ -570,7 +580,11 @@ package body Rose.Command_Signatures is
                      Argument.Has_Default := True;
                      Argument.Default := Field;
                   elsif Key = "short" then
-                     Argument.Short_Name := Item (Item'First);
+                     if Item'Length = 1 then
+                        Argument.Short_Name := Item (Item'First);
+                     else
+                        Malformed := True;
+                     end if;
                   elsif Key = "short-value" then
                      Argument.Has_Short_Value := True;
                      Argument.Short_Value := Item = "True";
@@ -581,6 +595,24 @@ package body Rose.Command_Signatures is
             end if;
          end;
       end Line;
+
+      ----------------
+      -- To_Natural --
+      ----------------
+
+      function To_Natural (Text : String) return Natural is
+         Result : Natural := 0;
+      begin
+         for Ch of Text loop
+            exit when Ch not in '0' .. '9';
+            if Result > (Natural'Last - (Character'Pos (Ch) - 48)) / 10 then
+               Malformed := True;
+               return 0;
+            end if;
+            Result := Result * 10 + (Character'Pos (Ch) - 48);
+         end loop;
+         return Result;
+      end To_Natural;
 
    begin
       --  Result can hold the signature of an earlier command, so a field
@@ -645,6 +677,10 @@ package body Rose.Command_Signatures is
          end loop;
          Result.Argument_Count := Kept;
       end;
+
+      if Malformed then
+         Result.Valid := False;
+      end if;
    end Parse;
 
    ---------------
@@ -678,20 +714,6 @@ package body Rose.Command_Signatures is
       end loop;
       return True;
    end Same_Name;
-
-   ----------------
-   -- To_Natural --
-   ----------------
-
-   function To_Natural (Text : String) return Natural is
-      Result : Natural := 0;
-   begin
-      for Ch of Text loop
-         exit when Ch not in '0' .. '9';
-         Result := Result * 10 + Character'Pos (Ch) - 48;
-      end loop;
-      return Result;
-   end To_Natural;
 
    -----------
    -- Value --
