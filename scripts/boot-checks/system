@@ -76,3 +76,7 @@ sudo packages florist list
 florist remove package_test@1
 florist list
 package-echo hello from the system's 1.0.0
+echo == florist-full-name
+sudo packages florist install -y --archive //library/rose/core/tests/package-test-short.zip
+sudo packages florist remove package_test
+sudo packages florist list

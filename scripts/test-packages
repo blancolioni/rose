@@ -1426,6 +1426,15 @@ def test_indexes():
               "a replacement that the index doesn't list")
     bad_index(GOOD_INDEX.replace("withdrawn - no fix yet", "withdrawn -"),
               "a withdrawn version with no reason")
+    bad_index(joined(header + rest[:3]
+                     + ["package Rose.Test.Tools 0.1.0 "
+                        "rose-test-tools-0.1.0.zip " + "e" * 64]
+                     + rest[3:]),
+              "two names that give one archive name, by separator (#2341)")
+    bad_index(joined(header + rest
+                     + ["package rose.test_tools 0.1.0 "
+                        "rose-test-tools-0.1.0.zip " + "e" * 64]),
+              "two names that give one archive name, by case (#2341)")
     bad_index(GOOD_INDEX.replace("no fix yet", "no fix yet "),
               "a reason ending with a space")
     bad_index(GOOD_INDEX.replace("withdrawn - no", "withdrawn -  no"),

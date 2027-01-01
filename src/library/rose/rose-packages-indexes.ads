@@ -74,8 +74,11 @@ package Rose.Packages.Indexes is
       Misplaced_About,       --  not right after its package's versions
       Not_Sorted,            --  a line not after the one before it
       Unknown_Replacement,   --  a replacement that the index doesn't list
-      Missing_About);        --  a package without the about lines that
+      Missing_About,         --  a package without the about lines that
                              --  another one has
+      Colliding_Names);      --  two names that differ, but give one
+                             --  archive name, as Foo.Bar and Foo_Bar
+                             --  (#2341)
 
    type Index (Length : Natural) is private;
 

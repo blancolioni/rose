@@ -696,6 +696,14 @@ package body Packages_Server is
    procedure Retire (Name : String);
    --  Retire exec's program Name, if exec has one.
 
+   function Same_Name
+     (Left  : Unbounded_String;
+      Right : String)
+      return Boolean;
+   --  Left and Right name the same package: a package's name is an IDL
+   --  name, in which case doesn't count, so Editor.Kilo is editor.KILO
+   --  (ADR 0077, section 9; #2341).
+
    function Same_Text
      (Left  : Unbounded_String;
       Right : String)
@@ -1548,7 +1556,7 @@ package body Packages_Server is
    is
    begin
       for P in 1 .. Layer.Table.Last_Index loop
-         if Same_Text (Layer.Table (P).Name, Name)
+         if Same_Name (Layer.Table (P).Name, Name)
            and then Same_Text (Layer.Table (P).Major, Major)
          then
             return P;
@@ -1784,6 +1792,8 @@ package body Packages_Server is
          else Maintenance.Updated);
       Left_Alone  : exception;
       --  An offer that changes nothing, which isn't a failure.
+      Busy        : exception;
+      --  Another install is pending, which this call mustn't undo.
       Pending     : Pending_Record renames Item.Pending;
       Table       : Package_Vectors.Vector renames Item.Table;
       Source      : File_Clients.File_Client;
@@ -1830,7 +1840,7 @@ package body Packages_Server is
 
    begin
       if Pending.Active then
-         raise Constraint_Error with "packages: an install is pending";
+         raise Busy;
       end if;
 
       --  The copy, which is what is checked, so that the bytes can't
@@ -1998,7 +2008,7 @@ package body Packages_Server is
             end loop;
 
             for Other of Table loop
-               if Same_Text (Other.Name, Name)
+               if Same_Name (Other.Name, Name)
                  and then Other.Key_Id
                    /= Signatures.Key_Id (Packages_Build.Keys (Signer).Point)
                then
@@ -2008,13 +2018,53 @@ package body Packages_Server is
                end if;
             end loop;
 
+            --  Two packages whose names differ by more than case, but
+            --  which give the same archive and exec names, as Foo.Bar
+            --  and Foo_Bar give foo-bar, can't both be installed: in
+            --  this layer, or in a user's and the system's (ADR 0077,
+            --  section 9; #2341).
+
+            declare
+               Folded : constant String :=
+                 Rose.Packages.Names.Lower_Dashed (Name);
+
+               procedure Check_Collision (Other : Package_Record);
+
+               ---------------------
+               -- Check_Collision --
+               ---------------------
+
+               procedure Check_Collision (Other : Package_Record) is
+               begin
+                  if not Same_Name (Other.Name, Name)
+                    and then Rose.Packages.Names.Lower_Dashed
+                      (To_String (Other.Name)) = Folded
+                  then
+                     raise Constraint_Error
+                       with "packages: " & Name & " can't be installed"
+                       & " beside " & To_String (Other.Name)
+                       & ": both would be named " & Folded;
+                  end if;
+               end Check_Collision;
+
+            begin
+               for Other of Table loop
+                  Check_Collision (Other);
+               end loop;
+               if not Is_System (Item) then
+                  for Other of The_System.Table loop
+                     Check_Collision (Other);
+                  end loop;
+               end if;
+            end;
+
             --  A user's package of a name that the system has must be the
             --  same publisher's, so that a user's copy of a system's major
             --  is the same package (ADR 0077, sections 2 and 10).
 
             if not Is_System (Item) then
                for Other of The_System.Table loop
-                  if Same_Text (Other.Name, Name)
+                  if Same_Name (Other.Name, Name)
                     and then Other.Key_Id
                       /= Signatures.Key_Id
                            (Packages_Build.Keys (Signer).Point)
@@ -2054,7 +2104,7 @@ package body Packages_Server is
                         end if;
                      end;
                   elsif (for some Other of Table =>
-                           Same_Text (Other.Name, Name))
+                           Same_Name (Other.Name, Name))
                   then
                      Offered := Maintenance.New_Major;
                   else
@@ -2101,7 +2151,7 @@ package body Packages_Server is
                      elsif Versions.Earlier (Version, Old) then
                         for Other of Table loop
                            for Need of Other.Needs loop
-                              if Same_Text (Need.Name, Name)
+                              if Same_Name (Need.Name, Name)
                                 and then Same_Text (Need.Major, Major)
                                 and then Length (Need.Version) > 0
                                 and then Versions.Earlier
@@ -2177,7 +2227,13 @@ package body Packages_Server is
                end;
             end loop;
 
-            Installed.Name := To_Unbounded_String (Name);
+            --  An update keeps the name that the major was installed
+            --  with, which may differ from this one in case (#2341).
+
+            Installed.Name :=
+              (if Replacing
+               then Table (Find_Package (Item, Name, Major)).Name
+               else To_Unbounded_String (Name));
             Installed.Major := To_Unbounded_String (Major);
             Installed.Version := To_Unbounded_String (Version);
             Installed.Key_Id :=
@@ -2326,6 +2382,8 @@ package body Packages_Server is
       Close_All (Succeeded => True);
       return Offered;
    exception
+      when Busy =>
+         raise Constraint_Error with "packages: an install is pending";
       when Left_Alone =>
          Close_All (Succeeded => True);
          Abandon (Item);
@@ -3226,7 +3284,7 @@ package body Packages_Server is
 
       for Other of Table loop
          for Need of Other.Needs loop
-            if Same_Text (Need.Name, Name)
+            if Same_Name (Need.Name, Name)
               and then Same_Text (Need.Major, Major)
             then
                raise Constraint_Error
@@ -3412,6 +3470,20 @@ package body Packages_Server is
       return Image (Rose.Interface_Level.Series_Major) & "."
         & Image (Rose.Interface_Level.Series_Minor);
    end Running_Series;
+
+   ---------------
+   -- Same_Name --
+   ---------------
+
+   function Same_Name
+     (Left  : Unbounded_String;
+      Right : String)
+      return Boolean
+   is
+   begin
+      return Ada.Characters.Handling.To_Lower (To_String (Left))
+        = Ada.Characters.Handling.To_Lower (Right);
+   end Same_Name;
 
    ---------------
    -- Same_Text --

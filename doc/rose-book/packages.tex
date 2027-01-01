@@ -25,7 +25,7 @@ signature
 The archive is kept as it is, and never unpacked.
 The package's library is the archive's \code{library} tree, which the zip server serves read-only, so an update is a new archive and a removal deletes one file.
 
-A package has a name, such as \code{Game.Delve}, which is also its IDL \code{package} declaration's, and a version, such as \code{0.1.0}.
+A package has a name, such as \code{Game.Delve}, which is also its IDL \code{package} declaration's, and in which case doesn't count, and a version, such as \code{0.1.0}.
 Its \emph{major} is the version's first number, or \code{0.MINOR} below 1.0.0: delve's major is \code{0.1}.
 Each major is a package of its own (Section~\ref{_packages_versions}): two majors can be installed side by side, and each has its own library and its own state.
 
@@ -87,6 +87,7 @@ florist sources
 \end{lstlisting}
 
 A name is a package's full name, \code{Editor.Kilo}, or the last part of it, \code{kilo}, in any case.
+A full name wins over another package's last part: with \code{Editor.Kilo} and a package named \code{Kilo} both installed, \code{kilo} is \code{Kilo} (\issue{2341}).
 \code{kilo@0.1} names a major, and \code{kilo@0.1.0} a version.
 \code{rose:kilo} names the source to take it from.
 Plain \code{florist} works on the user's own packages; \code{sudo packages florist} works on the system's (Section~\ref{_packages_for_oneself}).
@@ -419,6 +420,8 @@ Within a major, a later version only adds, so the newest installed version meets
 A package that needs Leander 1 and another that needs Leander 2 both work, with both installed.
 \item \textbf{A state version only goes up.}
 A program converts older state on its first run, and refuses state that a newer version wrote, saying which, so an older version never misreads newer state.
+\item \textbf{Two names can't give one archive name.}
+An archive is named for its package in lower case, with a dash for each dot and underscore, so \code{Foo.Bar} and \code{Foo\_Bar} would share one; a layer refuses the second, and so do \code{make-index} and \code{check-index} in one index (\issue{2341}).
 \item \textbf{A version names one archive.}
 A source never publishes other bytes under a version it has published.
 The only change to a published version is to withdraw it.

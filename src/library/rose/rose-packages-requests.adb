@@ -70,6 +70,19 @@ package body Rose.Packages.Requests is
       return Colon (Request) /= 0;
    end Has_Source;
 
+   ------------------
+   -- Is_Full_Name --
+   ------------------
+
+   function Is_Full_Name
+     (Name         : String;
+      Package_Name : String)
+      return Boolean
+   is
+   begin
+      return Name /= "" and then Lower (Name) = Lower (Package_Name);
+   end Is_Full_Name;
+
    --------------
    -- Is_Named --
    --------------
