@@ -5,7 +5,7 @@
 - **Revised:** 2026-12-05, before it was built: `http` is given `http_reader`'s launch cap when it is launched, as `directory` is given `file`'s, since ADR 0029's installed caps aren't built yet; and the transfer process is `http_reader`, as program directories are named (section 4, Implementation)
 - **Related:** #1382 (this decision), #1431 (writing to a URL), #1432 (`DELETE`), #301 (TCP), #1384 (`copy` into a directory), #1385 (`copy` reads a `Streams.Reader`), [ADR 0007](0007-networking.md) (networking), [ADR 0010](0010-resources.md) (resources), [ADR 0011](0011-end-of-file-at-the-console.md) (end of stream), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0042](0042-configuration-as-a-tree.md) (readables), [ADR 0044](0044-petal-paths-as-uri-references.md) (paths as URI references), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0071](0071-tls-1-3.md) (https)
 - **Amends:** [ADR 0044](0044-petal-paths-as-uri-references.md), sections 5 and 6, where every scheme is refused and schemes are left for later; [ADR 0007](0007-networking.md), section 3, where a command that fetches one URL takes a `Network.Service`
-- **Amended by:** #1431, where a URL can also be written, as the target of `copy`: a scheme gives a `Streams.Writable`, petal opens a target on it, and each target is a `PUT` by an `http_writer` process (sections 1, 2, 5, 6 and 7)
+- **Amended by:** #1431, where a URL can also be written, as the target of `copy`: a scheme gives a `Streams.Writable`, petal opens a target on it, and each target is a `PUT` by an `http_writer` process (sections 1, 2, 5, 6 and 7); #1432, where a URL can be removed: `remove` takes a `Common.Removable`, petal serves one for a path, and a scheme gives one for a URL, which is a `DELETE` by `http_writer` (sections 1, 2, 5, 6 and 8)
 
 ## Context
 
@@ -37,10 +37,11 @@ Petal keeps a table of scheme caps, next to its table of named directories.
 interface Files.Scheme is
    function Get_Readable (Reference : String) return interface Streams.Readable;
    function Get_Writable (Reference : String) return interface Streams.Writable;
+   function Get_Removable (Reference : String) return interface Common.Releasable_Removable;
 end Files.Scheme;
 ```
 
-`Get_Readable` raises for a word it can't resolve: one it can't parse, a host that doesn't resolve or that the scheme may not reach, or a port out of range. `Get_Writable` raises for the same words, and gives something that targets can be opened on (section 7). Amended by #1431, which added `Get_Writable`.
+`Get_Readable` raises for a word it can't resolve: one it can't parse, a host that doesn't resolve or that the scheme may not reach, or a port out of range. `Get_Writable` raises for the same words, and gives something that targets can be opened on (section 7). `Get_Removable` raises for the same words, and gives something that removes what the word names (section 8). Amended by #1431, which added `Get_Writable`, and by #1432, which added `Get_Removable`.
 
 ### 2. What petal does with a URL depends on the argument
 
@@ -49,6 +50,7 @@ A URL resolves to a `Streams.Readable` or a `Streams.Writable`, not to a file, s
 - **An `in Streams.Reader` argument,** such as `copy`'s source or `cat`'s input: petal opens a reader on it, and releases the reader when the command ends, as it does for a file (#1385).
 - **An `in Streams.Readable` argument:** petal passes the cap.
 - **An `in Streams.Transactional_Rewritable` argument,** such as `copy`'s target: petal asks the scheme for a `Streams.Writable`, opens a target on it, and releases the target when the command ends, as it releases a file's version (section 7).
+- **An `in Common.Removable` argument,** such as `remove`'s: petal asks the scheme for a `Common.Releasable_Removable`, and releases it when the command ends (section 8). Added by #1432.
 - **Anywhere else,** such as an `in Files.File` or writable argument, a directory argument, `cd`, or an output redirection, the word is refused: `'http://example.org/notes': names something to read, not a file`.
 
 `copy http://example.org/notes .` names its target after the URL's last segment, as #1384 does for a path, and `copy notes.txt http://example.org/upload/` writes to `http://example.org/upload/notes.txt`.
@@ -92,13 +94,14 @@ The command holds only the reader. It holds no network cap, and can't reach any 
 - **URLs:** `http://HOST[:PORT][/PATH]`. HOST is an address or a name, the port defaults to 80, and the path to `/`. A query (`?...`) is part of the path, and a fragment (`#...`) is dropped, as a client never sends one.
 - **Requests:** `GET PATH HTTP/1.1`, with the headers `Host` and `Connection: close`.
 - **Responses:** HTTP/1.0 and HTTP/1.1, with or without `Content-Length`.
-- **Out of scope for now:** HTTPS, redirects, chunked transfer encoding in a response, compression, methods other than `GET` and `PUT`, and request headers given by the user. Amended by #1431: writing to a URL was out of scope, and `PUT` is section 7.
+- **Out of scope for now:** HTTPS, redirects, chunked transfer encoding in a response, compression, methods other than `GET`, `PUT` and `DELETE`, and request headers given by the user. Amended by #1431: writing to a URL was out of scope, and `PUT` is section 7. Amended by #1432: `DELETE` is section 8.
 
 ### 6. Restore
 
 - **Scheme caps and URL objects keep working.** They hold authority, not state (ADR 0007, section 6).
 - **A transfer in progress fails.** `net` resets its connection at a restore, so `http_reader`'s next call to `net` fails, and so does the `Read` it is serving. The command sees the failure, as with any stream that ends early.
 - **A write in progress fails,** in the same way. The server never receives the final chunk (section 7), and the command's commit fails. Added by #1431.
+- **A removal in progress fails,** in the same way, and whether the server removed the resource is unknown: the `DELETE` may have arrived before the connection was reset. A second `remove` that fails with 404 says that it has gone. Added by #1432.
 
 ### 7. Writing to a URL
 
@@ -138,9 +141,47 @@ For a URL in an `in Streams.Transactional_Rewritable` argument, petal calls the 
 - **A failed `Commit` can't be tried again,** since the connection is gone. A file's version keeps its changes pending after a failed commit (ADR 0026); a URL's target has nothing left to commit.
 - **Chunks, not `Content-Length`.** A `Content-Length` field needs the size of the body before the body is sent, so `http_writer` would have to buffer the whole file, and its memory would limit the size of a file (#760). With chunks, the final empty chunk is the commit.
 - **`http_writer` holds what `http_reader` holds:** one service, and for https the anchors. It shares `http_reader`'s message and TLS units.
-- **Only `PUT` is sent.** Redirects aren't followed, as for `GET` (section 5). A server that wants a `Content-Length`, or credentials, fails the copy with its status. `DELETE` is #1432's.
+- **Only `PUT` is sent** for a target. Redirects aren't followed, as for `GET` (section 5). A server that wants a `Content-Length`, or credentials, fails the copy with its status. `DELETE` is section 8.
 
 What the server does with an unfinished body is its own choice. One that writes the body to a temporary file and moves it into place only once the body is complete, as nginx's WebDAV module does, keeps the file it had. Rose can only withhold the final chunk.
+
+### 8. Removing a URL
+
+Added by #1432. `remove http://example.org/scratch/notes.txt` sends a `DELETE`. A 2xx status succeeds. Any other status, 404 included, fails the command, with the status in the reason. There is no new command: `remove` takes what it removes by interface, and petal resolves a path or a URL to it.
+
+**What `remove` takes.**
+
+```ada
+interface Common.Removable is
+   procedure Remove;
+end Common.Removable;
+
+interface Common.Releasable_Removable
+  : Common.Removable, Common.Resource
+is
+end Common.Releasable_Removable;
+```
+
+- **`remove`'s argument becomes `Target : in Common.Removable`,** in place of `Name : String` and `Directory : in Files.Writable_Directory`. `remove NAME [DIRECTORY]` becomes `remove PATH`, so `remove //home/docs/notes.txt` removes what `remove notes.txt //home/docs` removed, and `remove docs/notes.txt` works.
+- **The command holds only what it removes,** as it holds only a reader when it reads a URL (section 4). It holds no directory, and no network caps.
+- **`remove` reports the reason that `Remove` raises,** which names the path or the URL, since the command no longer has the word.
+
+**A path.** For a path in an `in Common.Removable` argument, petal resolves the path's directory as it resolves an `in Files.Writable_Directory` argument, and finds the path's last segment in it (exactly, #2029).
+
+- **Petal refuses the word** if there is no such entry, or if the entry isn't a file, with the reasons that `remove` gives now: `cannot remove 'notes.txt': there is no such entry`, or `it is not a file`. `rmdir` removes a directory.
+- **Petal serves the `Common.Removable`,** as it serves pipes. Its `Remove` deletes that entry from that directory with `Delete_File`. Petal deletes its cap when the command ends.
+- **It isn't a file,** and claims nothing a file has: it has one operation, and removes one entry. The directory's own `Delete_File` is what removes it, so a directory that refuses a removal refuses it here too.
+
+**A URL.** For a URL, petal calls the scheme's `Get_Removable`, which resolves the host at once, as `Get_Readable` does, so a host that doesn't resolve fails in petal, before the command runs. `Get_Removable` launches `http_writer` for a `DELETE`, gives it the URL object's `Network.Service`, its host field and path, and an https scheme's anchors, and returns the `Common.Releasable_Removable` that `http_writer` serves. Petal releases it when the command ends, and `Release` ends `http_writer`.
+
+- **`Remove`** connects, makes the TLS handshake for https (ADR 0071), and sends `DELETE PATH HTTP/1.1` with the fields `Host` and `Connection: close`. It reads the status line and the headers, and fails, with the status in the reason, if the status isn't 2xx or the response can't be read. Each `Remove` is a request of its own.
+- **`Release` before a `Remove`** sends nothing. There is no `Rollback`: once the request has gone, the server may have acted on it.
+- **`http` never sends the `DELETE`,** since `Remove` waits for the server's status (section 4).
+- **`http_writer` sends it,** since it holds what a `DELETE` needs, one service and for https the anchors, and `http` already holds its launch cap, so init and the installer don't change. It serves a different object for a `DELETE` than for a `PUT`, as a reader and a target are different objects (section 7): only the program, its message unit and its TLS unit are shared. The launch says which it serves.
+- **`http_writer` is launched when the word resolves,** before the command runs, as it is for a target.
+- **A URL that ends in `/`** is removed as it is written. `remove` has no source to name a file after.
+
+What the server does with a `DELETE` is its own choice. nginx's WebDAV module (`dav_methods DELETE`) removes the file, and answers 404 for one that isn't there.
 
 ## Consequences
 
@@ -151,6 +192,7 @@ What the server does with an unfinished body is its own choice. One that writes 
 - **The scheme table is general.** An `https` scheme, or any other, is another cap in petal's table, with no change to commands or to idle.
 - **A failure is contained.** A stalled or failed transfer affects one process and the command reading from it.
 - **Files move out of Rose as easily as in** (#1431). `copy` writes to a URL, with no new command and no HTTP code in `copy`.
+- **Files posted to a server can be cleaned up from Rose** (#1432). `remove` removes a URL with no HTTP code in `remove`, and takes a path, not a name and a directory.
 
 **Costs**
 
@@ -163,6 +205,9 @@ What the server does with an unfinished body is its own choice. One that writes 
 - **Whether a failed write leaves the server's file as it was is up to the server** (section 7). Rose withholds the final chunk; a server that writes the body in place keeps what arrived.
 - **A failed write to a URL can't be committed again,** unlike a file's version.
 - **`Files.Writable_File` changes,** as `Rewrite` moves to `Streams.Rewritable`. There are no updates from 0.5 to 0.6 (PR #2165), so nothing that runs holds the old form.
+- **`remove`'s usage changes** (#1432). `remove NAME [DIRECTORY]` becomes `remove PATH`. Nothing in the scripts or the book uses the two-argument form.
+- **Petal serves one more kind of object,** so removing a file waits for petal's server task as well as for the directory.
+- **Whether a removal in progress at a restore happened is unknown** (section 6).
 
 ## Alternatives considered
 
@@ -178,6 +223,11 @@ What the server does with an unfinished body is its own choice. One that writes 
 - **A `Content-Length` request,** with the body buffered first. It limits the size of a file to what `http_writer` can hold.
 - **`http_reader` with a method.** One program, but a reader and a target are different objects, and the two share their units anyway.
 - **A new command, such as `put`.** Every command that writes a whole file would then need its own, which is the case against `curl` above.
+- **A URL object with a `Delete` operation, and a second form of `remove`** (#1432). A command has one form, and `remove` would have to know what it removes, which is what taking it by interface avoids.
+- **A separate command, such as `delete`.** The case against `put` above.
+- **Writable directories serve entry objects,** through a new operation such as `Get_Entry`. Every writable directory server would need it, for the object that petal can serve with the `Delete_File` that each already has.
+- **Keeping `remove NAME DIRECTORY`, with a URL ending in `/` as the directory.** A URL isn't a directory, and serving it as one would claim listing and lookup that it hasn't got.
+- **A process of its own for `DELETE`,** such as `http_remover`. One more installed program, and one more launch cap for `http`, for the units that `http_writer` has.
 
 ## Open questions
 
@@ -203,3 +253,12 @@ Added by #1431:
 11. Init and the installer: install `http_writer`, and launch `http` with its launch cap.
 12. Tests: QEMU's `guestfwd` runs a script for each connection to `10.0.2.100` port 80, which records the request. `test-boot` copies a file to a URL and checks the body that arrived, and checks that a 4xx status fails the copy.
 13. The Rose Book: writing to a URL, next to reading one.
+
+Added by #1432:
+
+14. IDL: `Common.Removable`; `Common.Releasable_Removable`; `Files.Scheme.Get_Removable`; and `remove`'s argument as `Target : in Common.Removable`.
+15. `http_writer`: launched for a `DELETE`, serving `Common.Releasable_Removable`, with the request in the unit that the host tests cover. `http` serves `Get_Removable`.
+16. Petal: path and URL words for `in Common.Removable` arguments, and the object that removes a path, with `remove`'s reasons for a word it refuses.
+17. `remove`: calls `Remove`, and reports the reason it raises.
+18. Tests: the `guestfwd` script answers a `DELETE` with 204 for a file it holds, and 404 for one it doesn't. `test-boot` removes a URL and checks that the script recorded a `DELETE` with the path, checks that removing it again fails, and removes a file by its path.
+19. The Rose Book: `remove` takes a path or a URL.
