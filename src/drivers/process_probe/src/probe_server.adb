@@ -132,6 +132,9 @@ package body Probe_Server is
    procedure On_Interrupt;
    --  The handler of Interrupt.
 
+   procedure On_Stop;
+   --  The handler of Stop, which Handle_Stop sets.
+
    procedure Call_Pending_Server;
    --  Call Pending_Server with Buffer, wait for the reply, and record
    --  what the call returned.
@@ -249,6 +252,10 @@ package body Probe_Server is
      (Item   : in out Probe_Object;
       Region : Rose.Capabilities.Capability;
       Server : Rose.Capabilities.Capability);
+
+   overriding procedure Handle_Stop
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability);
 
    overriding function Read_Region
      (Item : in out Probe_Object)
@@ -570,6 +577,35 @@ package body Probe_Server is
       end if;
    end Handle_Interrupt;
 
+   -----------------
+   -- Handle_Stop --
+   -----------------
+
+   overriding procedure Handle_Stop
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+      Shared : Rose.Interfaces.Storage.Region_Access
+        .Region_Access_Object'Class :=
+          Rose.Interfaces.Storage.Region_Access.Client.From_Cap (Region);
+   begin
+      Mapped := Rose.Shared_Regions.Map (Shared);
+      declare
+         First : Rose.Words.Word_32
+           with Import, Volatile, Address => Mapped;
+      begin
+         First := 0;
+         Rose.Server.Set_Signal_Handler
+           (Context, Rose.Signals.Stop_Signal, On_Stop'Access);
+         if not Rose.System_Calls.Handle_Named_Signal
+           (Rose.Signals.Stop_Signal)
+         then
+            First := 16#FF#;
+         end if;
+      end;
+   end Handle_Stop;
+
    ------------
    -- Ignore --
    ------------
@@ -640,6 +676,18 @@ package body Probe_Server is
    begin
       Interrupts := Interrupts + 1;
    end On_Interrupt;
+
+   -------------
+   -- On_Stop --
+   -------------
+
+   procedure On_Stop is
+      First : Rose.Words.Word_32
+        with Import, Volatile, Address => Mapped;
+   begin
+      First := 1;
+      First := (if Rose.System_Calls.Suspend_Self then 2 else 3);
+   end On_Stop;
 
    ------------------
    -- On_Terminate --

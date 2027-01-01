@@ -15,7 +15,9 @@ is
    --  Please exit. If the process doesn't handle it, it is ended.
 
    Stop_Signal      : constant := 2;
-   --  Ctrl-Z. If the process doesn't handle it, it is suspended (#1622).
+   --  Ctrl-Z. If the process doesn't handle it, it is suspended until it
+   --  is continued (#1622). One that handles it suspends itself, when it
+   --  is ready, with Rose.System_Calls.Suspend_Self.
 
    Restored_Signal  : constant := 3;
    --  The process has been restored. Only the kernel sends it (#1077).

@@ -93,4 +93,12 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  through its own mapping of the region, without calling the probe,
    --  which it suspends (ADR 0006, section 3; #1074).
 
+   procedure Handle_Stop (Region : Capability);
+   --  Map Region, a Storage.Region_Access, as a shared segment, set its
+   --  first word to 0, and handle Stop. The handler sets the word to 1,
+   --  suspends the probe with Rose.System_Calls.Suspend_Self, and sets
+   --  it to 2 once the probe is continued, or to 3 if Suspend_Self
+   --  failed. 16#FF# in the word means that the kernel refused to let
+   --  the probe handle Stop (ADR 0006, section 3; #1622).
+
 end Processes.Interrupt_Probe;

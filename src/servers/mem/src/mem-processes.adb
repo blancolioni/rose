@@ -159,6 +159,7 @@ package body Mem.Processes is
          Control_Cap   : Rose.Capabilities.Capability := 0;
          Interrupt_Cap : Rose.Capabilities.Capability := 0;
          Terminate_Cap : Rose.Capabilities.Capability := 0;
+         Stop_Cap      : Rose.Capabilities.Capability := 0;
          --  The signal caps for the process's named signals, made when
          --  its launcher first asks for them (Get_Signal_Cap, #1075).
          Bank_Cap      : Rose.Capabilities.Capability := 0;
@@ -1048,6 +1049,11 @@ package body Mem.Processes is
             P.Terminate_Cap := Made;
          end if;
          return P.Terminate_Cap;
+      elsif Signal = Rose.Signals.Stop_Signal then
+         if P.Stop_Cap = 0 then
+            P.Stop_Cap := Made;
+         end if;
+         return P.Stop_Cap;
       else
          return Rose.Capabilities.Null_Capability;
       end if;
@@ -1697,6 +1703,8 @@ package body Mem.Processes is
       P.Interrupt_Cap := 0;
       Delete (P.Terminate_Cap);
       P.Terminate_Cap := 0;
+      Delete (P.Stop_Cap);
+      P.Stop_Cap := 0;
       Delete (P.Bank_Cap);
       P.Bank_Cap := 0;
       P.State := Available;
@@ -2901,6 +2909,7 @@ package body Mem.Processes is
                         A.Interrupt_Cap;
       Terminate_Cap : constant Rose.Capabilities.Capability :=
                         A.Terminate_Cap;
+      Stop_Cap      : constant Rose.Capabilities.Capability := A.Stop_Cap;
    begin
       A.Oid := B.Oid;
       A.Process := B.Process;
@@ -2910,6 +2919,7 @@ package body Mem.Processes is
       A.Control_Cap := B.Control_Cap;
       A.Interrupt_Cap := B.Interrupt_Cap;
       A.Terminate_Cap := B.Terminate_Cap;
+      A.Stop_Cap := B.Stop_Cap;
 
       B.Oid := Oid;
       B.Process := Process;
@@ -2919,6 +2929,7 @@ package body Mem.Processes is
       B.Control_Cap := Control_Cap;
       B.Interrupt_Cap := Interrupt_Cap;
       B.Terminate_Cap := Terminate_Cap;
+      B.Stop_Cap := Stop_Cap;
    end Swap_Records;
 
    ----------------

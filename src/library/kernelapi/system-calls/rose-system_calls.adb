@@ -1370,6 +1370,29 @@ package body Rose.System_Calls is
       end if;
    end Start_Items;
 
+   ------------------
+   -- Suspend_Self --
+   ------------------
+
+   function Suspend_Self return Boolean is
+      use type Rose.Capabilities.Capability;
+      Suspend_Operation : constant Rose.Words.Word := 3;
+      --  The Handle_Signal cap's second word for suspending the caller
+      --  (Rose.Kernel.Capabilities.Meta.Suspend_Signal_Operation).
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Local_Handle_Signal = 0 then
+         return False;
+      end if;
+
+      Initialize_Send (Params, Local_Handle_Signal);
+      Send_Word (Params, Rose.Words.Word (Rose.Signals.Stop_Signal));
+      Send_Word (Params, Suspend_Operation);
+      Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error);
+   end Suspend_Self;
+
    --------------------
    -- Take_Interrupt --
    --------------------

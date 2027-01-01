@@ -411,8 +411,8 @@ package Rose.System_Calls is
    --  (Rose.Signals; ADR 0006, section 2; #1075), so that a signal cap
    --  for it sets the bit instead of taking its default action. True if
    --  the kernel agrees; False if the process has no Handle_Signal cap,
-   --  or the kernel refuses, as it does for every named signal but
-   --  Interrupt and Terminate for now.
+   --  or the kernel refuses, as it does for Restored, which is handled
+   --  by registering its endpoint (#1077).
 
    function Ignore_Named_Signal
      (Bit : Natural)
@@ -421,9 +421,9 @@ package Rose.System_Calls is
    --  (#1663): a signal cap for it does nothing, so that it neither ends
    --  the process nor cuts short its calls. True if the kernel agrees;
    --  False if the process has no Handle_Signal cap, or the kernel
-   --  refuses, as it does for every named signal but Interrupt for now.
-   --  Terminate can never be ignored. A command asks for this with the
-   --  Ignores aspect, and its generated main calls it.
+   --  refuses, as it does for Restored. Terminate can never be ignored.
+   --  A command asks for this with the Ignores aspect, and its generated
+   --  main calls it.
 
    function Take_Interrupt return Boolean;
    --  True if an Interrupt has reached the process since it last took
@@ -432,6 +432,14 @@ package Rose.System_Calls is
    --  never waits. A process that handles Interrupt and computes without
    --  invoking anything calls it now and then, to stop cleanly (ADR 0006,
    --  section 4; #1664). False if the process has no Handle_Signal cap.
+
+   function Suspend_Self return Boolean;
+   --  Take Stop's default action now: the process is suspended, and this
+   --  returns when it is continued (ADR 0006, section 3; #1622). A
+   --  process that handles Stop calls it when its handler has tidied up,
+   --  since it doesn't hold the Suspend cap that its launcher does. True
+   --  once it has been continued; False at once if the process has no
+   --  Handle_Signal cap, or the kernel refuses.
 
    procedure Use_Buffer
      (Buffer_Address : System.Address;

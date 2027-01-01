@@ -529,8 +529,9 @@ package Rose.Kernel.Processes is
    --  (Raise_Signal). A named signal that it doesn't handle has its
    --  default action instead, and its bit isn't set: Interrupt and
    --  Terminate end the process as its own exit does, so that mem frees
-   --  it (Exit_Process). Restored is ignored, and Stop has no signal caps
-   --  yet (#1622). A process that has ended is left as it is.
+   --  it (Exit_Process). Stop suspends the process, as Set_Suspended
+   --  does, except the idle process (#1622). Restored is ignored. A
+   --  process that has ended is left as it is.
    --
    --  An Interrupt that the process handles also cuts short what it is
    --  waiting for (#1076). A call it is blocked in is cancelled and

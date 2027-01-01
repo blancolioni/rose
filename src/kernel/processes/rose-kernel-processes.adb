@@ -5297,6 +5297,16 @@ package body Rose.Kernel.Processes is
          end if;
 
          Exit_Process (Process);
+
+      elsif Bit = Rose.Signals.Stop_Signal
+        and then Process /= Idle_Process_Id
+      then
+
+         --  The default action suspends the process (ADR 0006, section
+         --  3; #1622). It keeps its state, and goes on from there when
+         --  it is continued.
+
+         Set_Suspended (Process, True);
       end if;
    end Send_Signal;
 
