@@ -68,3 +68,11 @@ sudo packages florist remove package_test
 florist list
 florist remove package_needs_test
 sudo packages florist install -y --archive //library/rose/core/tests/rose-core-package-test-1.0.0.zip
+echo == florist-user-override
+florist install -y --archive //library/rose/core/tests/rose-core-package-test-1.1.0.zip
+package-echo hello from the user's 1.1.0
+florist list
+sudo packages florist list
+florist remove package_test@1
+florist list
+package-echo hello from the system's 1.0.0
