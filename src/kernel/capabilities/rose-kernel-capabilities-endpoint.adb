@@ -201,8 +201,15 @@ package body Rose.Kernel.Capabilities.Endpoint is
                else Rose.Kernel.Processes.Null_Process_Id);
       Endpoint_Index : constant Rose.Objects.Endpoint_Index :=
                          Cap.Header.Endpoint;
+      Pausable       : constant Boolean :=
+                         Rose.Invocation."="
+                           (Rose.Invocation.Status (Params.all),
+                            Rose.Invocation.Pausable);
+      --  A pausable call is made as an open call whose slot is marked
+      --  paused, and its caller waits for it (ADR 0006, section 5; #2482).
       Open_Call      : constant Boolean :=
-                         Params.Control.Flags (Rose.Invocation.Open_Call);
+                         Params.Control.Flags (Rose.Invocation.Open_Call)
+                         or else Pausable;
       Number         : Rose.Objects.Call_Number := 0;
       Error          : Rose.Invocation.Invocation_Error;
       use type Rose.Invocation.Invocation_Error;
@@ -253,6 +260,18 @@ package body Rose.Kernel.Capabilities.Endpoint is
          return;
       end if;
 
+      --  A pausable call is one that the caller waits for, and it has
+      --  at most one.
+
+      if Pausable
+        and then (Params.Control.Flags (Rose.Invocation.Open_Call)
+                  or else not Params.Control.Flags (Rose.Invocation.Block)
+                  or else Has_Paused_Call (Current_Process_Id))
+      then
+         Return_Error (Params, Rose.Invocation.Request_Error);
+         return;
+      end if;
+
       if Open_Call and then not Has_Free_Open_Call (Current_Process_Id) then
          Return_Error (Params, Rose.Invocation.Request_Would_Block);
          return;
@@ -280,6 +299,9 @@ package body Rose.Kernel.Capabilities.Endpoint is
 
             if Open_Call then
                Start_Open_Call (Current_Process_Id, Params.all, Number);
+               if Pausable then
+                  Mark_Paused (Current_Process_Id);
+               end if;
             else
                Start_Call (Current_Process_Id, Number);
             end if;
@@ -322,9 +344,17 @@ package body Rose.Kernel.Capabilities.Endpoint is
 
       --  An open call that the receiver took returns its number. One that
       --  failed frees its slot. One that waits for the receiver returns
-      --  when the receiver takes it (Open_Call_Sent).
+      --  when the receiver takes it (Open_Call_Sent). A pausable call
+      --  that the receiver took waits for its reply (Wait_Paused), unless
+      --  it was paused at once.
 
-      if Open_Call then
+      if Pausable then
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Cancel_Open_Call (Current_Process_Id);
+         elsif Current_State (Current_Process_Id) = Ready then
+            Get_Current_Invocation (Current_Process_Id, Params.all);
+         end if;
+      elsif Open_Call then
          if Params.Control.Flags (Rose.Invocation.Error) then
             Cancel_Open_Call (Current_Process_Id);
          elsif Is_Open_Call (Current_Process_Id, Number) then

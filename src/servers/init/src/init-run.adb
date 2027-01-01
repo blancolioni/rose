@@ -903,6 +903,19 @@ package body Init.Run is
               (Console_Stream_Cap, "init: hold_suspended did not start" & NL);
          end if;
 
+         --  A persistent holder of a probe's pausable call, which checks
+         --  after a restore that the probe heard of it while the call
+         --  waited (ADR 0006, section 5; #2482).
+
+         if not Init.Self_Tests.Start_Paused_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: hold_paused did not start" & NL);
+         end if;
+
          --  Accounts, which a command's processes and the servers that
          --  serve them are charged to (ADR 0081; #2365).
 

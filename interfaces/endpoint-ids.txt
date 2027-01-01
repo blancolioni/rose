@@ -318,6 +318,7 @@
 16#AE31_2786_9F3E_0D83#  rose.interfaces.processes.interrupt_probe.crowd_server(in capability; in word_32; in word_32)
 16#6823_3DF3_3E63_3887#  rose.interfaces.processes.interrupt_probe.crowd_state return word_32
 16#F143_E0DF_D40A_8463#  rose.interfaces.processes.interrupt_probe.count(in capability; in capability)
+16#1166_CDE7_92EB_FFF9#  rose.interfaces.processes.interrupt_probe.pausable_call(in capability; in capability)
 16#2C17_A4D0_4594_9D79#  rose.interfaces.processes.interrupt_probe.handle_stop(in capability)
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume

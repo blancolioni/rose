@@ -13,6 +13,7 @@ with Rose.Invocation;
 with Rose.Server;
 with Rose.Signals;
 with Rose.System_Calls;
+with Rose.Threads;
 with Rose.Words;
 
 with Rose.Interfaces.Common.Named.Client;
@@ -135,6 +136,22 @@ package body Probe_Server is
    procedure On_Stop;
    --  The handler of Stop, which Handle_Stop sets.
 
+   procedure On_Pause_Restored;
+   --  The Restored handler, which Pausable_Call sets: it adds one to the
+   --  region's third word.
+
+   procedure On_Pause_Stop;
+   --  The handler of Stop, which Pausable_Call sets: it adds one to the
+   --  region's second word.
+
+   Pending_Pausable : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The server that Pausable_Call asked the probe to call, once it has
+   --  replied.
+
+   procedure Make_Pausable_Call;
+   --  Call Pending_Pausable as Pausable_Call says.
+
    procedure Call_Pending_Server;
    --  Call Pending_Server with Buffer, wait for the reply, and record
    --  what the call returned.
@@ -256,6 +273,11 @@ package body Probe_Server is
    overriding procedure Handle_Stop
      (Item   : in out Probe_Object;
       Region : Rose.Capabilities.Capability);
+
+   overriding procedure Pausable_Call
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability;
+      Server : Rose.Capabilities.Capability);
 
    overriding function Read_Region
      (Item : in out Probe_Object)
@@ -624,8 +646,30 @@ package body Probe_Server is
               then 1 else 0);
    end Ignore;
 
-   ----------------
-   -- Map_Region --
+   ------------------------
+   -- Make_Pausable_Call --
+   ------------------------
+
+   procedure Make_Pausable_Call is
+      use type Rose.Words.Word;
+      use type Rose.Words.Word_32;
+      First  : Rose.Words.Word_32
+        with Import, Volatile, Address => Mapped;
+      Params : Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Pending_Pausable);
+      Pending_Pausable := Rose.Capabilities.Null_Capability;
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(16#2482#));
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.Threads.Pausable_Call (Params);
+
+      First :=
+        (if Params.Control.Flags (Rose.Invocation.Error)
+         then 16#E000#
+           + Rose.Invocation.Invocation_Error'Pos (Params.Control.Error)
+         else Rose.Words.Word_32 (Params.Data (0) and 16#FFFF_FFFF#));
+   end Make_Pausable_Call;
+
    ----------------
 
    overriding procedure Map_Region
@@ -677,8 +721,32 @@ package body Probe_Server is
       Interrupts := Interrupts + 1;
    end On_Interrupt;
 
-   -------------
-   -- On_Stop --
+   -----------------------
+   -- On_Pause_Restored --
+   -----------------------
+
+   procedure On_Pause_Restored is
+      use System.Storage_Elements;
+      use type Rose.Words.Word_32;
+      Third : Rose.Words.Word_32
+        with Import, Volatile, Address => Mapped + 8;
+   begin
+      Third := Third + 1;
+   end On_Pause_Restored;
+
+   -------------------
+   -- On_Pause_Stop --
+   -------------------
+
+   procedure On_Pause_Stop is
+      use System.Storage_Elements;
+      use type Rose.Words.Word_32;
+      Second : Rose.Words.Word_32
+        with Import, Volatile, Address => Mapped + 4;
+   begin
+      Second := Second + 1;
+   end On_Pause_Stop;
+
    -------------
 
    procedure On_Stop is
@@ -698,8 +766,41 @@ package body Probe_Server is
       Terminating := True;
    end On_Terminate;
 
-   -----------------
-   -- Read_Region --
+   -------------------
+   -- Pausable_Call --
+   -------------------
+
+   overriding procedure Pausable_Call
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability;
+      Server : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+      use System.Storage_Elements;
+      Shared : Rose.Interfaces.Storage.Region_Access
+        .Region_Access_Object'Class :=
+          Rose.Interfaces.Storage.Region_Access.Client.From_Cap (Region);
+   begin
+      Mapped := Rose.Shared_Regions.Map (Shared);
+      declare
+         First  : Rose.Words.Word_32
+           with Import, Volatile, Address => Mapped;
+         Second : Rose.Words.Word_32
+           with Import, Volatile, Address => Mapped + 4;
+         Third  : Rose.Words.Word_32
+           with Import, Volatile, Address => Mapped + 8;
+      begin
+         First := 0;
+         Second := 0;
+         Third := 0;
+      end;
+      Rose.Server.Set_Signal_Handler
+        (Context, Rose.Signals.Stop_Signal, On_Pause_Stop'Access);
+      Rose.Threads.Set_Restored_Handler (On_Pause_Restored'Access);
+      Rose.Threads.Handle_Restored;
+      Pending_Pausable := Server;
+   end Pausable_Call;
+
    -----------------
 
    overriding function Read_Region
@@ -803,6 +904,10 @@ package body Probe_Server is
 
          if Pending_Count /= Rose.Capabilities.Null_Capability then
             Count_Forever;
+         end if;
+
+         if Pending_Pausable /= Rose.Capabilities.Null_Capability then
+            Make_Pausable_Call;
          end if;
 
          exit when Done;

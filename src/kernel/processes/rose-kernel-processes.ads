@@ -310,6 +310,29 @@ package Rose.Kernel.Processes is
    --  its oldest held reply, with the call number in Identifier, and
    --  free the call's slot.
 
+   --  Pausable calls (ADR 0006, section 5, as amended by #2482). A call
+   --  with the status Pausable is made as an open call whose slot is
+   --  marked paused, and its caller waits for it as for any call. Once
+   --  the receiver has it, the caller goes on waiting, in Wait_Paused. A
+   --  signal that the process handles returns Signalled from the wait,
+   --  or Not_Sent from a call that the receiver hasn't taken, which is
+   --  withdrawn. The paused call's reply is held in its slot, and only
+   --  Wait_Paused takes it: a receive on every endpoint doesn't.
+
+   function Has_Paused_Call (Pid : Process_Id) return Boolean;
+   --  Whether the process has a pausable call that hasn't returned its
+   --  reply. It can have only one.
+
+   procedure Mark_Paused (Pid : Process_Id)
+   with Pre => Is_Sending_Open_Call (Pid);
+   --  The open call that the process is sending is pausable.
+
+   procedure Wait_Paused (Pid : Process_Id)
+   with Pre => Has_Paused_Call (Pid);
+   --  The process waits for its paused call: it is given the reply if it
+   --  is held, or Signalled if it has signals that it handles, and
+   --  otherwise it blocks until one of them comes.
+
    function Create_Endpoint
      (Pid        : Process_Id;
       Endpoint   : Rose.Objects.Endpoint_Id)
@@ -966,10 +989,12 @@ package Rose.Kernel.Processes is
    --  True if Pid's identity has gone to its new version (Swap_Processes),
    --  so that calls to it fail until it is ended.
 
-   type Activity is (Other, Receiving, Calling);
+   type Activity is (Other, Receiving, Calling, Pausing);
    --  Receiving: blocked, waiting for a message. Calling: blocked in a
    --  call of its own, waiting for its receiver or for the reply, or in
-   --  its own invocation that hasn't received yet (#1229).
+   --  its own invocation that hasn't received yet (#1229). Pausing:
+   --  blocked waiting for the reply to its paused call, or for a signal
+   --  that pauses it again (Wait_Paused, #2482).
 
    function Current_Activity
      (Pid : Process_Id)
@@ -1061,7 +1086,7 @@ private
       Persistent, Checkpoint_Page_Fault, Fault_Pending, Retired_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
       Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending,
-      Ended_By_Interrupt, Sending_Open_Call, Suspended);
+      Ended_By_Interrupt, Sending_Open_Call, Suspended, Paused_Wait);
    --  Flags are saved in a checkpoint by position, so new ones go last.
    --  Retired_Trace is never set: it was a process's one trace flag
    --  until ADR 0083 gave each process a word of them (Trace_Flags),
@@ -1085,7 +1110,8 @@ private
    --  a crash (#1076). Sending_Open_Call: the process waits for a
    --  receiver to take its open call (#1068). Suspended: the process
    --  isn't chosen to run until it is continued (ADR 0006, section 3;
-   --  #1074).
+   --  #1074). Paused_Wait: the process waits for its paused call's reply
+   --  or a signal (Wait_Paused, #2482).
 
    type Process_Flag_Array is array (Process_Flag) of Boolean;
 
@@ -1209,6 +1235,7 @@ private
          Lent_Pages   : Natural := 0;
          Pinned_Page  : Rose.Addresses.Virtual_Page_Address := 0;
          Pinned_Pages : Natural := 0;
+         Paused       : Boolean := False;
          Reply        : Rose.Invocation.Invocation_Record;
       end record;
    --  An open call (#1068). Wants_Caps and Last_Wanted are the caps that
@@ -1216,7 +1243,8 @@ private
    --  buffer, as Lent_Buffer_Page and Pinned_Page are for a call that the
    --  process waits on. Reply is held from the reply until the process
    --  receives it, and Order is when it came, so that the oldest reply is
-   --  received first.
+   --  received first. Paused: the call is pausable, and only Wait_Paused
+   --  takes its reply (#2482).
 
    type Open_Call_Index is range 1 .. Rose.Kernel.Limits.Max_Open_Calls;
    type Open_Call_Array is array (Open_Call_Index) of Open_Call_Record;
@@ -1619,7 +1647,25 @@ private
       Error  : Rose.Invocation.Invocation_Error;
       Notify : Boolean := True);
    --  End the open call Number of Pid with Error, held as its reply. If
-   --  Notify, a process that is receiving on every endpoint gets it now.
+   --  Notify, a process that is receiving on every endpoint gets it now,
+   --  or, if the call is paused, a process in Wait_Paused (#2482).
+
+   procedure Deliver_Paused (Pid : Process_Id)
+   with Pre => Has_Paused_Call (Pid);
+   --  Pid, blocked in Wait_Paused, is given its paused call's reply if it
+   --  is held, or Signalled if it has signals that it handles. Otherwise
+   --  it goes on waiting.
+
+   procedure Send_Paused_Reply (Pid : Process_Id)
+   with Pre => Has_Paused_Call (Pid);
+   --  Give Pid its paused call's reply, held in the call's slot, which is
+   --  freed, as the reply to its call.
+
+   procedure Send_Paused_Signals
+     (Pid    : Process_Id;
+      Status : Rose.Invocation.Invocation_Status);
+   --  Pid's pausable call returns Status, Signalled or Not_Sent, with its
+   --  pending signals, which are taken (Signal_Message).
 
    Mem_Process       : Rose.Kernel.Processes.Process_Id := 0;
    Mem_Launch_Cap     : Rose.Capabilities.Capability := 0;

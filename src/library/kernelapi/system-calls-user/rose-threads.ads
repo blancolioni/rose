@@ -191,6 +191,28 @@ package Rose.Threads is
    --  is kept, with the reply caps after it: the caller deals with the
    --  others.
 
+   procedure Pausable_Call (Params : in out Rose.Invocation.Invocation_Record);
+   --  Make the call that Params holds, and return with its reply in
+   --  Params, as Rose.System_Calls.Invoke_Capability would, but hear the
+   --  signals that the process handles while it waits (ADR 0006, section
+   --  5, as amended by #2482). A signal pauses the call: the library runs
+   --  the handlers, and waits again for the same reply. A call that its
+   --  server hasn't taken yet is withdrawn instead, and made again after
+   --  the handlers, so the server sees it once. The Restored signal runs
+   --  the Restored handler (Set_Restored_Handler), and gives the server
+   --  its restore notice at its next receive. A call made by a handler
+   --  isn't pausable. Nor is one in a process with threads, which needs
+   --  it not: its calls are open calls, and it hears its signals while
+   --  it waits (ADR 0043).
+
+   type Signal_Dispatcher is access procedure
+     (Invocation : in out Rose.Invocation.Invocation_Record);
+
+   procedure Set_Signal_Dispatcher (Dispatcher : Signal_Dispatcher);
+   --  Pausable_Call gives the signals that pause a call, with the bits
+   --  in data word 0, to Dispatcher, which calls their handlers.
+   --  Rose.Server sets it when its first signal handler is set.
+
    procedure Set_Restored_Handler (Handler : Restored_Handler);
    --  Call Handler when the Restored signal comes (ADR 0004; ADR 0006,
    --  section 7), before any

@@ -983,6 +983,10 @@ package body Rose.Server is
    begin
       Signal_Handlers (Bit) := Handler;
 
+      --  A pausable call runs the handlers while it waits (#2482).
+
+      Rose.Threads.Set_Signal_Dispatcher (Handle_Signal'Access);
+
       --  If the kernel refuses, the signal keeps its default action,
       --  and Handler is never called.
 

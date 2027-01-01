@@ -140,6 +140,22 @@ package body Rose.Kernel.Processes is
    function Is_Receiving_Any (Pid : Process_Id) return Boolean;
    --  Whether Pid is blocked in a receive on every endpoint.
 
+   function Paused_Slot (Pid : Process_Id) return Open_Call_Index
+   with Pre => Has_Paused_Call (Pid);
+   --  The slot of Pid's paused call.
+
+   function Signal_Message
+     (Process : Process_Id)
+      return Rose.Invocation.Invocation_Record;
+   --  The message that tells Process of its pending signals: the bits in
+   --  data word 0, and after a restore the reply caps that it deleted
+   --  (#1114). The bits, and the reply caps, are taken.
+
+   procedure Withdraw_Paused_Call (Process : Process_Id);
+   --  A signal that Process handles came while it was sending its
+   --  pausable call. If the call waits on a receiver's list, it is taken
+   --  off it, and returns Not_Sent with the signals (#2482).
+
    procedure Make_Reply
      (From_Process_Id : Process_Id;
       To_Process_Id   : Process_Id;
@@ -637,6 +653,7 @@ package body Rose.Kernel.Processes is
    begin
       if P.Flags (Sending_Open_Call) then
          P.Open_Calls (Sending_Slot (Pid)).State := Free;
+         P.Open_Calls (Sending_Slot (Pid)).Paused := False;
          P.Flags (Sending_Open_Call) := False;
       end if;
    end Cancel_Open_Call;
@@ -1300,6 +1317,8 @@ package body Rose.Kernel.Processes is
    begin
       if P.State /= Blocked then
          return Other;
+      elsif P.Flags (Paused_Wait) then
+         return Pausing;
       elsif P.Flags (Wait_Reply) then
          return Calling;
       elsif P.Receive_Cap /= Rose.Capabilities.Null_Capability
@@ -1443,6 +1462,20 @@ package body Rose.Kernel.Processes is
 
       Cap_Tables.Delete (Entry_Of (Pid).Caps, Cap);
    end Delete_Cap;
+
+   --------------------
+   -- Deliver_Paused --
+   --------------------
+
+   procedure Deliver_Paused (Pid : Process_Id) is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if P.Open_Calls (Paused_Slot (Pid)).State = Replied then
+         Send_Paused_Reply (Pid);
+      elsif Has_Pending_Signals (Pid, 0) then
+         Send_Paused_Signals (Pid, Rose.Invocation.Signalled);
+      end if;
+   end Deliver_Paused;
 
    ----------------
    -- Derive_Cap --
@@ -1808,7 +1841,11 @@ package body Rose.Kernel.Processes is
             P.Reply_Order := P.Reply_Order + 1;
             Call.Order := P.Reply_Order;
 
-            if Notify and then Is_Receiving_Any (Pid) then
+            if Call.Paused then
+               if Notify and then P.Flags (Paused_Wait) then
+                  Send_Paused_Reply (Pid);
+               end if;
+            elsif Notify and then Is_Receiving_Any (Pid) then
                Send_Held_Reply (Pid);
             end if;
             return;
@@ -2317,7 +2354,7 @@ package body Rose.Kernel.Processes is
    begin
       return Endpoint = 0
         and then (for some Call of Entry_Of (Pid).Open_Calls =>
-                    Call.State = Replied);
+                    Call.State = Replied and then not Call.Paused);
    end Has_Held_Reply;
 
    -----------------
@@ -2346,6 +2383,14 @@ package body Rose.Kernel.Processes is
                          (Positive (Interface_Index));
       end;
    end Has_Members;
+
+   ---------------------
+   -- Has_Paused_Call --
+   ---------------------
+
+   function Has_Paused_Call (Pid : Process_Id) return Boolean is
+     (for some Call of Entry_Of (Pid).Open_Calls =>
+        Call.Paused and then Call.State /= Free);
 
    -----------------------
    -- Has_Pending_Fault --
@@ -2695,7 +2740,11 @@ package body Rose.Kernel.Processes is
             To.Reply_Order := To.Reply_Order + 1;
             Call.Order := To.Reply_Order;
 
-            if Is_Receiving_Any (To_Process_Id) then
+            if Call.Paused then
+               if To.Flags (Paused_Wait) then
+                  Send_Paused_Reply (To_Process_Id);
+               end if;
+            elsif Is_Receiving_Any (To_Process_Id) then
                Send_Held_Reply (To_Process_Id);
             end if;
             return;
@@ -2854,6 +2903,13 @@ package body Rose.Kernel.Processes is
                Start_Call (Pid, Ignored);
                Wake_With_Error (Pid, Rose.Invocation.Interrupted);
             end;
+
+         when Pausing =>
+
+            --  The paused call was failed with Interrupted above, and
+            --  that is its reply (#2482).
+
+            Send_Paused_Reply (Pid);
 
          when Other =>
             P.Flags (Interrupt_Pending) := True;
@@ -3388,6 +3444,14 @@ package body Rose.Kernel.Processes is
    begin
       Reply := Params;
 
+      --  Only the kernel gives a status, and only to a pausable caller: a
+      --  server that replies with the record it received mustn't echo
+      --  one (#2482).
+
+      if not Reply.Control.Flags (Error) then
+         Reply.Control.Error := OK;
+      end if;
+
       begin
          if Params.Control.Flags (Send_Caps) then
             if not Wants_Caps then
@@ -3532,6 +3596,15 @@ package body Rose.Kernel.Processes is
            Physical_Address_To_Page (P.Directory_Page),
          Virtual_Page   => Virtual_Page);
    end Mapped_Physical_Page;
+
+   -----------------
+   -- Mark_Paused --
+   -----------------
+
+   procedure Mark_Paused (Pid : Process_Id) is
+   begin
+      Entry_Of (Pid).Open_Calls (Sending_Slot (Pid)).Paused := True;
+   end Mark_Paused;
 
    ------------------
    -- Member_Index --
@@ -3807,6 +3880,14 @@ package body Rose.Kernel.Processes is
       Call.State := Open;
       P.Flags (Sending_Open_Call) := False;
 
+      --  A pausable call goes on waiting for its reply, or a signal
+      --  (#2482).
+
+      if Call.Paused then
+         Wait_Paused (Pid);
+         return;
+      end if;
+
       --  Open_Call says that the call is open: a kernel cap, which makes
       --  no open call, answers at once, and its reply doesn't have it
       --  (#363).
@@ -3857,6 +3938,25 @@ package body Rose.Kernel.Processes is
    begin
       return Current_Page_Fault_Count;
    end Page_Fault_Count;
+
+   -----------------
+   -- Paused_Slot --
+   -----------------
+
+   function Paused_Slot (Pid : Process_Id) return Open_Call_Index is
+   begin
+      for Index in Open_Call_Index loop
+         if Entry_Of (Pid).Open_Calls (Index).Paused
+           and then Entry_Of (Pid).Open_Calls (Index).State /= Free
+         then
+            return Index;
+         end if;
+      end loop;
+
+      --  The precondition says that there is one.
+
+      return Open_Call_Index'First;
+   end Paused_Slot;
 
    ---------------
    -- Put_Fault --
@@ -3965,6 +4065,25 @@ package body Rose.Kernel.Processes is
                                .Signal_Endpoint);
    begin
       P.Signals := P.Signals or 2 ** Bit;
+
+      --  A process in a pausable call is told now: its wait for the
+      --  reply returns Signalled, and a call that no receiver has taken
+      --  is withdrawn, and returns Not_Sent (ADR 0006, section 5; #2482).
+
+      if Signal_Endpoint /= 0
+        and then P.State = Blocked
+        and then Process /= Current_Process_Id
+      then
+         if P.Flags (Paused_Wait) then
+            Send_Paused_Signals (Process, Rose.Invocation.Signalled);
+            return;
+         elsif P.Flags (Sending_Open_Call)
+           and then P.Open_Calls (Sending_Slot (Process)).Paused
+         then
+            Withdraw_Paused_Call (Process);
+            return;
+         end if;
+      end if;
 
       --  A process that is waiting to receive is told now. One that is
       --  waiting for a reply is told when it next receives. So is a
@@ -4646,6 +4765,12 @@ package body Rose.Kernel.Processes is
       To.Current_Params := Params;
       To.Current_Params.Cap := Receiver_Cap;
 
+      --  The server never sees the status Pausable (#2482).
+
+      if not Params.Control.Flags (Rose.Invocation.Error) then
+         To.Current_Params.Control.Error := Rose.Invocation.OK;
+      end if;
+
       if Params.Control.Flags (Rose.Invocation.Send_Caps)
         and then From_Process_Id /= 1
       then
@@ -4934,6 +5059,7 @@ package body Rose.Kernel.Processes is
    begin
       for Index in Open_Call_Index loop
          if P.Open_Calls (Index).State = Replied
+           and then not P.Open_Calls (Index).Paused
            and then (not Found
                      or else P.Open_Calls (Index).Order
                        < P.Open_Calls (First).Order)
@@ -5015,6 +5141,59 @@ package body Rose.Kernel.Processes is
       Serve (Mem_Process, Charging_Account (Pid), Params.Endpoint,
              Caller => Pid, Fault => True);
    end Send_Page_Fault;
+
+   -----------------------
+   -- Send_Paused_Reply --
+   -----------------------
+
+   procedure Send_Paused_Reply (Pid : Process_Id) is
+      P    : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Call : Open_Call_Record renames P.Open_Calls (Paused_Slot (Pid));
+   begin
+      P.Current_Params := Call.Reply;
+      P.Current_Params.Control.Flags (Rose.Invocation.Reply) := True;
+
+      --  The server wrote a writable buffer through its own slot, so its
+      --  pages are checked before the reply is written, as for a held
+      --  reply (Send_Held_Reply).
+
+      P.Lent_Buffer_Page := Call.Lent_Page;
+      P.Lent_Buffer_Pages := Call.Lent_Pages;
+      Call.State := Free;
+      Call.Paused := False;
+      Call.Lent_Pages := 0;
+      Call.Pinned_Pages := 0;
+      P.Flags (Paused_Wait) := False;
+      Set_Current_State (Pid, Ready);
+   end Send_Paused_Reply;
+
+   -------------------------
+   -- Send_Paused_Signals --
+   -------------------------
+
+   procedure Send_Paused_Signals
+     (Pid    : Process_Id;
+      Status : Rose.Invocation.Invocation_Status)
+   is
+      use type Rose.Invocation.Invocation_Error;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if Traces (Pid, Rose.Trace_Flags.Calls) then
+         Debug.Put (Pid);
+         Rose.Boot.Console.Put_Line
+           (if Status = Rose.Invocation.Not_Sent
+            then ": pausable call withdrawn"
+            else ": pausable call paused");
+      end if;
+
+      P.Current_Params := Signal_Message (Pid);
+      P.Current_Params.Control.Flags (Rose.Invocation.Send) := False;
+      P.Current_Params.Control.Flags (Rose.Invocation.Reply) := True;
+      Rose.Invocation.Set_Status (P.Current_Params, Status);
+      P.Current_Params.Cap := P.Receive_Cap;
+      P.Flags (Paused_Wait) := False;
+      Set_Current_State (Pid, Ready);
+   end Send_Paused_Signals;
 
    ---------------------------------
    -- Send_Pending_Memory_Request --
@@ -5225,42 +5404,12 @@ package body Rose.Kernel.Processes is
    procedure Send_Signals
      (Process : Process_Id)
    is
-      use Rose.Invocation;
-      use type Rose.Words.Word_32;
-      To     : Kernel_Process_Entry renames Entry_Of (Process).all;
-      Params : Invocation_Record :=
-                 Invocation_Record'
-                   (Control =>
-                      Control_Word'
-                        (Flags  => (Send       => True,
-                                    Send_Words => True,
-                                    others     => False),
-                         others => <>),
-                    others  => <>);
    begin
       if Traces (Process, Rose.Trace_Flags.Calls) then
          Debug.Put (Process);
          Rose.Boot.Console.Put_Line (": sending signals");
       end if;
 
-      Params.Data (0) := Rose.Words.Word (To.Signals);
-      Params.Control.Last_Sent_Word := 0;
-
-      --  The Restored bit names the reply caps that the restore deleted,
-      --  so that Rose.Server forgets the deferred calls they belonged to
-      --  before any new call can be given one of those numbers (#1114).
-
-      if (To.Signals and 2 ** Rose.Signals.Restored_Signal) /= 0 then
-         for I in 1 .. To.Orphan_Reply_Count loop
-            Params.Data (Parameter_Word_Index (I)) :=
-              Rose.Words.Word (To.Orphan_Replies (I));
-         end loop;
-         Params.Control.Last_Sent_Word :=
-           Parameter_Word_Index (To.Orphan_Reply_Count);
-         To.Orphan_Reply_Count := 0;
-      end if;
-
-      To.Signals := 0;
       Send_To_Endpoint
         (From_Process_Id => 1,
          To_Process_Id   => Process,
@@ -5269,7 +5418,7 @@ package body Rose.Kernel.Processes is
            Find_Endpoint
              (Process, Rose.Interfaces.Processes.Signalled.Signal_Endpoint),
          Identifier      => 0,
-         Params          => Params,
+         Params          => Signal_Message (Process),
          Kind            => Signals);
    end Send_Signals;
 
@@ -5771,6 +5920,48 @@ package body Rose.Kernel.Processes is
       Rose.Boot.Console.New_Line;
    end Show_Address;
 
+   --------------------
+   -- Signal_Message --
+   --------------------
+
+   function Signal_Message
+     (Process : Process_Id)
+      return Rose.Invocation.Invocation_Record
+   is
+      use Rose.Invocation;
+      use type Rose.Words.Word_32;
+      To     : Kernel_Process_Entry renames Entry_Of (Process).all;
+      Params : Invocation_Record :=
+                 Invocation_Record'
+                   (Control =>
+                      Control_Word'
+                        (Flags  => (Send       => True,
+                                    Send_Words => True,
+                                    others     => False),
+                         others => <>),
+                    others  => <>);
+   begin
+      Params.Data (0) := Rose.Words.Word (To.Signals);
+      Params.Control.Last_Sent_Word := 0;
+
+      --  The Restored bit names the reply caps that the restore deleted,
+      --  so that Rose.Server forgets the deferred calls they belonged to
+      --  before any new call can be given one of those numbers (#1114).
+
+      if (To.Signals and 2 ** Rose.Signals.Restored_Signal) /= 0 then
+         for I in 1 .. To.Orphan_Reply_Count loop
+            Params.Data (Parameter_Word_Index (I)) :=
+              Rose.Words.Word (To.Orphan_Replies (I));
+         end loop;
+         Params.Control.Last_Sent_Word :=
+           Parameter_Word_Index (To.Orphan_Reply_Count);
+         To.Orphan_Reply_Count := 0;
+      end if;
+
+      To.Signals := 0;
+      return Params;
+   end Signal_Message;
+
    ----------------
    -- Start_Call --
    ----------------
@@ -5826,6 +6017,7 @@ package body Rose.Kernel.Processes is
             Call.Last_Wanted := Params.Control.Last_Recv_Cap;
             Call.Lent_Pages := 0;
             Call.Pinned_Pages := 0;
+            Call.Paused := False;
             P.Flags (Sending_Open_Call) := True;
             return;
          end if;
@@ -5965,8 +6157,8 @@ package body Rose.Kernel.Processes is
          return;
       end if;
 
-      if Current_Activity (Old_Pid) = Calling
-        or else Current_Activity (New_Pid) = Calling
+      if Current_Activity (Old_Pid) in Calling | Pausing
+        or else Current_Activity (New_Pid) in Calling | Pausing
       then
 
          --  The reply to the call would go to the other process, which
@@ -6592,6 +6784,7 @@ package body Rose.Kernel.Processes is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return P.State = Blocked
+        and then not P.Flags (Paused_Wait)
         and then (P.Flags (Receive_Any)
                   or else not (P.Flags (Wait_Reply)
                                or else P.Flags (Sending_Open_Call)));
@@ -6856,6 +7049,20 @@ package body Rose.Kernel.Processes is
       Entry_Of (Pid).Flags (Wait_Reply) := True;
    end Wait_For_Reply;
 
+   -----------------
+   -- Wait_Paused --
+   -----------------
+
+   procedure Wait_Paused (Pid : Process_Id) is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      P.Flags (Receive_Any) := False;
+      P.Flags (Wait_Reply) := False;
+      P.Flags (Paused_Wait) := True;
+      Set_Current_State (Pid, Blocked);
+      Deliver_Paused (Pid);
+   end Wait_Paused;
+
    --------------------
    -- Waiting_Caller --
    --------------------
@@ -6983,5 +7190,23 @@ package body Rose.Kernel.Processes is
       W.Current_Params.Cap := W.Receive_Cap;
       Set_Current_State (Pid, Ready);
    end Wake_With_Error;
+
+   --------------------------
+   -- Withdraw_Paused_Call --
+   --------------------------
+
+   procedure Withdraw_Paused_Call (Process : Process_Id) is
+      Queued : Boolean;
+   begin
+      Leave_Waiting_Lists (Process, Queued);
+
+      --  A call that isn't on a list is being given to its receiver by
+      --  the kernel, and the signals wait for Wait_Paused.
+
+      if Queued then
+         Cancel_Open_Call (Process);
+         Send_Paused_Signals (Process, Rose.Invocation.Not_Sent);
+      end if;
+   end Withdraw_Paused_Call;
 
 end Rose.Kernel.Processes;

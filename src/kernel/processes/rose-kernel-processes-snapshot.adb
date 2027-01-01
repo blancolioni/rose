@@ -1014,6 +1014,7 @@ package body Rose.Kernel.Processes.Snapshot is
                        Rose.Addresses.Virtual_Page_Address
                          (Saved.Pinned_Page);
                      Call.Pinned_Pages := Natural (Saved.Pinned_Pages);
+                     Call.Paused := Saved.Paused /= 0;
                      Reply := Saved.Reply;
                   end;
                end loop;
@@ -1452,7 +1453,12 @@ package body Rose.Kernel.Processes.Snapshot is
          begin
             Resume_Open_Calls (Pid);
 
-            if P.Flags (Restored_Blocked) then
+            --  A process waiting for its paused call isn't in a call that
+            --  could be made again: it waits on in Wait_Paused, below.
+
+            if P.Flags (Paused_Wait) then
+               P.Flags (Restored_Blocked) := False;
+            elsif P.Flags (Restored_Blocked) then
                P.Flags (Restored_Blocked) := False;
                Resume_Blocked_Call (Pid, Waiting);
             end if;
@@ -1478,6 +1484,30 @@ package body Rose.Kernel.Processes.Snapshot is
                 /= 0
             then
                P.Signals := P.Signals or 2 ** Rose.Signals.Restored_Signal;
+            end if;
+
+            --  A process waiting for its paused call hears of the restore
+            --  at once, or gets the reply if it came, or the Restarted
+            --  that Resume_Open_Calls held as its reply. Otherwise it
+            --  goes on waiting. It never makes the call again (ADR 0006,
+            --  sections 5 and 7; #2482).
+
+            if P.Flags (Paused_Wait) then
+               P.State := Blocked;
+               if Has_Paused_Call (Pid) then
+                  Deliver_Paused (Pid);
+               else
+                  P.Flags (Paused_Wait) := False;
+                  P.Current_Params.Control.Flags :=
+                    (Rose.Invocation.Error => True,
+                     Rose.Invocation.Reply => True,
+                     others                => False);
+                  P.Current_Params.Control.Error :=
+                    Rose.Invocation.Restarted;
+                  Set_Current_State (Pid, Ready);
+               end if;
+               Rose.Kernel.Processes.Queue.Queue_Process (Pid);
+               return;
             end if;
 
             if Waiting then
@@ -1582,6 +1612,7 @@ package body Rose.Kernel.Processes.Snapshot is
                Saved.Lent_Pages := Word_32 (Call.Lent_Pages);
                Saved.Pinned_Page := Word_32 (Call.Pinned_Page);
                Saved.Pinned_Pages := Word_32 (Call.Pinned_Pages);
+               Saved.Paused := Boolean'Pos (Call.Paused);
                Saved.Reply := Reply;
             end;
          end if;
