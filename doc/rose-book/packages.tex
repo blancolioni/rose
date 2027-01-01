@@ -1,0 +1,476 @@
+\chapter{Installing Software}
+\label{_installing_software}
+
+The base system is \code{Rose.Core}: the commands, servers and library files that every Rose system has, which init installs and the update boot replaces (see Chapter~\ref{_boot_sequence}).
+Everything else is a \emph{package}, which \code{florist} installs, updates and removes while the system runs, for one user or for everyone (\adr{0077}).
+The first packages are delve's, \code{Game.Delve}, and kilo's, \code{Editor.Kilo}, which the install media installs, and aragain's, \code{Game.Aragain}, which is built in a repository of its own and installed from a source.
+
+This chapter is in two parts.
+The first is for someone who uses a Rose system: what a package is, where its commands and files go, and what \code{florist} does.
+The second is for someone who makes packages: the manifest, the host tools that make and sign archives, the promise that a version makes, and how a source is published.
+
+\section{Packages}
+\label{_packages_what}
+
+A package is one file, a zip archive (\adr{0074}), signed by its publisher.
+It holds a \code{manifest}, which says what the package is, a \code{signature} of the manifest, each command's executable in \code{bin}, and the package's files in \code{library}:
+
+\begin{lstlisting}
+manifest
+bin/delve
+bin/delve_map
+signature
+\end{lstlisting}
+
+The archive is kept as it is, and never unpacked.
+The package's library is the archive's \code{library} tree, which the zip server serves read-only, so an update is a new archive and a removal deletes one file.
+
+A package has a name, such as \code{Game.Delve}, which is also its IDL \code{package} declaration's, and a version, such as \code{0.1.0}.
+Its \emph{major} is the version's first number, or \code{0.MINOR} below 1.0.0: delve's major is \code{0.1}.
+Each major is a package of its own (Section~\ref{_packages_versions}): two majors can be installed side by side, and each has its own library and its own state.
+
+\begin{itemize}
+\item \textbf{The base system never needs a package.}
+No base command reads a package's library, links against one, or is given a package's command when it is installed, and \code{make check-install-list} refuses one that does.
+So the base system installs, restores and updates without any package, and any package can be removed.
+\item \textbf{A package can't do more than its user.}
+Its commands get what their signatures say, bound as for any command (see Section~\ref{_binding_arguments}), and a categorised role is asked of the rights broker, which decides by the user's policy.
+\item \textbf{A package holds commands and library files, for now.}
+A server that is started when the package is installed, a driver, or an interface of the package's own is not something a package can have yet (Section~\ref{_packages_not_yet}).
+\end{itemize}
+
+\section{Three Layers}
+\label{_packages_layers}
+
+A user's commands come from three places, which petal asks in this order through one \code{Commands.Lookup}:
+
+\begin{enumerate}
+\item the base system's registry, which init and the update boot fill;
+\item the system's packages, installed for everyone;
+\item the user's own packages.
+\end{enumerate}
+
+Each is a \emph{layer}.
+The \code{packages} server holds the system's layer and each user's (see Section~\ref{_packages}); the console supervisor gives a session its user's layer, and the lookup view of it, when the user signs in (\issue{2083}).
+
+\begin{itemize}
+\item \textbf{A later layer never takes a name.}
+A system package can't hide a base command, and a user's package can't hide a system command: a user who types \code{date} under \code{sudo} gets the \code{date} they think they are getting.
+A package's command whose name is already taken is still installed, and is run by its qualified name, the package's name in lower case and the command's, such as \code{game.delve.delve\_map}.
+\item \textbf{The newest major has the short name.}
+With majors 1 and 2 of a package installed, \code{package-probe} runs major 2's, and \code{package-probe@1}, or \code{rose.core.package\_test.package-probe@1}, runs major 1's.
+\item \textbf{A user's own copy of a system package's major is theirs.}
+A user who installs a version of a major that the system has, signed by the same key, sees their copy instead of the system's, newer or older: that is how a user tries a release candidate, or keeps an older version, without changing anything for anyone else (Section~\ref{_packages_for_oneself}).
+\end{itemize}
+
+Each major has a library directory and a state directory, named by a path made from the package's name and its major (\issue{2397}):
+
+\begin{lstlisting}
+//library/game/delve/0.1                the major's library, read-only
+//home/package-state/game/delve/0.1     each user's state for it
+\end{lstlisting}
+
+A command of the package reaches both through the roles \code{Files.Package\_Library} and \code{Files.Package\_State}, and the run-time system names them together as \code{//state} (see Section~\ref{_package_state_and_the_library}).
+A new major can read the state that the previous major left, through \code{Files.Previous\_Package\_State}, which petal binds read-only to the newest older major's state directory, so its first run can convert what it finds; the old major's state is left as it was.
+
+\section{Using \code{florist}}
+\label{_florist_using}
+
+\code{florist} takes an action and, for most actions, a package's name:
+
+\begin{lstlisting}
+florist list
+florist install NAME            florist install --archive PATH
+florist update [NAME]           florist remove NAME
+florist hold NAME@VERSION       florist unhold NAME@MAJOR
+florist sources
+\end{lstlisting}
+
+A name is a package's full name, \code{Editor.Kilo}, or the last part of it, \code{kilo}, in any case.
+\code{kilo@0.1} names a major, and \code{kilo@0.1.0} a version.
+\code{rose:kilo} names the source to take it from.
+Plain \code{florist} works on the user's own packages; \code{sudo packages florist} works on the system's (Section~\ref{_packages_for_oneself}).
+The examples below are the system's, as the boot test runs them.
+
+\subsection{Listing}
+
+\code{florist list} writes each installed package with its major and version, and what needs it, or that nothing does:
+
+\begin{lstlisting}
+petal> sudo packages florist list
+Editor.Kilo 0.1 0.1.0, nothing needs it
+Game.Delve 0.1 0.1.0, nothing needs it
+Rose.Core.Package_Test 1 1.0.0, nothing needs it
+\end{lstlisting}
+
+A major that nothing needs can be removed.
+A held major is marked \code{held}.
+
+\subsection{Installing}
+
+\code{florist install NAME} reads each source's index, in the order that \code{florist sources} gives, and installs the newest version of the newest major from the first that has the package.
+\code{NAME@MAJOR} chooses a major, and \code{NAME@VERSION} a version.
+\code{florist install --archive PATH}, or \code{-a PATH}, installs an archive that the user already has.
+
+Before it installs anything, \code{florist} shows what the package is and what each of its commands can reach: its arguments, its roles, and the category of each categorised role, as the command's signature gives them.
+A command's signature is what it can reach (\adr{0002}), so this is what the user is agreeing to.
+Then it asks, and only an answer that starts with \code{y} installs; \code{--yes}, or \code{-y}, installs without asking:
+
+\begin{lstlisting}
+petal> sudo packages florist install --archive //library/rose/core/tests/rose-core-package-needs-test-1.0.0.zip
+Rose.Core.Package_Needs_Test 1.0.0, major 1, for x86_64
+  needs Rose.Core.Package_Test 1, at least 1.0.0: 1.0.0 is installed
+  command needs-echo: ...
+    argument ...
+Install it? [y/N] y
+installed Rose.Core.Package_Needs_Test 1.0.0
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{What a package needs is installed first.}
+A package names each package that it needs, with a major and the lowest version that it needs.
+For each, \code{florist} installs the newest version of that major that isn't withdrawn, unless the installed version is already high enough, and does the same for what that needs.
+It writes what it chose and why (\code{florist installs, in this order:}), asks once, and installs each in its own step.
+Two packages that need two majors of a third get both, side by side: a diamond doesn't conflict (Section~\ref{_packages_versions}).
+\item \textbf{A need that no source meets is refused before anything changes,} naming the package, the version and what needs it (\code{at least 1.5.0, and no source has it}).
+An archive given with \code{--archive} is refused in the same way if what it needs isn't installed: \code{needs what isn't installed: Rose.Core.No\_Such\_Package 1, at least 1.0.0}.
+\item \textbf{A major that is installed below what is needed is updated,} as \code{florist update} would update it, unless it is held, which is refused, naming the hold.
+\item \textbf{A named version replaces the installed version of its major,} even a newer one, with a warning that an older version refuses the state that a newer one has converted.
+Only a named version goes back.
+\item \textbf{A release candidate is installed only when it is named,} as \code{package\_source\_test@1.2.0-rc1}, or from a source whose entry offers them.
+\end{itemize}
+
+\subsection{Updating, holding and withdrawn versions}
+
+\code{florist update NAME} installs the newest version that isn't withdrawn of each installed major of the package, and \code{florist update} alone does it for every package.
+A new major is never an update: \code{florist} says that it is there, and installing it is a separate choice.
+
+\begin{lstlisting}
+petal> sudo packages florist update -y package_source_test
+Rose.Core.Package_Source_Test major 2 is newer: florist install
+  Rose.Core.Package_Source_Test@2 installs it beside major 1
+updated Rose.Core.Package_Source_Test 1.0.0 to 1.1.0
+\end{lstlisting}
+
+An update within a major can't break what needs it, by the version promise (Section~\ref{_packages_versions}), so it needs no check of what depends on it.
+The new version's commands replace the old ones through \code{Exec.Update}: a process that the old version started goes on with the old code, and keeps its library, since the old archive is kept until the major's next update or removal (\issue{2086}).
+
+\code{florist hold NAME@VERSION} keeps a major at the version installed, and \code{florist update} then skips it, and says so:
+
+\begin{lstlisting}
+petal> sudo packages florist hold package_source_test@1.0.0
+held Rose.Core.Package_Source_Test 1 at 1.0.0
+petal> sudo packages florist update -y
+Rose.Core.Package_Source_Test 1 is held at 1.0.0: florist unhold ...
+petal> sudo packages florist unhold package_source_test@1
+ended the hold on Rose.Core.Package_Source_Test 1
+\end{lstlisting}
+
+A hold keeps only the version that is installed: holding another would be an install as well, which the user asks for first.
+A hold is a decision about one layer, by the person who saw the problem, and is never written into a package, so it never holds anyone else back.
+
+A publisher can \emph{withdraw} a version that turned out to break something, in its source's signed index, with a reason and the version that replaces it.
+\code{florist} never chooses a withdrawn version, and says that it passed one over:
+
+\begin{lstlisting}
+Rose.Core.Package_Source_Test 2.1.0 is withdrawn: it breaks the tests
+\end{lstlisting}
+
+A named withdrawn version is refused, with its reason.
+Where one is installed, \code{florist update} replaces it with the newest version that isn't withdrawn, even an older one, as long as what needs the major still allows it, and warns that the older version may refuse state that the withdrawn one converted.
+A hold can keep a withdrawn version; \code{florist} still says that it is withdrawn.
+
+\subsection{Removing}
+
+\code{florist remove NAME} removes a package: it leaves the layer's table, its commands are retired, and its library and archive are deleted.
+With two majors installed, \code{NAME@MAJOR} names one.
+A package that another in the same layer needs isn't removed, and \code{florist} names what needs it:
+
+\begin{lstlisting}
+petal> sudo packages florist remove package_test
+Rose.Core.Package_Test 1 is needed by Rose.Core.Package_Needs_Test 1, so it isn't removed
+\end{lstlisting}
+
+Removing a package for everyone leaves each user's state for it, in their own home, which \code{packages} can't reach.
+
+\subsection{Sources}
+
+A \emph{source} is a place that packages come from: an \code{http} URL, with an index for each series and target below it, the archives beside each index, and the keys that sign them.
+\code{florist sources} lists them, in the order that \code{florist} reads them, with each one's URL, keys and longest age:
+
+\begin{itemize}
+\item \textbf{The system's sources} come from the florist package's settings in \code{//library/rose/core/florist/settings/sources}, which the build writes: a release lists \code{rose}, and a nightly build \code{rose-nightly} and then \code{rose} (Section~\ref{_packages_sources}).
+Changing them on a running system is \issue{2391}.
+\item \textbf{A user's own sources} come from \code{settings/florist/sources} in florist's package state, after the system's, which they can't hide or reorder.
+\end{itemize}
+
+Signatures, not the transport, make a download safe, so plain \code{http} is enough.
+\code{florist} reads the index into its cache, checks its signature with the source's keys, and shows its sequence number and when it was published:
+
+\begin{lstlisting}
+fixture: index 3, published 2027-01-10T00:00:00Z
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{An older index is refused.}
+Anyone between the source and the system could hand back an index that is still signed but older, which would hide a withdrawn version and every release since.
+Each index has a sequence number one higher than the last, and the \code{packages} server records the highest it has seen for each of the system's sources, so no user is handed an index older than one that anyone on the system has read (\issue{2390}).
+An index with the same number and other bytes, which only a misused key can make, is refused too.
+\item \textbf{An index that is too old is refused} once the clock is trusted, when the source gives a longest age: \code{rose-nightly} gives seven days, so a nightly install notices when the nightly build stops.
+\item \textbf{An archive is checked against the index's hash,} and then against its own signature when the server installs it.
+An installed version whose archive differs from the index's hash is refused.
+\end{itemize}
+
+\section{For Oneself and for Everyone}
+\label{_packages_for_oneself}
+
+Installing a package for oneself needs no privilege.
+Plain \code{florist install} installs for the user who runs it, and nobody else sees what it installs.
+
+\begin{itemize}
+\item \textbf{It is charged to the user,} from a packages bank below the user's own, so a limit on the user's storage limits their packages too (\issue{2076}).
+\item \textbf{The archive is kept in the user's home,} in \code{home/packages}, where the user can see it, back it up, or delete it.
+Deleting it by hand removes the package's library; \code{florist list} marks the package, with the \code{florist remove} that removes it.
+\item \textbf{The user's list has the system's packages too,} marked whose each is.
+A major that the system has counts as installed for the user, and what a user's package needs may be the system's:
+\end{itemize}
+
+\begin{lstlisting}
+petal> florist list
+Rose.Core.Package_Needs_Test 1 1.0.0, yours, nothing needs it
+Rose.Core.Package_Test 1 1.0.0, the system's, needed by Rose.Core.Package_Needs_Test 1
+\end{lstlisting}
+
+\code{florist remove} without \code{sudo} removes only the user's own packages, and says how to remove a system one:
+
+\begin{lstlisting}
+package_test is installed for everyone: sudo packages florist remove package_test removes it
+\end{lstlisting}
+
+A user can install their own version of a system package's major, signed by the same key, which they then see instead of the system's.
+Nothing changes for anyone else, and removing it gives the user the system's version again (\issue{2090}):
+
+\begin{lstlisting}
+petal> florist install -y --archive //library/rose/core/tests/rose-core-package-test-1.1.0.zip
+...
+installed Rose.Core.Package_Test 1.1.0
+petal> florist list
+Rose.Core.Package_Test 1 1.1.0, yours, nothing needs it
+...
+Rose.Core.Package_Test 1 1.0.0, the system's, nothing needs it
+\end{lstlisting}
+
+Installing for everyone needs \code{sudo packages}.
+\code{florist} takes the system's packages, \code{Packages.System\_Packages\_Service}, as an optional categorised role in the category \code{packages}, which the rights broker grants by the user's policy (see Section~\ref{sudo}).
+The archive goes in \code{//system/packages}, which everyone can read, and its library is linked into \code{//library} for everyone.
+
+\textbf{The system's layer can't see the users'.}
+An administrator can remove a major that a user's package needs, or take it below the version that it needs, and is never stopped by what users have installed for themselves.
+The user's next \code{florist} says so, with the two ways out:
+
+\begin{lstlisting}
+Rose.Core.Package_Needs_Test 1 needs Rose.Core.Package_Test 1, at least 1.0.0, which isn't installed:
+florist install Rose.Core.Package_Test@1 installs it for you, or florist remove
+Rose.Core.Package_Needs_Test@1 removes what needs it
+\end{lstlisting}
+
+\section{Installing Checks First}
+\label{_packages_checks}
+
+\code{florist} runs as the user, and isn't trusted with the system's packages, so the \code{packages} server checks everything again when it installs, in this order:
+
+\begin{enumerate}
+\item \textbf{The signature,} by a key that the layer trusts, and every entry's hash against the manifest, and every entry of the manifest against the archive.
+\item \textbf{The series, the interface level and the target.}
+Within a series, interfaces only grow, so a package built for 0.6 runs on any 0.6 release at or after the interface level that its manifest gives; a package for another series or target is refused.
+\item \textbf{What it needs,} in the same layer or an earlier one.
+\item \textbf{The install:} the server copies the archive, installs each command in exec, adds the package to its table, which is the one step that makes it visible, and links its library.
+\end{enumerate}
+
+A failure before the last step deletes the copy, and nothing is installed.
+A restore in the middle comes back to a table that either has the package or doesn't: the commands of an install that never finished are retired, and the link of one that did is finished.
+
+\section{The Install Media and the Update Boot}
+\label{_packages_media}
+
+The build makes each package outside the base system as an archive, and the install media carries them in \code{/rose/install/packages}.
+A \code{package} line of the install list names one, without its version, which is in its manifest:
+
+\begin{lstlisting}
+game-delve        package  install
+editor-kilo       package  install
+\end{lstlisting}
+
+restore gives each archive to init, which gives it to \code{packages} for the system's layer (\issue{2079}).
+
+The update boot (see Section~\ref{updating}) offers each archive on the media to the system's layer, after the servers have been replaced, so that the new \code{packages} decides (\issue{2088}).
+The layer updates a major that it has to a newer version, \code{updated}, or installs a new major of a package that it has beside the old one.
+Otherwise it changes nothing, and restore-install says why: \code{current}, when the media has the version installed, as on an update to the same build, \code{left, held}, or \code{left, a newer version is installed}:
+
+\begin{lstlisting}
+restore: updating the packages
+restore: updating package game-delve: current
+restore: updating package editor-kilo: current
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{It never goes back,} so a newer version that \code{florist} installed stays, and a held major stays where it is.
+\item \textbf{A package that the system doesn't have stays out.}
+A package that the install left out, or that an administrator removed, isn't installed again at each update; a package that is new in a release is installed with \code{sudo packages florist install}.
+\item \textbf{It can't see a withdrawn version,} since only a source's index says that one is, and the update boot reads no source.
+A release's media is never made with a withdrawn version, and if one is withdrawn later, the next \code{florist update} replaces it.
+\item \textbf{A user's own packages are left alone.}
+\end{itemize}
+
+\section{Making a Package}
+\label{_packages_making}
+
+The rest of this chapter is for packagers.
+A package's commands are built as any command is (see Chapter~\ref{_building_programs}), in the Rose tree or against the SDK, and the host tools in \code{scripts}, which the SDK carries too, make the archive.
+They need only Python.
+
+\subsection{The manifest}
+
+The manifest is UTF-8 text, one entry to a line, with fields separated by one space, so \code{cat} shows it exactly as it was signed.
+Seven header lines come first, then the package's summary and keywords, then its entries, each kind sorted, so that one package has exactly one manifest:
+
+\begin{lstlisting}
+format 1
+package Game.Delve
+version 0.1.0
+state 0
+series 0.6
+level 629
+target x86_64
+summary A roguelike: explore a dungeon, level by level
+keyword game
+keyword roguelike
+command delve <SHA-256 of bin/delve>
+command delve_map <SHA-256 of bin/delve_map>
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{\code{state}} is the version of the format of the package's state, which only goes up within a major (Section~\ref{_packages_versions}).
+\item \textbf{\code{series}, \code{level} and \code{target}} are the Rose series, the interface level of it that the package needs, and \code{i686} or \code{x86\_64}.
+\item \textbf{The summary and keywords} say what the package is (\issue{2420}), and come from the package's IDL declaration, as its \code{Summary} and \code{Keywords} aspects.
+Both are required: a package that can't be found by what it is can only be found by someone who already knows its name.
+\item \textbf{\code{command NAME HASH [CAPS-HASH]}} is a command whose executable is \code{bin/NAME}, with the hash of its caps file, \code{bin/NAME.caps}, if it asks for caps (\issue{2117}).
+The \code{packages} server refuses a command with a caps file for now, as it refuses a package whose name another key has signed.
+\item \textbf{\code{file library/PATH HASH}} is one of the package's library files.
+\item \textbf{\code{needs PACKAGE MAJOR LOWEST}} is a package that it needs: a major, and the lowest version in it that it needs.
+\end{itemize}
+
+Nothing else is in the archive: every entry but \code{manifest} and \code{signature} has its line, and every line has its entry.
+The \code{signature} is ECDSA P-256 with SHA-256 over the manifest, and the manifest gives the hash of everything else, so one signature covers the whole package.
+
+\subsection{The host tools}
+
+\begin{itemize}
+\item \textbf{\code{scripts/make-package-key}} makes a key: a test key, which a build makes for itself in \code{build/package-keys} the first time it needs one, or a release or nightly key.
+\item \textbf{\code{scripts/make-package}} makes an archive from the package's name, version, summary, keywords, commands, files and needs, signed with a key.
+It signs deterministically (RFC~6979), so the same files, manifest and key always give the same archive.
+\item \textbf{\code{scripts/check-package}} checks an archive against its manifest and a key.
+\end{itemize}
+
+The Makefile's rule for delve's package shows them together:
+
+\begin{lstlisting}
+python3 ./scripts/make-package build/packages/x86_64/game-delve-0.1.0.zip \
+    --package Game.Delve --version 0.1.0 \
+    --summary "A roguelike: explore a dungeon, level by level" \
+    --keyword game --keyword roguelike \
+    --key build/package-keys/test.key --target x86_64 \
+    --command delve=build/x86_64/packaged/delve \
+    --command delve_map=build/x86_64/packaged/delve_map
+python3 ./scripts/check-package --key build/package-keys/test.public \
+    build/packages/x86_64/game-delve-0.1.0.zip
+\end{lstlisting}
+
+\code{--file library/PATH=FILE} adds a library file, and \code{--needs PACKAGE:MAJOR:LOWEST} a need.
+A package that keeps its sources in the tree has them in \code{src/packages/NAME}, with its IDL declaration there too, so that it can leave the core without changing it (\adr{0076}).
+
+\section{Versions}
+\label{_packages_versions}
+
+A version is MAJOR.MINOR.PATCH, with \code{-rcN} for a release candidate, \code{-dev} for a build that isn't a release, and \code{-dev.YYYYMMDD} for a nightly build.
+They sort as \code{1.6.0-dev} < \code{1.6.0-dev.20270103} < \code{1.6.0-rc1} < \code{1.6.0}.
+A version says what changed in what the package promises: each command's signature, its library's paths, and the format of its state.
+
+\begin{center}
+\begin{tabular}{lp{0.7\linewidth}}
+\textbf{Change} & \textbf{What it may do} \\
+\hline
+PATCH & Nothing to the promise. Fixes only. \\
+MINOR & Add to it: commands, arguments with defaults, roles, library files. \\
+MAJOR & Anything. \\
+\end{tabular}
+\end{center}
+
+Below 1.0.0, MINOR is the major, as in Rose's own series: \code{0.4.1} to \code{0.4.2} only fixes, and \code{0.5.0} may change anything.
+
+\begin{itemize}
+\item \textbf{\code{make-package} checks the promise where it can} (\issue{2072}).
+Given the previous release of the same major, with \code{--previous} or \code{--previous-from}, it compares each command's signature and the library's paths, and refuses a PATCH or MINOR release that removes or changes one, or lowers the state version.
+\code{make PREVIOUS\_PACKAGES=DIR} checks every package of the build against the published releases in DIR.
+What a library file means can't be checked, and is the packager's promise.
+\item \textbf{A need names a major and a lowest version,} and nothing else: no exact pins, no upper bounds.
+Within a major, a later version only adds, so the newest installed version meets every need that names that major, and choosing versions never needs a search.
+\item \textbf{Each major is kept apart,} in its library, its state, its cache and its commands, so two majors of one package never meet.
+A package that needs Leander 1 and another that needs Leander 2 both work, with both installed.
+\item \textbf{A state version only goes up.}
+A program converts older state on its first run, and refuses state that a newer version wrote, saying which, so an older version never misreads newer state.
+\item \textbf{A version names one archive.}
+A source never publishes other bytes under a version it has published.
+The only change to a published version is to withdraw it.
+\end{itemize}
+
+\section{Sources and Publishing}
+\label{_packages_sources}
+
+A source has an index for each series and target, at \code{URL/SERIES/TARGET/index}, signed in \code{index.signature} beside it, with the archives beside both.
+The index is text: a header, with its sequence number and when it was published, then one line for each version of each package, with the archive's name and hash, and whether it is withdrawn, and then each package's summary and keywords:
+
+\begin{lstlisting}
+format 1
+source rose
+series 0.7
+target x86_64
+sequence 12
+published 2027-01-03T00:30:00Z
+package Language.Leander 1.5.0 language-leander-1.5.0.zip <SHA-256> withdrawn 1.5.1 breaks Prelude.skix
+package Language.Leander 1.5.1 language-leander-1.5.1.zip <SHA-256>
+about Language.Leander A lazy functional language, close to Haskell
+keywords Language.Leander functional haskell language
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{\code{scripts/make-index}} writes the next index: it adds archives, checked against their manifests and signed by the index's key, withdraws versions, and signs the result with a release or nightly key, never a test key.
+\code{make-index --new SOURCE SERIES TARGET} starts a series.
+\item \textbf{\code{scripts/check-index OLD NEW}} refuses a new index that does anything to the old one but add versions and withdraw them, with a sequence number exactly one higher.
+\code{Rose.Packages.Indexes} reads an index on Rose by the same rules, and the host tests check that the two agree.
+\item \textbf{\code{scripts/publish-packages}}, which \code{make publish-packages} runs on the server that serves the source, checks the new index against the published one and the keys, then puts the new archives, the signature and the index in place, each by a rename.
+\end{itemize}
+
+The Rose project publishes two sources.
+
+\begin{itemize}
+\item \textbf{\code{rose}}, at \code{http://rose-os.org/packages/}, has the packages of Rose's releases.
+Its release key is kept offline, never on a build server, in CI or in a repository, so no build server and no account that can push can sign a package that every Rose system trusts.
+At a release, the build makes each archive with its test key, and \code{make RELEASE=yes packages-for-signing} collects them; the maintainer signs them with \code{scripts/sign-packages}, on the machine that holds the key, which replaces only each archive's \code{signature}, since it signs only the manifest, and makes the next index there with \code{make-index} (\issue{2242}).
+A program outside the core, such as aragain, is published the same way: its repository builds its archive against the SDK, and the maintainer signs it.
+\item \textbf{\code{rose-nightly}}, at \code{http://rose-os.org/nightly/packages/}, has every nightly build's packages, with \code{-dev.YYYYMMDD} versions, signed by a key that only nightly installs trust (\issue{2087}).
+\code{make NIGHTLY=yes nightly-packages} leaves out each package that hasn't changed since the last version it published, signs the rest with the nightly key, and makes the next index, every night, so that its time of publishing is new.
+It may drop versions more than thirty days old, but never a package's newest in a major (\issue{2454}), and its index has a longest age of seven days.
+It tests the whole pipeline, from the build to the published index, every night, as a release will use it.
+\end{itemize}
+
+\section{Not Yet}
+\label{_packages_not_yet}
+
+\begin{itemize}
+\item \textbf{Searching} a source by what a package is, \code{florist search}, is \issue{2423}, and a source's pages for people are \issue{2422}.
+\item \textbf{A package that runs a server of its own,} started when it is installed and replaced by the update boot in order, needs a decision of its own; \code{null\_stream} is the first to try it (\issue{2458}).
+\item \textbf{Going back} to an older version doesn't yet check the user's state before it installs: the older version's own refusal protects the state (\issue{2477}).
+\item \textbf{A user forgetting a package's state,} \code{florist forget}, and \textbf{a package that changes the base system,} such as the display, which the base system finds through a point that a package provides, come with the display's package (\issue{2081}).
+\item \textbf{Changing the system's sources} on a running system is \issue{2391}, and trusting another key, or an unsigned package, for one's own layer is \issue{2464}.
+\end{itemize}
