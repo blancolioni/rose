@@ -2491,6 +2491,11 @@ if [ "$NETWORK_CARD" != none ]; then
         check_section florist-source-remove 120
         in_section "^removed Rose.Core.Package_Source_Test 2" \
             || { show_section; fail "florist did not remove the package from the source"; }
+    else
+        # Without the fixture the florist commands still run, each
+        # asking the real sources, so serve-start's wait starts only
+        # once they are done, as it does after the checks above (#2492).
+        check_section florist-source-remove 900
     fi
 
     # serve (#1441) is the first command that listens. It runs as a job
