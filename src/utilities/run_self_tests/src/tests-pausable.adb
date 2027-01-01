@@ -27,7 +27,7 @@ package body Tests.Pausable is
    use type Rose.Words.Word;
    use type Rose.Words.Word_32;
    use type Rose.Words.Word_64;
-   use type System.Storage_Elements.Storage_Offset;
+   use System.Storage_Elements;
 
    Page_Size : constant := 4096;
 
