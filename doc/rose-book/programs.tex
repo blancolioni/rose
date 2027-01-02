@@ -255,7 +255,7 @@ Any more fields are flags, such as \code{test\_only} for a program that only a t
 The list is in the order of the install, which matters for the programs that are launched: \code{exec} comes first, and the keyboard comes before the console.
 
 A program that comes in a package (\adr{0077}) has no line of its own: the package's line installs it.
-The category \code{package}, with the action \code{install} and no flags, names a package's archive, \code{NAME.zip} in \code{/rose/install/packages}, after the base commands; init gives it to the packages server, which installs its commands and links its library (\issue{2079}).
+The category \code{package}, with the action \code{install}, and no flags but \code{test\_only} and \code{display\_only} (\issue{2331}), names a package's archive, \code{NAME.zip} in \code{/rose/install/packages}, after the base commands; init gives it to the packages server, which installs its commands and links its library (\issue{2079}).
 The first is delve's, \code{game-delve}, with two commands, \code{delve} and \code{delve\_map}, and the version 0.1.0, whose major is 0.1 (\issue{2239}).
 The second is kilo's, \code{editor-kilo}, the editor, version 0.1.0 (\issue{2247}); its parent, \code{Editor}, is in \code{interfaces}, as \code{Game} is.
 aragain's, \code{game-aragain}, was the first (\issue{2079}), until aragain left the core for a repository of its own, which builds it against the SDK and publishes it to the package sources (\issue{2243}).

@@ -984,9 +984,22 @@ package body Restore.Installer is
                        "a package's action is install, and nothing "
                        & "else is installed so");
                return;
-            elsif Action = Install and then Count > 3 then
-               Refuse (Line_Number, "a package has no flags");
-               return;
+            elsif Action = Install then
+               for I in 4 .. Count loop
+                  declare
+                     Flag : String renames
+                              Line (Fields (I).First .. Fields (I).Last);
+                  begin
+                     if Flag /= "test_only"
+                       and then Flag /= "display_only"
+                     then
+                        Refuse (Line_Number,
+                                "a package's only flags are test_only "
+                                & "and display_only");
+                        return;
+                     end if;
+                  end;
+               end loop;
             end if;
 
             if (Action = Copy) /= (Category = Library_Category) then
@@ -1382,10 +1395,13 @@ package body Restore.Installer is
       end if;
 
       --  A package's archive, which init gives the packages server
-      --  (#2079). The list has it after the base commands.
+      --  (#2079). The list has it after the base commands. test_only and
+      --  display_only leave it out as they leave out a program (#2331).
 
       if Action = Install then
-         Install_Package (Directory, Name);
+         if not Skip_Test_Program (Name, Flags) then
+            Install_Package (Directory, Name);
+         end if;
          return;
       end if;
 

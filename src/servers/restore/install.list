@@ -27,7 +27,9 @@
 # Makefile's MEDIA_PACKAGES puts there. Its action is install: restore
 # gives the archive to init, and init gives it to the packages server,
 # which installs it for the system's layer, its commands in exec and its
-# library linked into //library. It has no flags. A package's line comes
+# library linked into //library. Its only flags are test_only and
+# display_only, which leave the archive out of an install as they leave
+# out a program (#2331). A package's line comes
 # after the base commands, and its commands and library files have no
 # lines of their own. The update boot offers each archive to the packages
 # server, which updates a major that the system has to a newer version,
