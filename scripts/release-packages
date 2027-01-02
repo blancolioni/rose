@@ -22,7 +22,9 @@ steps, because the release key never comes to the build machine:
                           BUILT=DESTINATION...
         copy the signed archive DIRECTORY/basename(BUILT) to DESTINATION,
         after checking that one of the keys signed it and that it is
-        BUILT's package: the same manifest, so the same files
+        BUILT's package: the same manifest, so the same files, but for
+        the package archives in its library that sign-packages signed
+        again, each BUILT's, signed by one of the keys (#2336)
 """
 
 import argparse
@@ -30,7 +32,6 @@ import importlib.util
 import os
 import shutil
 import sys
-import zipfile
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,11 +86,6 @@ def collect(args):
           "build/release-packages/ARCH and run make RELEASE=yes")
 
 
-def manifest_of(path):
-    with zipfile.ZipFile(path) as archive:
-        return archive.read("manifest")
-
-
 def take(args):
     keys = read_keys(args.key)
     if not keys:
@@ -105,7 +101,7 @@ def take(args):
         problems, _ = package_format.check_package(signed, keys)
         if problems:
             fail("%s: %s" % (signed, "; ".join(problems)))
-        if manifest_of(signed) != manifest_of(built):
+        if not package_format.same_package(signed, built, keys):
             fail("%s isn't the package that the build made, %s: sign the "
                  "archives of this build" % (signed, built))
         shutil.copyfile(signed, destination)

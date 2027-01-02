@@ -30,7 +30,7 @@ is
    Greeting : constant String := Modules & "/Greeting.txt";
    Inner    : constant String := Modules & "/deep/Inner.txt";
    Notes    : constant String := "//state/Notes.txt";
-   --  The library's files (src/utilities/state_test/library).
+   --  The library's files (src/packages/rose-core-tests/library).
 
    Entry_Path : constant String := "//cache/images/entry.txt";
    --  What the first part keeps in the cache for the second.

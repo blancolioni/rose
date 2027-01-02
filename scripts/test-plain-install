@@ -40,7 +40,8 @@ hold_cap_set hold_caps hold_timer hold_random swap_probe page_probe
 hold_pages
 hold_packages
 hold_transient block_probe mmio_probe
-replaceable_test text_file_test directories_test code_point_test"
+replaceable_test text_file_test directories_test code_point_test
+rose-core-tests"
 
 # What a text-only install leaves out: display_only in the install list.
 DISPLAY_PROGRAMS="trellis window-terminal dial label button notes

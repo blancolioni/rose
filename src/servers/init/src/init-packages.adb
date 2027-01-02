@@ -43,6 +43,39 @@ package body Init.Packages is
       return not Failed;
    end Install;
 
+   -------------
+   -- Library --
+   -------------
+
+   function Library
+     (Packages    : Rose.Capabilities.Capability;
+      Name, Major : String)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      Library_Cap : constant Rose.Capabilities.Capability :=
+        Operation
+          (Packages,
+           Rose.Interfaces.Packages.Maintenance.Library_Endpoint);
+      Params      : aliased Rose.Invocation.Invocation_Record;
+      Result      : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+   begin
+      if Library_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Initialize_Send (Params, Library_Cap);
+         Rose.System_Calls.Start_Items (Params);
+         Rose.System_Calls.Send_Text_Item (Params, Name);
+         Rose.System_Calls.Send_Text_Item (Params, Major);
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         if not Params.Control.Flags (Rose.Invocation.Error) then
+            Result := Rose.Invocation.Sent_Cap (Params, 0);
+         end if;
+         Rose.System_Calls.Delete_Cap (Library_Cap);
+      end if;
+      return Result;
+   end Library;
+
    ---------------
    -- Operation --
    ---------------

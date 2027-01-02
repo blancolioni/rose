@@ -136,7 +136,7 @@ A command's signature is what it can reach (\adr{0002}), so this is what the use
 Then it asks, and only an answer that starts with \code{y} installs; \code{--yes}, or \code{-y}, installs without asking:
 
 \begin{lstlisting}
-petal> sudo packages florist install --archive //library/rose/core/tests/rose-core-package-needs-test-1.0.0.zip
+petal> sudo packages florist install --archive //library/rose/core/tests/1/rose-core-package-needs-test-1.0.0.zip
 Rose.Core.Package_Needs_Test 1.0.0, major 1, for x86_64
   needs Rose.Core.Package_Test 1, at least 1.0.0: 1.0.0 is installed
   command needs-echo: ...
@@ -270,7 +270,7 @@ A user can install their own version of a system package's major, signed by the 
 Nothing changes for anyone else, and removing it gives the user the system's version again (\issue{2090}):
 
 \begin{lstlisting}
-petal> florist install -y --archive //library/rose/core/tests/rose-core-package-test-1.1.0.zip
+petal> florist install -y --archive //library/rose/core/tests/1/rose-core-package-test-1.1.0.zip
 ...
 installed Rose.Core.Package_Test 1.1.0
 petal> florist list

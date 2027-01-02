@@ -346,7 +346,6 @@ text_file_test     bin      save    test_only
 optional_argument_test  bin      save    test_only
 tree_contract      bin      save    test_only
 directories_test   bin      save    test_only
-state_test         bin      save    test_only
 code_point_test    bin      save    test_only
 
 # The test server of the Replaceable interface, which run_self_tests
@@ -477,113 +476,6 @@ display/settings/toolbar/height                library  copy    display_only
 display/settings/sign-in/width                 library  copy    display_only
 display/settings/sign-in/height                library  copy    display_only
 
-# A list of Core.Files.File_Info, which test-boot sorts at the prompt to
-# see a table of records (#1217). make sample-lists writes it.
-
-samples/files.list library  copy    test_only
-
-# Ada programs that test-boot compiles and runs with hac (#1332).
-
-samples/hac/greet.adb       library  copy    test_only
-samples/hac/greetings.ads   library  copy    test_only
-samples/hac/greetings.adb   library  copy    test_only
-samples/hac/round_trip.adb  library  copy    test_only
-samples/hac/pause.adb       library  copy    test_only
-
-# The library directory of the package Rose.Core.Tests, which state_test
-# reads through //state (ADR 0060). A package's files are in
-# library/<package>, named as its package state is.
-
-rose/core/tests/Notes.txt                library  copy  test_only
-rose/core/tests/modules/Greeting.txt     library  copy  test_only
-rose/core/tests/modules/deep/Inner.txt   library  copy  test_only
-
-# Files of petal lines that the boot test runs with petal's run, so that
-# the checks that don't test the keyboard aren't typed (#1642).
-
-rose/core/tests/boot-checks/all               library  copy  test_only
-rose/core/tests/boot-checks/network           library  copy  test_only
-rose/core/tests/boot-checks/self-tests        library  copy  test_only
-rose/core/tests/boot-checks/records           library  copy  test_only
-rose/core/tests/boot-checks/pipelines         library  copy  test_only
-rose/core/tests/boot-checks/observe           library  copy  test_only
-rose/core/tests/boot-checks/display-settings  library  copy  test_only
-rose/core/tests/boot-checks/system            library  copy  test_only
-rose/core/tests/boot-checks/files             library  copy  test_only
-rose/core/tests/boot-checks/paths             library  copy  test_only
-rose/core/tests/boot-checks/utf8              library  copy  test_only
-rose/core/tests/boot-checks/languages         library  copy  test_only
-rose/core/tests/boot-checks/jobs              library  copy  test_only
-rose/core/tests/boot-checks/nightly           library  copy  test_only
-rose/core/tests/boot-checks/Smoke.hs          library  copy  test_only
-
-# The zip archive that the boot checks retype (ADR 0074, section 8).
-
-rose/core/tests/sample.zip               library  copy  test_only
-
-# The tree that run_self_tests' contract test checks in a directory, a
-# zip file and a view (ADR 0074, implementation step 5).
-
-rose/core/tests/contract.zip             library  copy  test_only
-
-# The test CA of the https fixture, which https_get trusts in the boot
-# test (#1867).
-
-rose/core/tests/tls-fixture-ca.pem       library  copy  test_only
-
-# The packages that init's packages test installs, the first, and refuses,
-# the others (#2193), and the two that test-boot gives florist (#2082):
-# one that needs the test package, and one that needs a package that
-# isn't there. They are archives, not package directories.
-
-rose/core/tests/rose-core-package-test-1.0.0.zip  library  copy  test_only
-rose/core/tests/package-test-changed.zip          library  copy  test_only
-rose/core/tests/package-test-other-key.zip        library  copy  test_only
-rose/core/tests/package-test-other-target.zip     library  copy  test_only
-rose/core/tests/rose-core-package-needs-test-1.0.0.zip    library  copy  test_only
-rose/core/tests/rose-core-package-missing-test-1.0.0.zip  library  copy  test_only
-rose/core/tests/rose-core-package-test-1.1.0.zip          library  copy  test_only
-rose/core/tests/rose-core-package-needs-later-test-1.0.0.zip  library  copy  test_only
-rose/core/tests/rose-core-package-test-2.0.0.zip          library  copy  test_only
-rose/core/tests/rose-core-package-source-test-2.1.0.zip   library  copy  test_only
-rose/core/tests/package-test-case.zip             library  copy  test_only
-rose/core/tests/package-test-dotted.zip           library  copy  test_only
-rose/core/tests/package-test-short.zip            library  copy  test_only
-rose/core/tests/package-huge-entry.zip            library  copy  test_only
-rose/core/tests/package-damaged.zip               library  copy  test_only
-
-# The indexes of the test source fixture, which init's packages test
-# checks against the packages server's records (#2390): an ordinary
-# build lists fixture among the system's sources, with the test key.
-
-rose/core/tests/index-1                          library  copy  test_only
-rose/core/tests/index-1.signature                library  copy  test_only
-rose/core/tests/index-2                          library  copy  test_only
-rose/core/tests/index-2.signature                library  copy  test_only
-rose/core/tests/index-2-other                    library  copy  test_only
-rose/core/tests/index-2-other.signature          library  copy  test_only
-rose/core/tests/index-elsewhere                  library  copy  test_only
-rose/core/tests/index-elsewhere.signature        library  copy  test_only
-rose/core/tests/index-other-target               library  copy  test_only
-rose/core/tests/index-other-target.signature     library  copy  test_only
-
-# The site that the boot test serves with serve, and reads back with
-# copy (#1441).
-
-rose/core/tests/serve/index.html         library  copy  test_only
-rose/core/tests/serve/served.txt         library  copy  test_only
-rose/core/tests/serve/docs/notes.txt     library  copy  test_only
-
-# Raven's own Scheme test suite, which the boot test pipes into the
-# scheme command (#1037).
-
-rose/core/tests/raven/test-suite.scm     library  copy  test_only
-
-# Leander's Haskell tests, which the boot test runs with the leander
-# command (#1487).
-
-rose/core/tests/leander/RunTests.hs      library  copy  test_only
-
 # Raven's Scheme libraries, in the directory of the package Language.Raven
 # (ADR 0062, #1524). A command that links Raven declares the library role
 # Language.Raven_Library and reads them from //library/language/raven.
@@ -659,3 +551,11 @@ language/leander/modules/Trellis/Host.skix   library  copy
 
 game-delve        package  install
 editor-kilo       package  install
+
+# The test install's files, with state_test, their command, are the
+# package Rose.Core.Tests (#2336), which only a test install has, in
+# //library/rose/core/tests/1: the boot checks, the test packages that
+# init's packages test installs, the samples and the rest. Init's self
+# tests read them from the packages server, after the install list.
+
+rose-core-tests   package  install  test_only

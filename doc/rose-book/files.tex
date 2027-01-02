@@ -140,7 +140,7 @@ The tree is complete and read-only: every directory in it is a \code{Kinded\_Dir
 Petal knows an archive by the kind that its directory records, never by its name, so \code{cd}, \code{list}, \code{cat} and every other path go into it:
 
 \begin{lstlisting}
-copy //library/rose/core/tests/sample.zip sample.zip
+copy //library/rose/core/tests/1/sample.zip sample.zip
 retype sample.zip Archives.Zip_Archive
 list sample.zip
 cat sample.zip/docs/readme.txt
@@ -157,12 +157,12 @@ A view reads a file's bytes as a kind, without changing the file or its director
 In a path, \code{NAME;KIND} is a view of the file \code{NAME} as \code{KIND}, a parameter of the path's segment as RFC 3986 allows, and the kind is read without regard to case:
 
 \begin{lstlisting}
-list //library/rose/core/tests/sample.zip;archives.zip_archive
-cd //library/rose/core/tests/sample.zip;Archives.Zip_Archive/docs
+list //library/rose/core/tests/1/sample.zip;archives.zip_archive
+cd //library/rose/core/tests/1/sample.zip;Archives.Zip_Archive/docs
 pwd
 \end{lstlisting}
 
-\code{pwd} writes \code{//library/rose/core/tests/sample.zip;Archives.Zip\_Archive/docs}, with the kind as \code{kind} writes it.
+\code{pwd} writes \code{//library/rose/core/tests/1/sample.zip;Archives.Zip\_Archive/docs}, with the kind as \code{kind} writes it.
 Petal launches the kind's viewer, \code{zip\_view} for a zip archive, which the kinds command's \code{Files.Viewing\_Kind\_Table} gives, in a bank of its own below petal's, and destroys the bank to end the view: a view's caps can be copied, so releasing them can't end it.
 A view on the current directory's path lasts until \code{cd} leaves it, and one in a command's argument until the command ends.
 The viewer reads the file through a reader for each read, and never copies it, and when the file's time of change or size changes, what it gave out from the old tree fails.

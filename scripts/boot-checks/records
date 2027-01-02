@@ -1,5 +1,5 @@
 echo == records
-sort size //library/samples/files.list
+sort size //library/rose/core/tests/1/samples/files.list
 echo == record-file
 list //library > record-test.list
 kind record-test.list
@@ -8,7 +8,7 @@ rows record-test.list name
 echo == record-file-kinds
 cat //system/version > text-test.txt
 kind text-test.txt
-kind samples //library
+kind rose //library
 kind no-such-entry
 cat //system/version > record-test.list
 rows record-test.list

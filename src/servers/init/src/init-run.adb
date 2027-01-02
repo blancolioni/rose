@@ -116,6 +116,14 @@ package body Init.Run is
    --  rights broker, and the Writable_Directory of its archives, which it
    --  links into the system directory, and then deletes (ADR 0077,
    --  section 2; #2192).
+   Tests_Package    : constant String := "Rose.Core.Tests";
+   Tests_Major      : constant String := "1";
+   --  The test install's package, whose library has the self tests'
+   --  files, the test packages and the boot checks (#2336).
+   User_Tests_Cap   : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  Its library, for the user packages test, which runs after init
+   --  has given Packages_Cap away, or null.
    Exec_Update_In_Bank_Cap : Rose.Capabilities.Capability :=
                                Rose.Capabilities.Null_Capability;
    Bank_Test_Failed        : Boolean := False;
@@ -279,7 +287,8 @@ package body Init.Run is
       Commands        : Rose.Capabilities.Capability)
      with No_Inline;
    --  Test the packages server, with Packages_Cap, and installs from the
-   --  library's rose/core/tests, counting its caps through an observer of
+   --  test install's package, Rose.Core.Tests (#2336), counting its caps
+   --  through an observer of
    --  the root bank, from Observing_Cap, and launch hold_packages, which
    --  checks
    --  the installed package after a restore and removes it (#2193). Out
@@ -290,8 +299,9 @@ package body Init.Run is
       User    : Rose.Capabilities.Capability)
      with No_Inline;
    --  Test User's own packages, from the packages server's
-   --  User_Layers, with the test packages of the library's
-   --  rose/core/tests (ADR 0077, section 3; #2083). Out of Run_Init,
+   --  User_Layers, with the test packages of the test install's package,
+   --  Rose.Core.Tests (ADR 0077, section 3; #2083, #2336). Out of
+   --  Run_Init,
    --  whose stack is bounded.
 
    procedure Start_Packages_Step
@@ -617,9 +627,11 @@ package body Init.Run is
          --  library has no language/leander, and the test of the role
          --  fails then.
          Tests_Library   : constant Rose.Capabilities.Capability :=
-           Init.Library.Package_Directory ("rose/core/tests");
+           Init.Packages.Library
+             (Packages_Cap, Tests_Package, Tests_Major);
          --  The tests' library role, from which the contract test reads
-         --  its archive (ADR 0074; #1932), or the null cap.
+         --  its archive (ADR 0074; #1932): the test install's package,
+         --  which the install list installed (#2336), or the null cap.
       begin
          --  The self tests run as a command, and init waits for them to
          --  finish before it goes on (#460).
@@ -1907,6 +1919,16 @@ package body Init.Run is
          Network_Ports_Cap := Null_Capability;
       end if;
       if Packages_Cap /= Null_Capability then
+
+         --  The user packages test, later, installs from the test
+         --  install's package, whose library only the system's layer
+         --  gives (#2336).
+
+         if Test_Install then
+            User_Tests_Cap :=
+              Init.Packages.Library
+                (Packages_Cap, Tests_Package, Tests_Major);
+         end if;
          Rose.System_Calls.Delete_Cap (Packages_Cap);
          Packages_Cap := Null_Capability;
       end if;
@@ -2189,7 +2211,8 @@ package body Init.Run is
    is
       use type Rose.Capabilities.Capability;
       Tests   : constant Rose.Capabilities.Capability :=
-        Init.Library.Package_Directory ("rose/core/tests");
+        Init.Packages.Library
+          (Packages_Cap, Tests_Package, Tests_Major);
       Library : constant Rose.Capabilities.Capability :=
         Init.Library.Package_Directory ("");
 
@@ -2250,9 +2273,9 @@ package body Init.Run is
       User    : Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
-      Tests : constant Rose.Capabilities.Capability :=
-        Init.Library.Package_Directory ("rose/core/tests");
+      Tests : constant Rose.Capabilities.Capability := User_Tests_Cap;
    begin
+      User_Tests_Cap := Rose.Capabilities.Null_Capability;
       if not Init.Self_Tests.User_Packages_Test
         (Standard_Output => Console,
          User_Layers     => Init.Users.Package_Layers,

@@ -1020,15 +1020,144 @@ def check_package(path, keys):
 # ----------------------------------------------------------------------
 # Signing a release (ADR 0077, section 7; #2242)
 
+def _replace_stored(data, replacements):
+    """Write each of REPLACEMENTS, a dictionary from an entry's name to its
+    new bytes, over that entry's data in the zip archive DATA, a
+    bytearray, with its CRC in its local header and in the central
+    directory. Each entry must be stored, as write_package stores it, with
+    its sizes in its local header (no data descriptor), and its new bytes
+    as long as its old ones, so that nothing else in the archive moves and
+    nothing is compressed again."""
+    end = data.rfind(b"PK\x05\x06")
+    if end < 0:
+        raise ValueError("the archive has no end of central directory")
+    count, _, at = struct.unpack_from("<HII", data, end + 10)
+    done = set()
+    for _ in range(count):
+        if data[at:at + 4] != b"PK\x01\x02":
+            raise ValueError("the central directory is damaged")
+        flags, method = struct.unpack_from("<HH", data, at + 8)
+        compressed, size = struct.unpack_from("<II", data, at + 20)
+        name_length, extra_length, comment_length = \
+            struct.unpack_from("<HHH", data, at + 28)
+        local = struct.unpack_from("<I", data, at + 42)[0]
+        name = bytes(data[at + 46:at + 46 + name_length]).decode("utf-8")
+        if name in replacements:
+            value = replacements[name]
+            if (method != zipfile.ZIP_STORED or flags & 0x08
+                    or compressed != size or size != len(value)):
+                raise ValueError("the entry %s isn't stored as make-package "
+                                 "stores it" % name)
+            if data[local:local + 4] != b"PK\x03\x04":
+                raise ValueError("the entry %s has no local header" % name)
+            local_name, local_extra = struct.unpack_from("<HH", data,
+                                                         local + 26)
+            start = local + 30 + local_name + local_extra
+            crc = binascii.crc32(value)
+            data[start:start + size] = value
+            struct.pack_into("<I", data, local + 14, crc)
+            struct.pack_into("<I", data, at + 16, crc)
+            done.add(name)
+        at += 46 + name_length + extra_length + comment_length
+    missing = set(replacements) - done
+    if missing:
+        raise ValueError("the central directory doesn't list "
+                         + ", ".join(sorted(missing)))
+
+
+def _whole_and_signed_by(data, signer):
+    """Whether DATA is a package that is whole, every entry matching its
+    manifest, and that the key whose id is SIGNER signed."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if "signature" not in archive.namelist():
+                return False
+            if archive.read("signature")[:32] != signer:
+                return False
+        problems, _ = check_package(io.BytesIO(data), [])
+    except Exception:  # anything that isn't a whole archive
+        return False
+    return all(p.startswith("the signature is by key") for p in problems)
+
+
+def _resign(data, key):
+    """The package DATA, with its signature replaced by one made by KEY,
+    its manifest, and the names of the entries that changed. DATA must be
+    whole: every entry matches the manifest, whoever signed it.
+
+    A package archive in the package's library that the package's own
+    signer signed, and that is whole, is signed again by KEY first, and
+    its hash in the manifest changes with it (#2336): the test install's
+    package holds the test packages that the self tests install, which a
+    release signs with the release key. One that another key signed, or
+    that doesn't match its manifest, is left as it is. Every entry that
+    changes is stored, and keeps its length, so only those bytes and their
+    CRCs change."""
+    problems, manifest = check_package(io.BytesIO(data), [])
+    problems = [p for p in problems
+                if not p.startswith("the signature is by key")]
+    if problems:
+        raise ValueError("; ".join(problems))
+    if signing_problem(manifest.version, key.use):
+        raise ValueError(signing_problem(manifest.version, key.use))
+
+    replacements = {}
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        infos = archive.infolist()
+        if [i.filename for i in infos][-1:] != ["signature"]:
+            raise ValueError("the signature isn't the archive's last entry")
+        info = infos[-1]
+        # write_package stores the signature, with its sizes in its local
+        # header (no data descriptor), so its 96 bytes are in the file as
+        # they are.
+        if (info.compress_type != zipfile.ZIP_STORED
+                or info.file_size != SIGNATURE_LENGTH
+                or info.compress_size != SIGNATURE_LENGTH
+                or info.flag_bits & 0x08):
+            raise ValueError("the signature isn't stored as make-package "
+                             "stores it")
+        signer = archive.read("signature")[:32]
+        manifest_bytes = archive.read("manifest")
+        for inner in infos:
+            name = inner.filename
+            if not (name.startswith("library/") and name.endswith(".zip")):
+                continue
+            inner_data = archive.read(name)
+            if not _whole_and_signed_by(inner_data, signer):
+                continue
+            try:
+                signed, _, _ = _resign(inner_data, key)
+            except ValueError as error:
+                raise ValueError("%s: %s" % (name, error))
+            replacements[name] = signed
+            line = "file %s %s\n"
+            old_line = (line % (name, sha256(inner_data))).encode("utf-8")
+            new_line = (line % (name, sha256(signed))).encode("utf-8")
+            if manifest_bytes.count(old_line) != 1:
+                raise ValueError("the manifest has no line for " + name)
+            manifest_bytes = manifest_bytes.replace(old_line, new_line)
+    if replacements:
+        replacements["manifest"] = manifest_bytes
+    r, s = sign(key.private, manifest_bytes)
+    replacements["signature"] = (key.id + r.to_bytes(32, "big")
+                                 + s.to_bytes(32, "big"))
+    result = bytearray(data)
+    _replace_stored(result, replacements)
+    return bytes(result), manifest, set(replacements)
+
+
 def resign_package(path, output, key):
     """Write OUTPUT: the package PATH with its signature replaced by one
     made by KEY, a release key or, for a nightly version, a nightly key
-    (#2087), and nothing else changed. PATH must be whole: every entry
-    matches the manifest, whoever signed it. The manifest that it
-    returns is the package's.
+    (#2087), and nothing else changed but the package archives in its
+    library that its signer signed, which are signed again by KEY, with
+    their hashes in the manifest (#2336). PATH must be whole: every entry
+    matches the manifest, whoever signed it. The manifest that it returns
+    is the package's.
 
-    The archive is copied as it is, and only the signature's 96 bytes and
-    its CRC, in its local header and in the central directory, are
+    The archive is copied as it is, and only the signature's 96 bytes,
+    those of the manifest and of the archives signed again, and their
+    CRCs, in their local headers and in the central directory, are
     written: nothing is compressed again. A deflated entry made again
     comes out the same only with the same zlib, and the machine that holds
     the release key needn't have the build machine's: Python 3.14 on
@@ -1038,62 +1167,11 @@ def resign_package(path, output, key):
     if key.use not in ("release", "nightly"):
         raise ValueError("an archive is signed again only with a release "
                          "or nightly key")
-    problems, manifest = check_package(path, [])
-    problems = [p for p in problems
-                if not p.startswith("the signature is by key")]
-    if problems:
-        raise ValueError("; ".join(problems))
-    if signing_problem(manifest.version, key.use):
-        raise ValueError(signing_problem(manifest.version, key.use))
-
-    with zipfile.ZipFile(path) as archive:
-        infos = archive.infolist()
-        if [i.filename for i in infos][-1:] != ["signature"]:
-            raise ValueError("the signature isn't the archive's last entry")
-        info = infos[-1]
-        manifest_bytes = archive.read("manifest")
-    # write_package stores the signature, with its sizes in its local
-    # header (no data descriptor), so its 96 bytes are in the file as
-    # they are.
-    if (info.compress_type != zipfile.ZIP_STORED
-            or info.file_size != SIGNATURE_LENGTH
-            or info.compress_size != SIGNATURE_LENGTH
-            or info.flag_bits & 0x08):
-        raise ValueError("the signature isn't stored as make-package "
-                         "stores it")
-    r, s = sign(key.private, manifest_bytes)
-    signature = key.id + r.to_bytes(32, "big") + s.to_bytes(32, "big")
-    crc = binascii.crc32(signature)
-
     with open(path, "rb") as f:
-        data = bytearray(f.read())
-    local = info.header_offset
-    if data[local:local + 4] != b"PK\x03\x04":
-        raise ValueError("the signature has no local header")
-    name_length, extra_length = struct.unpack_from("<HH", data, local + 26)
-    start = local + 30 + name_length + extra_length
-    data[start:start + SIGNATURE_LENGTH] = signature
-    struct.pack_into("<I", data, local + 14, crc)
-
-    end = data.rfind(b"PK\x05\x06")
-    if end < 0:
-        raise ValueError("the archive has no end of central directory")
-    count, _, directory = struct.unpack_from("<HII", data, end + 10)
-    at = directory
-    found = False
-    for _ in range(count):
-        if data[at:at + 4] != b"PK\x01\x02":
-            raise ValueError("the central directory is damaged")
-        name_length, extra_length, comment_length = \
-            struct.unpack_from("<HHH", data, at + 28)
-        if struct.unpack_from("<I", data, at + 42)[0] == local:
-            struct.pack_into("<I", data, at + 16, crc)
-            found = True
-        at += 46 + name_length + extra_length + comment_length
-    if not found:
-        raise ValueError("the central directory doesn't list the signature")
+        data = f.read()
+    signed, manifest, changed = _resign(data, key)
     with open(output, "wb") as f:
-        f.write(data)
+        f.write(signed)
 
     problems, _ = check_package(output, [key])
     if problems:
@@ -1101,14 +1179,57 @@ def resign_package(path, output, key):
                          + "; ".join(problems))
     with zipfile.ZipFile(path) as before, zipfile.ZipFile(output) as after:
         for old, new in zip(before.infolist(), after.infolist()):
-            if old.filename == "signature":
-                continue
-            if (old.filename, old.CRC, old.compress_size, old.header_offset) \
-                    != (new.filename, new.CRC, new.compress_size,
-                        new.header_offset):
+            if (old.filename, old.compress_size, old.header_offset) \
+                    != (new.filename, new.compress_size, new.header_offset) \
+                    or (old.CRC != new.CRC and old.filename not in changed):
                 raise ValueError("signing changed the entry "
                                  + old.filename)
     return manifest
+
+
+def signed_again(path):
+    """The package archives in the library of the package PATH that
+    resign_package would sign again: those that its signer signed, and
+    that are whole."""
+    with zipfile.ZipFile(path) as archive:
+        if "signature" not in archive.namelist():
+            return []
+        signer = archive.read("signature")[:32]
+        return [info.filename for info in archive.infolist()
+                if info.filename.startswith("library/")
+                and info.filename.endswith(".zip")
+                and _whole_and_signed_by(archive.read(info.filename),
+                                         signer)]
+
+
+def same_package(signed, built, keys):
+    """Whether the archive SIGNED is the package that the archive BUILT
+    is, signed again: the same manifest, but for the hashes of the package
+    archives in its library that were signed again (#2336), each of them
+    BUILT's, signed by one of KEYS. Each is a path or a file object."""
+    with zipfile.ZipFile(signed) as a, zipfile.ZipFile(built) as b:
+        signed_lines = a.read("manifest").split(b"\n")
+        built_lines = b.read("manifest").split(b"\n")
+        if len(signed_lines) != len(built_lines):
+            return False
+        for new, old in zip(signed_lines, built_lines):
+            if new == old:
+                continue
+            new_fields = new.split(b" ")
+            old_fields = old.split(b" ")
+            if (len(new_fields) != 3 or new_fields[0] != b"file"
+                    or new_fields[:2] != old_fields[:2]):
+                return False
+            name = new_fields[1].decode("utf-8")
+            if not name.endswith(".zip"):
+                return False
+            inner_signed = io.BytesIO(a.read(name))
+            inner_built = io.BytesIO(b.read(name))
+            problems, _ = check_package(inner_signed, keys)
+            if problems or not same_package(inner_signed, inner_built,
+                                            keys):
+                return False
+    return True
 
 
 # ----------------------------------------------------------------------

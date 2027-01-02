@@ -6,8 +6,11 @@ The maintainer runs this on the machine that holds the release key,
 which is never on a build server, in CI or in a repository. Each ARCHIVE,
 as a build made it and signed it with its test key, is written to
 DIRECTORY under the same name, with its signature replaced by one made by
-the release key. Nothing else in the archive changes, since the signature
-signs only the manifest.
+the release key. The package archives in its library that the same key
+signed, and that are whole, are signed again by the release key first,
+with their hashes in the manifest (#2336): the test install's package
+holds the test packages that the self tests install. Nothing else in
+the archive changes, since the signature signs only the manifest.
 
 An archive is refused if any entry doesn't match its manifest, or if its
 version is a -dev one, which only a test key signs. A file in DIRECTORY
@@ -65,6 +68,7 @@ def main():
             failed = True
             continue
         try:
+            nested = package_format.signed_again(path)
             manifest = package_format.resign_package(path, output, key)
         except (OSError, ValueError) as error:
             if os.path.exists(output):
@@ -75,6 +79,8 @@ def main():
         print("sign-packages: %s: %s %s for %s, signed by %s"
               % (output, manifest.package, manifest.version,
                  manifest.target, key.id.hex()[:16]))
+        for name in nested:
+            print("sign-packages: %s: %s signed again" % (output, name))
     sys.exit(1 if failed else 0)
 
 

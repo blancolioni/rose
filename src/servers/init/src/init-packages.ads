@@ -16,4 +16,14 @@ package Init.Packages is
    --  binds the one operation, rather than opening a client, which would
    --  make a cap for each.
 
+   function Library
+     (Packages    : Rose.Capabilities.Capability;
+      Name, Major : String)
+      return Rose.Capabilities.Capability;
+   --  The Directory of the library of the package Name in Major, from
+   --  the layer whose Packages.Maintenance is Packages, or the null cap
+   --  if the layer hasn't it: the test install's package,
+   --  Rose.Core.Tests, for the self tests (#2336). The caller deletes
+   --  it. It binds the one operation, as Install does.
+
 end Init.Packages;
