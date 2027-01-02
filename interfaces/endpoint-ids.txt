@@ -78,6 +78,9 @@
 16#4D66_D4E3_8E8D_D27A#  rose.interfaces.commands.map.get_commands return interface rose.interfaces.commands.lookup
 16#9208_2F83_E925_52F0#  interface rose.interfaces.common.named
 16#B09D_AF37_0984_B172#  rose.interfaces.common.named.name return string
+16#D577_2FA9_CE2F_08AF#  interface rose.interfaces.common.releasable_removable
+16#2088_285C_4031_CE91#  interface rose.interfaces.common.removable
+16#BCF5_36B5_29DC_BD88#  rose.interfaces.common.removable.remove
 16#E71F_EACA_13F3_1A05#  interface rose.interfaces.common.resource
 16#B885_6059_36B7_9A62#  rose.interfaces.common.resource.release
 16#689F_E182_B5E2_49AD#  interface rose.interfaces.common.transactional
@@ -208,6 +211,7 @@
 16#1847_6075_CAE6_D342#  interface rose.interfaces.files.scheme
 16#DA10_4EBD_0F0E_2BD6#  rose.interfaces.files.scheme.get_readable(in string) return interface rose.interfaces.streams.readable
 16#341F_69F0_71D6_5379#  rose.interfaces.files.scheme.get_writable(in string) return interface rose.interfaces.streams.writable
+16#CD94_3B4D_BF85_E5A0#  rose.interfaces.files.scheme.get_removable(in string) return interface rose.interfaces.common.releasable_removable
 16#0020_432D_A175_040C#  interface rose.interfaces.files.timestamped
 16#25EB_C4A2_3822_C89E#  rose.interfaces.files.timestamped.created return rose.interfaces.core.units.time
 16#4C64_2357_E40B_5E43#  rose.interfaces.files.timestamped.modified return rose.interfaces.core.units.time

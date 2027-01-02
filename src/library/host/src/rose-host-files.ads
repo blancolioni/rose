@@ -3,6 +3,7 @@ with System.Storage_Elements;
 with Rose.Capabilities;
 with Rose.Objects;
 
+with Rose.Interfaces.Common.Removable;
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory;
@@ -59,6 +60,19 @@ package Rose.Host.Files is
    --  The backing of a File, Writable_File, Text.Lines or
    --  Text.Writable_Lines argument: the file Name, which must be there.
    --  Raises Command_Failed if it isn't.
+
+   type Removable is limited new
+     Rose.Interfaces.Common.Removable.Removable_Object
+     with private;
+   --  A file to remove (ADR 0057, section 8). The host has no URLs, so
+   --  this is only ever a file.
+
+   procedure Open
+     (Item : in out Removable;
+      Name : String);
+   --  The backing of a Common.Removable argument: the file at the path
+   --  Name. Raises Command_Failed, with the reasons that petal gives, if
+   --  there is no such entry or it isn't a file.
 
    --  The operations of the interfaces. A call that fails raises
    --  Rose.Interfaces.Objects.Invocation_Error.
@@ -355,6 +369,12 @@ package Rose.Host.Files is
      (Item  : in out File;
       Index : Positive);
 
+   overriding function Removable_Cap
+     (Item : in out Removable)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Remove (Item : in out Removable);
+
    type Version is new File with private;
    --  A version of a file (ADR 0026): a copy of it, written beside it,
    --  which Commit puts in its place. A version that is released, rolled
@@ -397,5 +417,11 @@ private
       end record;
 
    type Version is new File with null record;
+
+   type Removable is limited new
+     Rose.Interfaces.Common.Removable.Removable_Object with
+      record
+         Path : Unbounded_String;
+      end record;
 
 end Rose.Host.Files;

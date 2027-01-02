@@ -1,0 +1,14 @@
+--  Something that can be removed (ADR 0057, section 8): a file in a
+--  directory, or a URL. It claims nothing else about what it removes, so
+--  remove takes it whatever it names, and petal resolves a path or a URL
+--  to it.
+
+interface Common.Removable is
+
+   procedure Remove;
+   --  Remove what the object names. It fails, with a short reason, if
+   --  that can't be done: if the directory refuses, or the server doesn't
+   --  answer with a 2xx status. Whether a removal that failed took effect
+   --  is for what refused it to say.
+
+end Common.Removable;

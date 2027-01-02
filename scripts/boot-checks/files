@@ -140,6 +140,20 @@ list view-dir
 remove view-dir/view.zip
 rmdir view-dir
 remove view.zip
+echo == remove-path
+cd
+mkdir remove-dir
+echo gone > remove-dir/gone.txt
+echo kept > remove-dir/kept.txt
+remove remove-dir/gone.txt
+list remove-dir | columns name
+remove remove-dir/gone.txt
+remove remove-dir/Kept.txt
+remove remove-dir
+remove remove-dir/
+remove //home/remove-dir/kept.txt
+rmdir remove-dir
+list | columns name
 echo == tail
 tail -n 2 //library/rose/core/tests/boot-checks/pipelines
 echo == text-files

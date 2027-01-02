@@ -48,6 +48,7 @@ with Petal.Adapters;
 with Petal.Command_Lines;
 with Petal.Pipes;
 with Petal.Privileges;
+with Petal.Removals;
 with Petal.Runners;
 with Petal.Serving;
 with Petal.Session;
@@ -690,6 +691,16 @@ package body Petal.Command_Launch is
    --  target (ADR 0057, section 7): only Streams.Transactional_Rewritable
    --  is no more than a target is. A version of a file or of lines has a
    --  size, readers and more, which a URL hasn't.
+
+   function Is_Removable
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Argument.Of_Type = Interface_Type
+       and then Argument.Mode = In_Mode
+       and then Value (Item, Argument.Interface_Name) = "Common.Removable");
+   --  True if Argument is an in Common.Removable, which is given a path or
+   --  a URL to remove (ADR 0057, section 8).
 
    function Is_In_File
      (Item     : Signature;
@@ -2516,6 +2527,25 @@ package body Petal.Command_Launch is
                         Fail (Petal.Session.Path_Error);
                      end if;
                   end;
+               elsif Is_Removable (Item, Argument) then
+
+                  --  A path: an object of petal's, whose Remove deletes
+                  --  the file from its directory (ADR 0057, section 8).
+                  --  Petal refuses a path that names nothing to remove,
+                  --  since it has the word to name.
+
+                  if Petal.Session.Has_Scheme (Text) then
+                     Fail ("'" & Text & "': petal cannot remove a URL yet");
+                  else
+                     declare
+                        Found : Boolean;
+                     begin
+                        Petal.Removals.Find (Text, Value.Cap, Found);
+                        if not Found then
+                           Fail (Petal.Removals.Error);
+                        end if;
+                     end;
+                  end if;
                elsif Is_Interpreter_Argument (Item, Argument) then
 
                   --  The command that serves the interpreter is launched
@@ -2642,8 +2672,8 @@ package body Petal.Command_Launch is
                         & ": only in Directory, in Writable_Directory, in"
                         & " File, in Writable_File, in"
                         & " Transactional_Writable_File, in Network.Host,"
-                        & " in Network.Service and in Reader arguments are"
-                        & " supported");
+                        & " in Network.Service, in Common.Removable and in"
+                        & " Reader arguments are supported");
                end if;
          end case;
       end Set_Value;
@@ -3073,7 +3103,8 @@ package body Petal.Command_Launch is
          Fail ("reads standard input, which a background job can't have");
       end if;
 
-      if not Failed and then Job /= null and then Petal.Session.Holds_Files
+      if not Failed and then Job /= null
+        and then (Petal.Session.Holds_Files or else Petal.Removals.Held)
       then
          Fail ("reads or writes a file through petal, which a background"
                & " job can't do yet");
@@ -6065,6 +6096,7 @@ package body Petal.Command_Launch is
             if Stage = 0 then
                Petal.Session.End_Redirection (Completed => False);
                Petal.Session.Release_Versions;
+               Petal.Removals.Discard_All;
                Petal.Session.Release_Files;
             end if;
          end if;
@@ -6258,6 +6290,7 @@ package body Petal.Command_Launch is
            and then Pipeline_Completed
            and then not Pipeline_Aborted);
       Petal.Session.Release_Versions;
+      Petal.Removals.Discard_All;
       Petal.Session.Release_Files;
 
       --  Petal's own caps of the pipes, and the pipes, unless a job has

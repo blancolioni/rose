@@ -1,49 +1,31 @@
+with Ada.Exceptions;
+
 with Rose.Command_Line;
 
-with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Objects;
 
 procedure Rose.Core.Remove
-  (Name      : String;
-   Directory : in out
-     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class)
+  (Target : in out Rose.Interfaces.Common.Removable.Removable_Object'Class)
 is
-   use type Rose.Interfaces.Files.Directory.File_Kind;
-
-   Index : constant Natural := Directory.Find_Entry (Name);
-
-   procedure Fail (Reason : String)
-     with No_Return;
-   --  Fail the launch call with a message that says that the file cannot be
-   --  removed, and why (#802).
-
-   ----------
-   -- Fail --
-   ----------
-
-   procedure Fail (Reason : String) is
-   begin
-      raise Rose.Command_Line.Command_Failed
-        with "cannot remove '" & Name & "'" & Reason;
-   end Fail;
-
 begin
 
-   --  The directory refuses these too, but its error doesn't say why, so
-   --  they are checked first, for the message.
+   --  Petal has resolved the word and refused one that names nothing to
+   --  remove (ADR 0057, section 8), with the word in its message. What
+   --  is left to fail is the removal itself, whose reason is short
+   --  (#2184): the command no longer has the word to name.
 
-   if Index = 0 then
-      Fail (": there is no such entry");
-   elsif Directory.Entry_File_Kind (Index)
-     /= Rose.Interfaces.Files.Directory.Ordinary_File
-   then
-      Fail (": it is not a file");
-   end if;
-
-   begin
-      Directory.Delete_File (Name);
-   exception
-      when Rose.Interfaces.Objects.Invocation_Error =>
-         Fail ("");
-   end;
+   Target.Remove;
+exception
+   when E : Rose.Interfaces.Objects.Invocation_Error =>
+      declare
+         Text : constant String := Ada.Exceptions.Exception_Message (E);
+      begin
+         for I in Text'First .. Text'Last - 1 loop
+            if Text (I .. I + 1) = ": " then
+               raise Rose.Command_Line.Command_Failed
+                 with "cannot remove it" & Text (I .. Text'Last);
+            end if;
+         end loop;
+         raise Rose.Command_Line.Command_Failed with "cannot remove it";
+      end;
 end Rose.Core.Remove;

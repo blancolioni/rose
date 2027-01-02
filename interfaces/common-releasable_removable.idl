@@ -1,0 +1,9 @@
+--  A Removable made for one client, which is the client's to end:
+--  Release it when it is done with (ADR 0010). A scheme makes one for
+--  each URL that is to be removed (ADR 0057, section 8). Releasing it
+--  before Remove removes nothing.
+
+interface Common.Releasable_Removable
+  : Common.Removable, Common.Resource
+is
+end Common.Releasable_Removable;

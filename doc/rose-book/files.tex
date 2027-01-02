@@ -247,6 +247,30 @@ Some paths are errors, where RFC 3986 would guess:
 \item a \code{:} before the first \code{/}, which names a scheme, when the scheme isn't in petal's table of schemes.
 \end{itemize}
 
+\subsection{Removing by Path}
+\label{_removing_by_path}
+
+\code{remove} takes what it removes as an \code{in Common.Removable}, an interface with the one operation \code{Remove} (\adr{0057}, section 8, \issue{1432}).
+The command holds no directory: petal resolves the path.
+It finds the path's directory as it finds an \code{in Writable\_Directory} argument's, finds the last name in it exactly, and gives the command an object of its own, whose \code{Remove} deletes that entry with the directory's \code{Delete\_File}:
+
+\begin{lstlisting}
+remove notes.txt
+remove docs/notes.txt
+remove //home/docs/notes.txt
+\end{lstlisting}
+
+Petal refuses a path that names no entry, or an entry that isn't a file, before the command runs, since it has the word to name:
+
+\begin{lstlisting}
+remove: cannot remove 'docs/Notes.txt': there is no such entry; did you mean 'docs/notes.txt'?
+remove: cannot remove 'docs': it is not a file
+\end{lstlisting}
+
+\code{rmdir} removes a directory.
+The object isn't a file, and claims nothing that a file has: it removes one entry, and petal stops serving it when the command ends.
+A directory that refuses a removal refuses it here too, since its own \code{Delete\_File} is what removes the entry.
+
 \subsection{URLs Are Things to Read}
 \label{_urls_are_things_to_read}
 
