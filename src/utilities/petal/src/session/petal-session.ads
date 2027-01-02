@@ -272,6 +272,17 @@ package Petal.Session is
    --  Whether Path starts with a scheme in the table of schemes (ADR
    --  0057, section 1).
 
+   procedure Get_Removable
+     (Path      : String;
+      Removable : out Rose.Capabilities.Capability;
+      Found     : out Boolean);
+   --  For an in Common.Removable argument given a word with a scheme in
+   --  the table (ADR 0057, section 8): what the scheme's Get_Removable
+   --  resolves Path to. Removable is its Releasable_Removable cap, which
+   --  is petal's, to release and delete (Petal.Removals) once the command
+   --  has ended. Found is False, with Path_Error saying why, if Path has
+   --  no scheme in the table or the scheme can't resolve it.
+
    procedure Open_Target
      (Path   : String;
       Target : out Rose.Capabilities.Capability;

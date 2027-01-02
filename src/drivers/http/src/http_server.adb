@@ -10,6 +10,7 @@ with Rose.Core.Http_Reader_Client;
 with Rose.Core.Http_Writer_Client;
 
 with Rose.Interfaces.Common.Releasable_Removable;
+with Rose.Interfaces.Common.Releasable_Removable.Client;
 
 with Rose.Interfaces.Files.Scheme.Client;
 with Rose.Interfaces.Files.Scheme.Server;
@@ -66,7 +67,10 @@ package body Http_Server is
 
    Last_Target : Rose.Capabilities.Capability :=
                    Rose.Capabilities.Null_Capability;
-   --  The same for the target cap that the last Open_Target returned.
+   --  The same for the cap that the last Open_Target or Get_Removable
+   --  returned: a target, or a removal (ADR 0057, section 8). Each is
+   --  one http_writer's, so one slot does for both, and the state that
+   --  a new version reads is as it was.
 
    --  The root object, which init gives out for the HTTP_Service role.
 
@@ -143,8 +147,11 @@ package body Http_Server is
       Reference : String)
       return Rose.Interfaces.Common.Releasable_Removable
         .Releasable_Removable_Object'Class;
-   --  Always raises, for now: a URL is removed with a DELETE that
-   --  http_writer sends (ADR 0057, section 8; #1432), which comes next.
+   --  Launch http_writer for a DELETE of Reference (ADR 0057, section 8;
+   --  #1432), and return the removal it serves, whose Remove sends the
+   --  DELETE. Raises for the words that Get_Readable raises for. Nothing
+   --  is kept for the URL: each removal has a service of its own, which
+   --  http_writer holds.
 
    type Scheme_Access is access all Scheme_Object;
 
@@ -410,12 +417,59 @@ package body Http_Server is
       return Rose.Interfaces.Common.Releasable_Removable
         .Releasable_Removable_Object'Class
    is
+      Parsed     : constant Http.URLs.URL := Checked (Item, Reference);
+      Service    : Rose.Capabilities.Capability :=
+        Service_Of (Item, Reference, Parsed);
+      Endpoint   : Rose.Capabilities.Capability;
+      Target     : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+      Removable  : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
    begin
-      raise Constraint_Error with "http: cannot remove " & Reference;
+      Delete (Last_Target);
 
-      --  Never reached: a function needs a return statement.
+      --  The DELETE's process is launched against http's own bank, as a
+      --  PUT's is.
 
-      return Get_Removable (Item, Reference);
+      Endpoint :=
+        Writer_Launcher.Launch_Command (Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Delete (Service);
+         raise Constraint_Error with "http: unable to launch http_writer";
+      end if;
+
+      begin
+         Rose.Core.Http_Writer_Client.Call
+           (Endpoint        => Endpoint,
+            Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
+            Create_Signal   => Create_Signal_Cap,
+            Random_Service  => Random_Cap,
+            Clock_Service   => Clock_Cap,
+            Service         => Service,
+            Host            => Http.URLs.Host_Field (Reference, Parsed),
+            Path            => Http.URLs.Target (Reference, Parsed),
+            Anchors         => Item.Anchors,
+            Delete          => True,
+            Target          => Target,
+            Removable       => Removable);
+      exception
+         when others =>
+            Delete (Endpoint);
+            Delete (Service);
+            raise;
+      end;
+
+      Delete (Endpoint);
+      Delete (Service);
+      Delete (Target);
+
+      if Removable = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error with "http: http_writer gave no removal";
+      end if;
+
+      Last_Target := Removable;
+      return Rose.Interfaces.Common.Releasable_Removable.Client.From_Cap
+        (Removable);
    end Get_Removable;
 
    ----------------
@@ -576,9 +630,11 @@ package body Http_Server is
       return Rose.Interfaces.Streams.Transactional_Rewritable
         .Transactional_Rewritable_Object'Class
    is
-      Endpoint : Rose.Capabilities.Capability;
-      Target   : Rose.Capabilities.Capability :=
-                   Rose.Capabilities.Null_Capability;
+      Endpoint  : Rose.Capabilities.Capability;
+      Target    : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+      Removable : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
    begin
       Delete (Last_Target);
 
@@ -602,7 +658,8 @@ package body Http_Server is
             Host            => To_String (Item.Host_Field),
             Path            => To_String (Item.Target),
             Anchors         => Item.Scheme.Anchors,
-            Target          => Target);
+            Target          => Target,
+            Removable       => Removable);
       exception
          when others =>
             Delete (Endpoint);
@@ -610,6 +667,7 @@ package body Http_Server is
       end;
 
       Delete (Endpoint);
+      Delete (Removable);
 
       if Target = Rose.Capabilities.Null_Capability then
          raise Constraint_Error with "http: http_writer gave no target";

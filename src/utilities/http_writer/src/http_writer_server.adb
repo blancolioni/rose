@@ -6,6 +6,8 @@ with Rose.Invocation;
 with Rose.Server;
 with Rose.System_Calls;
 
+with Rose.Interfaces.Common.Releasable_Removable;
+with Rose.Interfaces.Common.Releasable_Removable.Server;
 with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Server;
@@ -20,6 +22,9 @@ package body Http_Writer_Server is
    use Ada.Streams;
    use Ada.Strings.Unbounded;
 
+   package Removable_Server renames
+     Rose.Interfaces.Common.Releasable_Removable.Server;
+   package Removables renames Rose.Interfaces.Common.Releasable_Removable;
    package Target_Server renames
      Rose.Interfaces.Streams.Transactional_Rewritable.Server;
    package Targets renames
@@ -30,8 +35,8 @@ package body Http_Writer_Server is
      Rose.Interfaces.Streams.Releasable_Writer;
 
    Exit_Bit : constant := 8;
-   --  Releasing the target raises it, so that the process ends at its
-   --  next receive, once the reply to Release has gone.
+   --  Releasing the target or the removal raises it, so that the process
+   --  ends at its next receive, once the reply to Release has gone.
 
    Context : aliased Rose.Server.Server_Context;
 
@@ -62,7 +67,11 @@ package body Http_Writer_Server is
    --  The PUT has failed: close the connection, and raise with Message.
 
    procedure On_Exit_Signal;
-   --  The target was released: end.
+   --  The target or the removal was released: end.
+
+   procedure Signal_Exit;
+   --  Close any connection, and raise the exit signal, so that the
+   --  process ends once the reply to Release has gone.
 
    --  The target, which the command commits.
 
@@ -140,6 +149,41 @@ package body Http_Writer_Server is
 
    The_Writer : aliased Writer_Object;
 
+   --  The removal, for a DELETE (ADR 0057, section 8), which the command
+   --  is given the Removable interface of: petal releases it.
+
+   type Removal_Object is
+     limited new Removable_Server.Releasable_Removable_Interface
+   with null record;
+
+   overriding function Removable_Cap
+     (Item : in out Removal_Object)
+      return Rose.Capabilities.Capability
+   is (Removable_Server.Cap_Of
+         (Context, Item, Removables.Removable_Interface));
+
+   overriding function Resource_Cap
+     (Item : in out Removal_Object)
+      return Rose.Capabilities.Capability
+   is (Removable_Server.Cap_Of
+         (Context, Item, Removables.Resource_Interface));
+
+   overriding function Releasable_Removable_Cap
+     (Item : in out Removal_Object)
+      return Rose.Capabilities.Capability
+   is (Removable_Server.Cap_Of (Context, Item));
+
+   overriding procedure Remove (Item : in out Removal_Object);
+   --  Connect, send a DELETE, and read the response's head. Fails unless
+   --  its status is 2xx. The reasons are short (#2184), and name no
+   --  program, since remove puts its own words before them.
+
+   overriding procedure Release (Item : in out Removal_Object);
+   --  End once the reply has gone. A DELETE that hasn't been sent never
+   --  is.
+
+   The_Removal : aliased Removal_Object;
+
    ------------
    -- Commit --
    ------------
@@ -187,9 +231,14 @@ package body Http_Writer_Server is
       Host          : String;
       Path          : String;
       Anchors       : Rose.Capabilities.Capability;
-      Target        : out Rose.Capabilities.Capability)
+      Delete        : Boolean;
+      Target        : out Rose.Capabilities.Capability;
+      Removable     : out Rose.Capabilities.Capability)
    is
    begin
+      Target := Rose.Capabilities.Null_Capability;
+      Removable := Rose.Capabilities.Null_Capability;
+
       if not Http.Messages.Valid_Host (Host) then
          raise Constraint_Error with "http_writer: not a host: " & Host;
       elsif not Http.Messages.Valid_Target (Path) then
@@ -204,8 +253,13 @@ package body Http_Writer_Server is
       Rose.System_Calls.Use_Capabilities (Create_Signal => Create_Signal);
       Exit_Signal := Rose.System_Calls.Create_Signal_Cap (Exit_Bit);
 
-      Target_Server.Attach (Context, The_Target'Access);
-      Target := The_Target.Transactional_Rewritable_Cap;
+      if Delete then
+         Removable_Server.Attach (Context, The_Removal'Access);
+         Removable := The_Removal.Releasable_Removable_Cap;
+      else
+         Target_Server.Attach (Context, The_Target'Access);
+         Target := The_Target.Transactional_Rewritable_Cap;
+      end if;
    end Create_Server;
 
    ----------
@@ -234,12 +288,9 @@ package body Http_Writer_Server is
 
    overriding procedure Release (Item : in out Target_Object) is
       pragma Unreferenced (Item);
-      Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      Http_Transfer.Disconnect;
       Phase := Idle;
-      Rose.System_Calls.Initialize_Send (Params, Exit_Signal);
-      Rose.System_Calls.Invoke_Capability (Params);
+      Signal_Exit;
    end Release;
 
    -------------
@@ -251,6 +302,49 @@ package body Http_Writer_Server is
    begin
       Writer_Attached := False;
    end Release;
+
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Removal_Object) is
+      pragma Unreferenced (Item);
+   begin
+      Signal_Exit;
+   end Release;
+
+   ------------
+   -- Remove --
+   ------------
+
+   overriding procedure Remove (Item : in out Removal_Object) is
+      pragma Unreferenced (Item);
+      Response : Http.Messages.Head;
+      Ends     : Stream_Element_Offset;
+      Count    : Stream_Element_Offset;
+   begin
+      begin
+         Http_Transfer.Connect;
+         Http_Transfer.Send
+           (Http.Messages.Delete_Request
+              (Http_Transfer.Host_Field, To_String (Path_Text)));
+         Http_Transfer.Read_Head (Response, Ends, Count);
+      exception
+         when E : Http_Transfer.Transfer_Error =>
+            Http_Transfer.Disconnect;
+            raise Constraint_Error with Ada.Exceptions.Exception_Message (E);
+         when others =>
+            Http_Transfer.Disconnect;
+            raise Constraint_Error with "the connection failed";
+      end;
+
+      Http_Transfer.Disconnect;
+
+      if Response.Status not in 200 .. 299 then
+         raise Constraint_Error with
+           "the server answered" & Natural'Image (Response.Status);
+      end if;
+   end Remove;
 
    -------------
    -- Rewrite --
@@ -297,6 +391,18 @@ package body Http_Writer_Server is
       Http_Transfer.Disconnect;
       Phase := Idle;
    end Rollback;
+
+   -----------------
+   -- Signal_Exit --
+   -----------------
+
+   procedure Signal_Exit is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Http_Transfer.Disconnect;
+      Rose.System_Calls.Initialize_Send (Params, Exit_Signal);
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Signal_Exit;
 
    ------------------
    -- Start_Server --

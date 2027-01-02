@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The PUT half of the boot tests' HTTP server (#1431).
+"""The PUT and DELETE half of the boot tests' HTTP server (#1431, #1432).
 
 scripts/http-fixture.sh reads the request line and the head of each
 request with the shell's read, one byte at a time, so the body is still
-on standard input when it runs this for a PUT, with the method, the
-target and the Transfer-Encoding and Content-Length fields as arguments.
-It reads the body, chunked or with a length, and answers:
+on standard input when it runs this for a PUT or a DELETE, with the
+method, the target and the Transfer-Encoding and Content-Length fields
+as arguments. For a PUT it reads the body, chunked or with a length,
+and answers:
 
     /upload/NAME     201 Created, and the body is saved as NAME in
                      $ROSE_PUT_DIR, which scripts/qemu-test-lib.sh sets
@@ -15,6 +16,18 @@ It reads the body, chunked or with a length, and answers:
 A body that ends before its last chunk, as when the client closes the
 connection to drop the PUT (ADR 0057, section 7), saves nothing, as a
 server that writes to a temporary file and moves it into place does.
+
+A DELETE has no body. It answers, as nginx's WebDAV module does:
+
+    /upload/NAME     204 No Content, and NAME is removed from
+                     $ROSE_PUT_DIR, if a PUT saved it; 404 Not Found if
+                     not
+    /forbidden/NAME  403 Forbidden
+    anything else    404 Not Found
+
+Each DELETE is recorded, as a line of the target and the status, in
+$ROSE_PUT_DIR.deletes, so that the boot tests can tell one that was
+sent from one that wasn't.
 """
 
 import os
@@ -64,11 +77,47 @@ def answer(status, reason, text):
     out.flush()
 
 
+def no_content():
+    out = sys.stdout.buffer
+    out.write(b"HTTP/1.1 204 No Content\r\n")
+    out.write(b"Connection: close\r\n\r\n")
+    out.flush()
+
+
+def delete(target):
+    put_dir = os.environ.get("ROSE_PUT_DIR")
+    status = 404
+    if target.startswith("/upload/"):
+        name = os.path.basename(target)
+        path = os.path.join(put_dir, name) if name and put_dir else None
+        if path and os.path.isfile(path):
+            os.remove(path)
+            status = 204
+    elif target.startswith("/forbidden/"):
+        status = 403
+
+    if put_dir:
+        with open(put_dir + ".deletes", "a") as log:
+            log.write("%s %d\n" % (target, status))
+
+    if status == 204:
+        no_content()
+    elif status == 403:
+        answer(403, "Forbidden", "forbidden")
+    else:
+        answer(404, "Not Found", "not found")
+
+
 def main():
-    target = sys.argv[1]
-    encoding = sys.argv[2].lower() if len(sys.argv) > 2 else ""
-    length = sys.argv[3] if len(sys.argv) > 3 else ""
+    method = sys.argv[1]
+    target = sys.argv[2]
+    encoding = sys.argv[3].lower() if len(sys.argv) > 3 else ""
+    length = sys.argv[4] if len(sys.argv) > 4 else ""
     stream = sys.stdin.buffer
+
+    if method == "DELETE":
+        delete(target)
+        return
 
     if encoding == "chunked":
         body = read_chunked(stream)

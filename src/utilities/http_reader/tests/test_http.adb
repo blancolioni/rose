@@ -26,6 +26,7 @@ procedure Test_Http is
    function Parse (Text : String) return Head;
    --  The head at the start of Text, which must hold a whole one.
 
+   procedure Test_Delete;
    procedure Test_Head_End;
    procedure Test_Parse;
    procedure Test_Put;
@@ -73,6 +74,24 @@ procedure Test_Http is
       end if;
       return Parse_Head (Bytes (Bytes'First .. Ends));
    end Parse;
+
+   -----------------
+   -- Test_Delete --
+   -----------------
+
+   procedure Test_Delete is
+   begin
+      Check ("the delete request",
+             Delete_Request ("example.org", "/upload/notes.txt") =
+               "DELETE /upload/notes.txt HTTP/1.1" & CRLF
+             & "Host: example.org" & CRLF
+             & "Connection: close" & CRLF & CRLF);
+      Check ("a delete request with a port and a query",
+             Delete_Request ("example.org:8080", "/a?b=c") =
+               "DELETE /a?b=c HTTP/1.1" & CRLF
+             & "Host: example.org:8080" & CRLF
+             & "Connection: close" & CRLF & CRLF);
+   end Test_Delete;
 
    -------------------
    -- Test_Head_End --
@@ -260,6 +279,7 @@ procedure Test_Http is
 begin
    Test_Request;
    Test_Put;
+   Test_Delete;
    Test_Head_End;
    Test_Parse;
 

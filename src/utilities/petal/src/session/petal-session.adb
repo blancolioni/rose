@@ -19,6 +19,7 @@ with Rose.Packages.Versions;
 with Rose.Words;
 
 with Rose.Interfaces.Archives.Archive.Client;
+with Rose.Interfaces.Common.Releasable_Removable;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.Directory_Names_Admin.Client;
@@ -1740,6 +1741,42 @@ package body Petal.Session is
 
       return 0;
    end Find_Scheme;
+
+   -------------------
+   -- Get_Removable --
+   -------------------
+
+   procedure Get_Removable
+     (Path      : String;
+      Removable : out Rose.Capabilities.Capability;
+      Found     : out Boolean)
+   is
+      Scheme : constant Natural := Find_Scheme (Path);
+   begin
+      Removable := Rose.Capabilities.Null_Capability;
+      Found := False;
+
+      if Scheme = 0 then
+         Set_Error ("'" & Path & "': petal has no scheme for it");
+         return;
+      end if;
+
+      --  The scheme's cap is given the whole word (ADR 0057, section 1).
+      --  A URL's errors come when the command removes it, since resolving
+      --  it doesn't wait for the far end (section 8).
+
+      declare
+         Result : Rose.Interfaces.Common.Releasable_Removable
+           .Releasable_Removable_Object'Class :=
+             Schemes (Scheme).Client.Get_Removable (Path);
+      begin
+         Removable := Result.Releasable_Removable_Cap;
+         Found := True;
+      end;
+   exception
+      when Invocation_Error =>
+         Set_Error ("'" & Path & "': cannot be resolved");
+   end Get_Removable;
 
    --------------
    -- Grant_Of --

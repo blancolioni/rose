@@ -10,6 +10,11 @@ package Petal.Removals is
    --  petal's grant of the directory and the entry's name, and nothing
    --  else: it isn't a file, and claims nothing that a file has.
    --
+   --  For a URL, it gives what the URL's scheme resolves the word to,
+   --  which the scheme's process serves: http's is a DELETE that an
+   --  http_writer sends. Petal holds it, and gives the command only its
+   --  Removable interface.
+   --
    --  A removal lasts until the command it was bound for has ended.
 
    Max_Removals : constant := 4;
@@ -20,11 +25,12 @@ package Petal.Removals is
       Found     : out Boolean);
    --  A removal of the file at Path, whose directory is found as an in
    --  Writable_Directory argument's is, and whose name is found in it
-   --  exactly (#2029). Removable is the cap of its Removable interface,
-   --  which the server deletes when it stops serving it, so petal never
-   --  deletes it. Found is False, with Error saying why, if there is no
-   --  such entry, if it isn't a file, or if the directory can't be
-   --  changed.
+   --  exactly (#2029), or, if Path starts with a scheme in petal's table,
+   --  the removal that the scheme makes for it. Removable is the cap of
+   --  its Removable interface, which Discard_All deletes, so the caller
+   --  never does. Found is False, with Error saying why, if there is no
+   --  such entry, if it isn't a file, if the directory can't be changed,
+   --  or if the scheme can't resolve the URL.
 
    function Error return String;
    --  Why the last Find found nothing.
@@ -35,7 +41,8 @@ package Petal.Removals is
 
    procedure Discard_All;
    --  Stop serving the removals that Find has made, so that a Remove that
-   --  still comes fails, once the command they were bound for has ended.
+   --  still comes fails, and release the URLs' removals, once the command
+   --  they were bound for has ended.
    --  It is called before Petal.Session.Release_Files, which deletes the
    --  grants that they hold.
 

@@ -1,22 +1,30 @@
 command Rose.Core.Http_Writer
   : Caps.Create_Endpoint, Caps.Create_Signal, Entropy.Random_Service,
     Time.Clock_Service
-  with Summary     => "Write one HTTP PUT.",
+  with Summary     => "Write one HTTP PUT, or send one DELETE.",
        Description => """
           Http_Writer writes a URL for the http scheme (ADR 0057, section
-          7; #1431). The http process launches it for each target opened
-          on a URL, with a service for the URL's host and port, and gives
-          the target it serves to whoever opened it, as Http_Reader's
-          reader.
-          Rewrite connects to Service and sends PUT PATH with the fields
-          Host, Transfer-Encoding: chunked, Content-Type:
+          7; #1431), or removes it (section 8; #1432). The http process
+          launches it for each target opened on a URL, and for each URL
+          that a scheme's Get_Removable resolves, with a service for the
+          URL's host and port, and gives what it serves to whoever asked,
+          as Http_Reader's reader.
+          Without Delete it serves Target, and Removable is null. Rewrite
+          connects to Service and sends PUT PATH with the fields Host,
+          Transfer-Encoding: chunked, Content-Type:
           application/octet-stream and Connection: close, and returns a
           writer; each write is sent as one chunk. Commit sends the final
           empty chunk, and fails unless the status is 2xx. Rollback, or
           Release before a commit, closes the connection without the
           final chunk, so the server never has the end of the body. A
           committed target can be rewritten: that is another PUT.
-          Releasing the target ends Http_Writer.
+          With Delete it serves Removable, and Target is null. Remove
+          connects to Service, sends DELETE PATH with the fields Host and
+          Connection: close, and fails unless the status is 2xx. Each
+          Remove is a request of its own. Release before a Remove sends
+          nothing; there is no rollback, since the server may have acted
+          on a request once it has gone.
+          Releasing what it serves ends Http_Writer.
           Given Anchors, it speaks https (ADR 0071), as Http_Reader does,
           with the same code.
           """,
@@ -31,6 +39,13 @@ is
      with Help => "the request target: the URL's path and query";
    Anchors : in Streams.Readable := null
      with Help => "the PEM certificates that https trusts; null for http";
+   Delete : in Boolean := False
+     with Help => "serve a removal, which sends a DELETE, and not a"
+                  & " target";
    Target : out Streams.Transactional_Rewritable
-     with Help => "the target; releasing it ends the transfer";
+     with Help => "the target, without Delete; releasing it ends the"
+                  & " transfer";
+   Removable : out Common.Releasable_Removable
+     with Help => "the removal, with Delete; releasing it ends"
+                  & " Http_Writer";
 end Rose.Core.Http_Writer;

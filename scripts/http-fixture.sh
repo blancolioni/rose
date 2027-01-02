@@ -25,7 +25,8 @@
 #
 # A PUT (#1431) goes to http-put-fixture.py, which reads its body, saves
 # it for /upload/NAME, and answers. The shell's read takes a byte at a
-# time from the connection, so the body is still there for it.
+# time from the connection, so the body is still there for it. A DELETE
+# (#1432) goes there too, and removes what a PUT saved.
 #
 # The self tests' Network http test checks what it reads against these.
 
@@ -56,9 +57,9 @@ while read -r line; do
     esac
 done
 
-if [ "$method" = PUT ]; then
+if [ "$method" = PUT ] || [ "$method" = DELETE ]; then
     exec python3 "$(dirname "$0")/http-put-fixture.py" \
-        "$target" "$encoding" "$length"
+        "$method" "$target" "$encoding" "$length"
 fi
 
 case "$target" in
