@@ -32,6 +32,10 @@ package Restore.Checkpoints is
    function Restored_Process_Count return Natural;
    --  The number of processes that Restore brought back.
 
+   function Saved_Table_Version return Rose.Words.Word_32;
+   --  The kernel table version of the checkpoint that Restore last read,
+   --  or 0 if it has read none.
+
    procedure Get_Restored_Name
      (Index : Positive;
       Name  : out String;

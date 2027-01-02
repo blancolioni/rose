@@ -123,6 +123,10 @@ package body Restore.Checkpoints is
    --  for the processes in the checkpoint's kernel tables and no more
    --  (#1467).
 
+   Saved_Version : Rose.Words.Word_32 := 0;
+   --  The kernel table version of the checkpoint last read
+   --  (Saved_Table_Version).
+
    function Find_Restored (Oid : Rose.Words.Word_64) return Natural;
    --  The index in Restored of the process Oid, or zero.
 
@@ -703,6 +707,7 @@ package body Restore.Checkpoints is
       Boot_Pages := Natural (Kernel_Header.Boot_Endpoint_Page_Count);
       Boot_Count := Natural (Kernel_Header.Boot_Endpoint_Count);
       Table_Version := Kernel_Header.Version;
+      Saved_Version := Table_Version;
       Saved_Tick := Kernel_Header.Saved_Tick;
 
       --  The table of restored processes is in the heap, with room for
@@ -1358,6 +1363,13 @@ package body Restore.Checkpoints is
    ----------------------------
 
    function Restored_Process_Count return Natural is (Restored_Count);
+
+   -------------------------
+   -- Saved_Table_Version --
+   -------------------------
+
+   function Saved_Table_Version return Rose.Words.Word_32 is
+     (Saved_Version);
 
    ----------------------
    -- Resume_Processes --

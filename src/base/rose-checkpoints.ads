@@ -43,6 +43,10 @@ package Rose.Checkpoints is
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
    Kernel_Table_Version        : constant := 20;
    Oldest_Kernel_Table_Version : constant := 16;
+   Member_Kernel_Table_Version : constant := 19;
+   --  The first version with member sets (ADR 0075). The processes of an
+   --  older checkpoint were built before members, and their clients bind
+   --  only by position, which no server or kernel answers since #2206.
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
    --  of a capability's header, version 6 the derivation records
