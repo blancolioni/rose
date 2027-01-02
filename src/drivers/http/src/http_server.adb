@@ -9,6 +9,8 @@ with Rose.Words;
 with Rose.Core.Http_Reader_Client;
 with Rose.Core.Http_Writer_Client;
 
+with Rose.Interfaces.Common.Releasable_Removable;
+
 with Rose.Interfaces.Files.Scheme.Client;
 with Rose.Interfaces.Files.Scheme.Server;
 with Rose.Interfaces.Network.Http.Server;
@@ -135,6 +137,14 @@ package body Http_Server is
    --  The writable URL object for Reference (ADR 0057, section 7), which
    --  is made the first time that this scheme is asked for it. Raises for
    --  the words that Get_Readable raises for.
+
+   overriding function Get_Removable
+     (Item      : in out Scheme_Object;
+      Reference : String)
+      return Rose.Interfaces.Common.Releasable_Removable
+        .Releasable_Removable_Object'Class;
+   --  Always raises, for now: a URL is removed with a DELETE that
+   --  http_writer sends (ADR 0057, section 8; #1432), which comes next.
 
    type Scheme_Access is access all Scheme_Object;
 
@@ -389,6 +399,24 @@ package body Http_Server is
       return Rose.Interfaces.Streams.Readable.Client.From_Cap
         (URL.Readable_Cap);
    end Get_Readable;
+
+   -------------------
+   -- Get_Removable --
+   -------------------
+
+   overriding function Get_Removable
+     (Item      : in out Scheme_Object;
+      Reference : String)
+      return Rose.Interfaces.Common.Releasable_Removable
+        .Releasable_Removable_Object'Class
+   is
+   begin
+      raise Constraint_Error with "http: cannot remove " & Reference;
+
+      --  Never reached: a function needs a return statement.
+
+      return Get_Removable (Item, Reference);
+   end Get_Removable;
 
    ----------------
    -- Get_Scheme --

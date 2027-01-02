@@ -980,6 +980,25 @@ package body Rose.Host.Files is
            with "cannot write '" & Name & "'";
    end Open;
 
+   ----------
+   -- Open --
+   ----------
+
+   procedure Open
+     (Item : in out Removable;
+      Name : String)
+   is
+   begin
+      if not Ada.Directories.Exists (Name) then
+         raise Rose.Command_Line.Command_Failed
+           with "cannot remove '" & Name & "': there is no such entry";
+      elsif Kind_Of (Name) /= Ordinary_File then
+         raise Rose.Command_Line.Command_Failed
+           with "cannot remove '" & Name & "': it is not a file";
+      end if;
+      Item.Path := To_Unbounded_String (Name);
+   end Open;
+
    -----------------
    -- Open_Reader --
    -----------------
@@ -1028,6 +1047,28 @@ package body Rose.Host.Files is
    begin
       Discard_Version (Item);
    end Release;
+
+   -------------------
+   -- Removable_Cap --
+   -------------------
+
+   overriding function Removable_Cap
+     (Item : in out Removable)
+      return Rose.Capabilities.Capability
+   is (Cap_Of (Item.Path));
+
+   ------------
+   -- Remove --
+   ------------
+
+   overriding procedure Remove (Item : in out Removable) is
+      Path : constant String := To_String (Item.Path);
+   begin
+      Ada.Directories.Delete_File (Path);
+   exception
+      when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error =>
+         Fail ("cannot delete " & Path);
+   end Remove;
 
    ------------
    -- Rename --

@@ -43,7 +43,7 @@ needs-echo hello from the user's needs
 florist list
 sudo packages florist list
 echo == florist-user-deleted
-remove rose-core-package-needs-test-1-1.0.0.zip //home/packages
+remove //home/packages/rose-core-package-needs-test-1-1.0.0.zip
 florist list
 echo == florist-user-remove
 florist remove package_test

@@ -1,15 +1,16 @@
 command Rose.Core.Remove : Streams.Standard_Error
-  with Summary     => "Remove a file from a directory.",
+  with Summary     => "Remove a file, or what a URL names.",
        Description => """
-          Remove removes the file NAME from DIRECTORY, which is home if it
-          is not given, and ends the file's process. Anything that still
-          holds the file finds that it has gone. It fails if NAME is not a
-          file; rmdir removes a directory. The command is live: the file
-          is removed as it runs (ADR 0026).
+          Remove removes TARGET. Given a path, it removes the file there
+          and ends the file's process: anything that still holds the file
+          finds that it has gone. Petal refuses a path that names no
+          entry, or an entry that isn't a file; rmdir removes a
+          directory. Given a URL, it asks the server to remove what the
+          URL names (ADR 0057, section 8), and fails unless the server
+          says it has. The command is live: TARGET is removed as it runs
+          (ADR 0026).
           """
 is
-   Name : String
-     with Help => "the file to remove";
-   Directory : in Files.Writable_Directory
-     with Help => "the directory that holds it";
+   Target : in Common.Removable
+     with Help => "the path of the file, or the URL, to remove";
 end Rose.Core.Remove;

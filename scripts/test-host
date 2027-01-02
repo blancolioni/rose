@@ -180,6 +180,13 @@ check "remove: a directory isn't a file" \
   "1 remove: cannot remove 'sub': it is not a file" "$code $err"
 run remove d.txt
 check "remove" "0 a.txt b.txt sub " "$code $(entries)"
+run remove d.txt
+check "remove: no such entry" \
+  "1 remove: cannot remove 'd.txt': there is no such entry" "$code $err"
+echo x > "$WORK/sub/e.txt"
+run remove sub/e.txt
+check "remove takes a path" "0 inner " \
+  "$code $(cd "$WORK/sub" && ls -A | tr '\n' ' ')"
 
 # date: the host's clock.
 

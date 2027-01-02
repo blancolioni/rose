@@ -5,6 +5,8 @@
 # (idle#133). The types are in src/library/host; each has an Open that
 # binds an argument, from the text the user gave, or "".
 
+Common.Removable                   Rose.Host.Files.Removable
+
 Files.Directory                    Rose.Host.Files.Directory
 Files.Fixed_Directory              Rose.Host.Files.Directory
 Files.Writable_Directory           Rose.Host.Files.Directory

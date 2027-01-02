@@ -1984,6 +1984,30 @@ in_section "'pipelines' is not a directory$" \
 in_section "^view.zip " \
     || { show_section; fail "a copy of a view did not take the file's name"; }
 
+# remove-path (ADR 0057, section 8; #1432): remove takes a path, which
+# petal resolves to an object of its own that removes the file from its
+# directory. Petal refuses a path that names no entry, with a hint of
+# the name's case, or that names a directory; a path from //home works
+# as one from the current directory does, and the directory can then be
+# removed, since it is empty.
+
+check_section remove-path 90
+in_section "^kept.txt$" \
+    || { show_section; fail "remove by a path did not keep the other file"; }
+if in_section "^gone.txt$"; then
+    show_section; fail "remove by a path did not remove the file"
+fi
+in_section "cannot remove 'remove-dir/gone.txt': there is no such entry$" \
+    || { show_section; fail "remove of a missing file was not refused"; }
+in_section "cannot remove 'remove-dir/Kept.txt': there is no such entry; did you mean 'remove-dir/kept.txt'?" \
+    || { show_section; fail "remove of a name in the wrong case gave no hint"; }
+in_section "cannot remove 'remove-dir': it is not a file" \
+    && in_section "cannot remove 'remove-dir/': it is not a file" \
+    || { show_section; fail "remove of a directory was not refused"; }
+if in_section "^remove-dir$"; then
+    show_section; fail "remove from //home did not empty the directory for rmdir"
+fi
+
 # tail (#1281): the last two lines of an installed file, read through
 # the file server's Text.Lines from Line_Count back.
 

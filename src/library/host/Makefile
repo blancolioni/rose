@@ -6,7 +6,7 @@ include $(ROOT)/mk/common.mk
 # only its object type, since a host program has no caps.
 
 HOST_INTERFACES= \
-	common-resource common-transactional common-tree \
+	common-removable common-resource common-transactional common-tree \
 	files-directory files-fixed_directory files-writable_directory \
 	files-file files-writable_file files-transactional_writable_file \
 	streams-readable streams-reader streams-writer \
