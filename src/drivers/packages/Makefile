@@ -17,11 +17,22 @@ all: packages
 # release keys in keys/, the current one and the next. A build that
 # isn't a release (RELEASE=yes) also trusts its own test key, which the
 # top-level Makefile makes first; a release trusts the keys in keys/
-# alone.
+# alone. A nightly build (NIGHTLY=yes) trusts the nightly key as well,
+# NIGHTLY_KEY, whose packages its florist installs from rose-nightly
+# (ADR 0077, section 7; #2087); a path that isn't absolute is from the
+# top of the tree, as the top-level Makefile takes it.
 
 RELEASE_KEYS = $(sort $(wildcard $(ROOT)/keys/*.public))
+NIGHTLY_PUBLIC = $(if $(filter /%,$(NIGHTLY_KEY)),$(NIGHTLY_KEY),\
+    $(ROOT)/$(NIGHTLY_KEY))
 ifeq ($(RELEASE),yes)
 PACKAGE_KEYS ?= $(RELEASE_KEYS)
+else ifeq ($(NIGHTLY),yes)
+ifeq ($(strip $(NIGHTLY_KEY)),)
+$(error a nightly build's packages server trusts the nightly key: NIGHTLY_KEY names its public file)
+endif
+PACKAGE_KEYS ?= $(ROOT)/build/package-keys/test.public \
+    $(NIGHTLY_PUBLIC) $(RELEASE_KEYS)
 else
 PACKAGE_KEYS ?= $(ROOT)/build/package-keys/test.public $(RELEASE_KEYS)
 endif
