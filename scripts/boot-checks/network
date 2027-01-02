@@ -20,6 +20,12 @@ echo == url-put-into
 copy hello.txt http://10.0.2.100/upload/
 echo == url-put-refused
 copy hello.txt http://10.0.2.100/forbidden/notes.txt
+echo == url-delete
+copy hello.txt http://10.0.2.100/upload/gone.txt
+remove http://10.0.2.100/upload/gone.txt
+remove http://10.0.2.100/upload/gone.txt
+remove http://10.0.2.100/forbidden/notes.txt
+remove http://nothing.invalid/notes.txt
 echo == https-good
 with resolver-service=fixed_resolver https_get //library/rose/core/tests/1/tls-fixture-ca.pem https://good.test/hello.txt
 echo == https-expired

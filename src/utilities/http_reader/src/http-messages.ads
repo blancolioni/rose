@@ -31,6 +31,11 @@ package Http.Messages is
    --  application/octet-stream and Connection: close. The body follows
    --  it in chunks.
 
+   function Delete_Request (Host : String; Target : String) return String
+     with Pre => Valid_Host (Host) and then Valid_Target (Target);
+   --  A DELETE request for Target (ADR 0057, section 8), with the fields
+   --  Host and Connection: close. It has no body.
+
    function Chunk_Head (Length : Stream_Element_Count) return String
      with Pre => Length > 0;
    --  The line before a chunk of Length elements: its length in hex, and

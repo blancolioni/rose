@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Common.Releasable_Removable;
+with Rose.Interfaces.Common.Releasable_Removable.Client;
 with Rose.Interfaces.Common.Releasable_Removable.Server;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.Writable_Directory;
@@ -21,6 +22,8 @@ package body Petal.Removals is
    package Removable_Server renames
      Rose.Interfaces.Common.Releasable_Removable.Server;
    package Removables renames Rose.Interfaces.Common.Releasable_Removable;
+   package Removable_Clients renames
+     Rose.Interfaces.Common.Releasable_Removable.Client;
    package Directory_Clients renames
      Rose.Interfaces.Files.Writable_Directory.Client;
    package Writable_Directory renames
@@ -74,6 +77,26 @@ package body Petal.Removals is
    Removals : array (1 .. Max_Removals) of aliased Removal_Object;
    Count    : Natural := 0;
 
+   URL_Removals : array (1 .. Max_Removals)
+     of Removable_Clients.Releasable_Removable_Client;
+   URL_Count    : Natural := 0;
+   --  The removals that schemes have made for URLs, each served by an
+   --  http_writer of its own (ADR 0057, section 8). Their caps are
+   --  petal's, from the schemes' replies: Discard_All releases each,
+   --  which ends its http_writer, and then closes its client.
+
+   procedure Find_Path
+     (Path      : String;
+      Removable : out Rose.Capabilities.Capability;
+      Found     : out Boolean);
+   --  Find for a path: a removal that petal serves.
+
+   procedure Find_URL
+     (Path      : String;
+      Removable : out Rose.Capabilities.Capability;
+      Found     : out Boolean);
+   --  Find for a word with a scheme: the removal that the scheme makes.
+
    Last_Error : Unbounded_String;
 
    function Reason_Of
@@ -96,6 +119,20 @@ package body Petal.Removals is
          Removals (Index).Name := Null_Unbounded_String;
       end loop;
       Count := 0;
+
+      for Index in 1 .. URL_Count loop
+         begin
+            URL_Removals (Index).Release;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+
+               --  Its http_writer has gone: there is nothing to end.
+
+               null;
+         end;
+         Removable_Clients.Close (URL_Removals (Index));
+      end loop;
+      URL_Count := 0;
    end Discard_All;
 
    -----------
@@ -109,6 +146,23 @@ package body Petal.Removals is
    ----------
 
    procedure Find
+     (Path      : String;
+      Removable : out Rose.Capabilities.Capability;
+      Found     : out Boolean)
+   is
+   begin
+      if Petal.Session.Has_Scheme (Path) then
+         Find_URL (Path, Removable, Found);
+      else
+         Find_Path (Path, Removable, Found);
+      end if;
+   end Find;
+
+   ---------------
+   -- Find_Path --
+   ---------------
+
+   procedure Find_Path
      (Path      : String;
       Removable : out Rose.Capabilities.Capability;
       Found     : out Boolean)
@@ -200,13 +254,58 @@ package body Petal.Removals is
                 (Petal.Session.With_Reason
                    ("cannot remove '" & Path & "'", E));
       end;
-   end Find;
+   end Find_Path;
+
+   --------------
+   -- Find_URL --
+   --------------
+
+   procedure Find_URL
+     (Path      : String;
+      Removable : out Rose.Capabilities.Capability;
+      Found     : out Boolean)
+   is
+      Cap      : Rose.Capabilities.Capability;
+      Resolved : Boolean;
+   begin
+      Removable := Rose.Capabilities.Null_Capability;
+      Found := False;
+
+      if URL_Count = Max_Removals then
+         Last_Error :=
+           To_Unbounded_String
+             ("cannot remove '" & Path & "': too many URLs to remove at"
+              & " once");
+         return;
+      end if;
+
+      --  The scheme resolves the host, so a host that doesn't resolve
+      --  fails here, before the command runs. Nothing is asked of the
+      --  far end until the command's Remove, so a URL that names nothing
+      --  fails then, with the server's status.
+
+      Petal.Session.Get_Removable (Path, Cap, Resolved);
+      if not Resolved then
+         Last_Error := To_Unbounded_String (Petal.Session.Path_Error);
+         return;
+      end if;
+
+      Removable_Clients.Open (URL_Removals (URL_Count + 1), Cap);
+      URL_Count := URL_Count + 1;
+      Removable := URL_Removals (URL_Count).Removable_Cap;
+      Found := True;
+   exception
+      when E : Rose.Interfaces.Objects.Invocation_Error =>
+         Last_Error :=
+           To_Unbounded_String
+             (Petal.Session.With_Reason ("cannot remove '" & Path & "'", E));
+   end Find_URL;
 
    ----------
    -- Held --
    ----------
 
-   function Held return Boolean is (Count > 0);
+   function Held return Boolean is (Count > 0 or else URL_Count > 0);
 
    -------------------------
    -- Open_Removal_Client --

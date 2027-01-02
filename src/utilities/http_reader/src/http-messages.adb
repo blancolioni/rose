@@ -46,6 +46,19 @@ package body Http.Messages is
       return Text (First .. Text'Last) & CR & LF;
    end Chunk_Head;
 
+   --------------------
+   -- Delete_Request --
+   --------------------
+
+   function Delete_Request (Host : String; Target : String) return String is
+      CRLF : constant String := CR & LF;
+   begin
+      return "DELETE " & Target & " HTTP/1.1" & CRLF
+        & "Host: " & Host & CRLF
+        & "Connection: close" & CRLF
+        & CRLF;
+   end Delete_Request;
+
    -------------------------
    -- Equal_Ignoring_Case --
    -------------------------

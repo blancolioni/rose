@@ -2530,22 +2530,19 @@ package body Petal.Command_Launch is
                elsif Is_Removable (Item, Argument) then
 
                   --  A path: an object of petal's, whose Remove deletes
-                  --  the file from its directory (ADR 0057, section 8).
-                  --  Petal refuses a path that names nothing to remove,
-                  --  since it has the word to name.
+                  --  the file from its directory; a URL: what its scheme
+                  --  resolves it to, whose Remove sends a DELETE (ADR
+                  --  0057, section 8). Petal refuses a path that names
+                  --  nothing to remove, since it has the word to name.
 
-                  if Petal.Session.Has_Scheme (Text) then
-                     Fail ("'" & Text & "': petal cannot remove a URL yet");
-                  else
-                     declare
-                        Found : Boolean;
-                     begin
-                        Petal.Removals.Find (Text, Value.Cap, Found);
-                        if not Found then
-                           Fail (Petal.Removals.Error);
-                        end if;
-                     end;
-                  end if;
+                  declare
+                     Found : Boolean;
+                  begin
+                     Petal.Removals.Find (Text, Value.Cap, Found);
+                     if not Found then
+                        Fail (Petal.Removals.Error);
+                     end if;
+                  end;
                elsif Is_Interpreter_Argument (Item, Argument) then
 
                   --  The command that serves the interpreter is launched

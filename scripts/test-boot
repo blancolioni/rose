@@ -2366,6 +2366,29 @@ if [ "$NETWORK_CARD" != none ]; then
     in_section "http_writer: the server answered" \
         || { show_section; fail "a 403 to a PUT did not fail the copy"; }
 
+    # remove sends a DELETE for a URL (ADR 0057, section 8; #1432), from
+    # an http_writer that http launches when petal resolves the word.
+    # The fixture records each DELETE, with its status, in put.deletes,
+    # and removes what a PUT saved: so the first remove of what was just
+    # put gets a 204, and the second a 404, which fails the command, as
+    # the 403 to a DELETE in /forbidden/ does. The reasons are short
+    # enough for i686 (#2184). A host that doesn't resolve is refused by
+    # petal, before the command runs.
+    echo "Removing a URL"
+    check_section url-delete 60
+    [ "$(cat "$WORK/put.deletes" 2>/dev/null)" = "/upload/gone.txt 204
+/upload/gone.txt 404
+/forbidden/notes.txt 403" ] \
+        || { show_section; cat "$WORK/put.deletes" 2>/dev/null; fail "remove did not send the DELETEs"; }
+    [ ! -e "$WORK/put/gone.txt" ] \
+        || { show_section; fail "a DELETE left what was put"; }
+    in_section "cannot remove it: the server answered 404" \
+        || { show_section; fail "a 404 to a DELETE did not fail the remove"; }
+    in_section "cannot remove it: the server answered 403" \
+        || { show_section; fail "a 403 to a DELETE did not fail the remove"; }
+    in_section "'http://nothing.invalid/notes.txt': cannot be resolved" \
+        || { show_section; fail "petal did not refuse a URL whose host doesn't resolve"; }
+
     # A transfer over https (ADR 0071; #1867). QEMU's fixture at
     # 10.0.2.100 port 443 (scripts/https-fixture.py) speaks TLS 1.3, and
     # gives a certificate for the name the client asks for: good.test's,

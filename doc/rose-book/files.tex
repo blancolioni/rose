@@ -277,11 +277,12 @@ A directory that refuses a removal refuses it here too, since its own \code{Dele
 A word with a scheme, such as \code{http://example.org/notes}, is a URL (\adr{0057}).
 Petal keeps a table of scheme caps next to its table of named directories, and asks the cap for the whole word, scheme included.
 The cap resolves it to a \code{Streams.Readable}, something that readers can be opened on, and not to a file: a URL has no size, can't be listed, and is written only as a whole.
-So petal accepts a URL only where something is read, or written as a whole:
+So petal accepts a URL only where something is read, written as a whole, or removed:
 
 \begin{itemize}
 \item for an \code{in Streams.Reader} argument, such as \code{copy}'s source or \code{cat}'s input, petal opens a reader on it, and releases the reader when the command ends, as it does for a file;
 \item for an \code{in Streams.Transactional\_Rewritable} argument, such as \code{copy}'s target, petal opens a target on it, and releases the target when the command ends (see below);
+\item for an \code{in Common.Removable} argument, such as \code{remove}'s, petal asks the scheme for something that removes it, and releases that when the command ends (see below);
 \item anywhere else, for a file or directory argument, for \code{cd} or for \code{>}, the word is refused:
 \end{itemize}
 
@@ -319,6 +320,19 @@ Each target is a PUT in an \code{http\_writer} process of its own.
 A \code{copy} that fails, or a target released before its commit, closes the connection without the last chunk, so the server sees a body cut short, which it should discard.
 A PUT can't be taken back: once the server has answered, the body is there.
 An \code{https} target checks the server as a reader does.
+
+A URL is removed with a DELETE (\adr{0057}, section 8, \issue{1432}).
+For \code{remove}'s argument, petal asks the scheme for the URL with \code{Get\_Removable}, as it finds a file for a path (see Section~\ref{_removing_by_path}):
+
+\begin{lstlisting}
+remove http://example.org/upload/notes.txt
+\end{lstlisting}
+
+The scheme resolves the host at once, so a host that doesn't resolve fails in petal, and launches an \code{http\_writer} that holds the URL.
+The command's \code{Remove} connects, sends \code{DELETE}, and fails unless the status is 2xx, so removing what isn't there fails, with the status: \code{cannot remove it: the server answered 404}.
+Each \code{Remove} is a request of its own, and there is no taking one back: once it has gone, the server may have acted on it.
+What the server does with a DELETE is its own choice.
+A URL that ends in \code{/} is removed as it is written, since \code{remove} has no source to name a file after.
 
 Petal's \code{https} scheme is made in the same way, with trust anchors as well: the Mozilla root bundle, which the install puts in \code{//library/rose/core/roots.pem} (\adr{0071}, section 3, \issue{1866}).
 There is no system-wide store of roots: a scheme trusts the anchors it was made with, and a program that makes one from a bundle of one certificate trusts only that one.

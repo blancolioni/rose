@@ -11,8 +11,10 @@ package Http_Server is
    --  each a Streams.Readable whose readers are transfers in http_reader
    --  processes (section 4), and those that their Get_Writable makes,
    --  each a Streams.Writable whose targets are PUTs in http_writer
-   --  processes (section 7). A new version of the program can take over
-   --  from a running one (ADR 0032, #1094), with every scheme and URL.
+   --  processes (section 7), and the removals that their Get_Removable
+   --  launches http_writer for, each a DELETE (section 8). A new version
+   --  of the program can take over from a running one (ADR 0032, #1094),
+   --  with every scheme and URL.
 
    procedure Write_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;

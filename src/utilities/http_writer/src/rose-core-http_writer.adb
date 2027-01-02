@@ -10,15 +10,18 @@ procedure Rose.Core.Http_Writer
    Path           : String;
    Anchors        : in out
      Rose.Interfaces.Streams.Readable.Readable_Object'Class;
-   Target         : out Rose.Capabilities.Capability)
+   Delete         : Boolean := False;
+   Target         : out Rose.Capabilities.Capability;
+   Removable      : out Rose.Capabilities.Capability)
 is
    pragma Unreferenced (Random_Service, Clock_Service);
 begin
    --  The roles' caps are opened by the generated main, as Rose.Random's
    --  service and Rose.Clock's clock, which https uses.
-   --  The launch call completes with the target's cap, and then the
-   --  generated main runs Http_Writer_Server.Start_Server, which ends
-   --  the process when the target is released.
+   --  The launch call completes with the target's cap, or with the
+   --  removal's for a DELETE, and then the generated main runs
+   --  Http_Writer_Server.Start_Server, which ends the process when what
+   --  it serves is released.
 
    Http_Writer_Server.Create_Server
      (Create_Signal => Create_Signal.Cap_Cap,
@@ -26,5 +29,7 @@ begin
       Host          => Host,
       Path          => Path,
       Anchors       => Anchors.Readable_Cap,
-      Target        => Target);
+      Delete        => Delete,
+      Target        => Target,
+      Removable     => Removable);
 end Rose.Core.Http_Writer;
