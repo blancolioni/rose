@@ -18,6 +18,7 @@
 --  (#829), and init then restarts into the new set.  If anything stops
 --  it before the set is written, hd0 still boots its old set.
 
+with Rose.Checkpoints;
 with Rose.Invocation;
 with Rose.System_Calls;
 with Rose.Words;
@@ -31,11 +32,13 @@ with Restore.Ask;
 with Restore.Boot_Disk;
 with Restore.Boot_Sets;
 with Restore.Checkpoint_Log;
+with Restore.Checkpoints;
 with Restore.Command_Line;
 with Restore.Installer;
 with Restore.Start;
 
 procedure Restore.Install_Driver is
+   use type Rose.Words.Word_32;
    use type Rose.Words.Word_64;
    Checkpoint : Rose.Words.Word_64;
    Restored   : Boolean := False;
@@ -111,6 +114,23 @@ procedure Restore.Install_Driver is
          Rose.Console_IO.Put_Line
            ("restore: this boot set can't restore hd0's checkpoint, so "
             & "hd0 is unchanged");
+         Restore.Start.Exit_Restore;
+      end if;
+
+      --  The processes of a checkpoint from before member sets bind
+      --  only by position, which this set's servers and kernel don't
+      --  answer (ADR 0075, #2206): none of their calls would reach
+      --  them, exec's Update among them, and the system would boot the
+      --  new set unable to work (#2499). Only an install moves such a
+      --  disk to this set.
+
+      if Restore.Checkpoints.Saved_Table_Version
+        < Rose.Checkpoints.Member_Kernel_Table_Version
+      then
+         Rose.Console_IO.Put_Line
+           ("restore: hd0's checkpoint is from before member sets "
+            & "(ADR 0075), so its processes can't call this set's "
+            & "servers; hd0 is unchanged.  Install Rose instead");
          Restore.Start.Exit_Restore;
       end if;
 
