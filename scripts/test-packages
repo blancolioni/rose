@@ -1319,6 +1319,91 @@ def test_release_signing():
     check(result.returncode != 0 and "no " in result.stderr,
           "and a missing one")
 
+    # A package that holds packages in its library, as the test install's
+    # does (#2336): sign-packages signs again those that the package's own
+    # key signed, and changes their hashes in its manifest, and leaves one
+    # that another key signed, one that doesn't match its manifest and the
+    # other files as they are. Nothing in the archive moves.
+    nest = os.path.join(WORK, "nest")
+    os.makedirs(nest)
+    os.makedirs(os.path.join(nest, "theirs"))
+    theirs = os.path.join(nest, "theirs", "rose-test-tools-1.2.0.zip")
+    made_theirs = make(theirs, os.path.join(keys, "other.key"))
+    readme = os.path.join(WORK, "files", "lib", "docs", "readme.txt")
+
+    def make_outer(output, ours):
+        return run(os.path.join(HERE, "make-package"), output,
+                   "--package", "Rose.Test_Nest", "--version", "1.0.0",
+                   *DESCRIBE, "--key", test_key, "--target", "i686",
+                   "--file", "ours.zip=" + ours,
+                   "--file", "theirs.zip=" + theirs,
+                   "--file", "changed.zip=" + changed,
+                   "--file", "notes.txt=" + readme,
+                   "--store", "library/*.zip")
+
+    outer = os.path.join(nest, "rose-test-nest-1.0.0.zip")
+    result = make_outer(outer, built)
+    check(made_theirs.returncode == 0 and result.returncode == 0,
+          "a package that holds packages"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    if made_theirs.returncode == 0 and result.returncode == 0:
+        nested_dir = os.path.join(WORK, "signed-nested")
+        signed_outer = os.path.join(nested_dir, os.path.basename(outer))
+        result = run(sign, "--key", release_key, "--output", nested_dir,
+                     outer)
+        check(result.returncode == 0
+              and "library/ours.zip signed again" in result.stdout
+              and "theirs.zip signed again" not in result.stdout
+              and "changed.zip signed again" not in result.stdout,
+              "sign-packages signs again the package that the test key "
+              "signed in a package's library"
+              + ("" if result.returncode == 0 else ": " + result.stdout))
+        if result.returncode == 0:
+            check(problems_of(signed_outer, [release]) == [],
+                  "the package checks with the release key")
+            with zipfile.ZipFile(signed_outer) as a, \
+                    zipfile.ZipFile(outer) as b:
+                ours = io.BytesIO(a.read("library/ours.zip"))
+                check(pf.check_package(ours, [release])[0] == [],
+                      "and so does the package that it holds")
+                check(all(a.read(n) == b.read(n)
+                          for n in ("library/theirs.zip",
+                                    "library/changed.zip",
+                                    "library/notes.txt")),
+                      "and the others are as they were")
+                check(a.read("manifest") != b.read("manifest"),
+                      "and the manifest has the new hash")
+            with open(outer, "rb") as f:
+                before = f.read()
+            with open(signed_outer, "rb") as f:
+                after = f.read()
+            check(len(before) == len(after),
+                  "and nothing in the archive moved")
+
+            taken = os.path.join(WORK, "taken-nested.zip")
+            result = run(rp, "take", "--signed", nested_dir, "--key",
+                         release_public, outer + "=" + taken)
+            check(result.returncode == 0 and os.path.isfile(taken),
+                  "release-packages take takes the package, with the "
+                  "package that it holds signed again"
+                  + ("" if result.returncode == 0 else ": "
+                     + result.stderr))
+            os.makedirs(os.path.join(nest, "later"))
+            later = os.path.join(nest, "later",
+                                 "rose-test-tools-1.2.1.zip")
+            other_outer_dir = os.path.join(WORK, "nest-other")
+            os.makedirs(other_outer_dir)
+            other_outer = os.path.join(other_outer_dir,
+                                       os.path.basename(outer))
+            made = (make(later, test_key, version="1.2.1").returncode == 0
+                    and make_outer(other_outer, later).returncode == 0)
+            result = run(rp, "take", "--signed", nested_dir, "--key",
+                         release_public, other_outer + "=" + taken)
+            check(made and result.returncode != 0
+                  and "isn't the package" in result.stderr,
+                  "and refuses it for a build whose package holds "
+                  "another package")
+
     if os.path.isfile(CHECKER):
         result = checker("check", signed, release_public)
         check(result.returncode == 0 and result.stdout == "ok\n",

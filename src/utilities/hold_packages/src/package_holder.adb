@@ -24,7 +24,7 @@ package body Package_Holder is
    Qualified    : constant String := "rose.core.package_test.package-echo";
    Link_Path    : constant String := "rose/core/package-test/1";
    Archive_Name : constant String := "rose-core-package-test-1-1.0.0.zip";
-   Tests_Path   : constant String := "rose/core/tests";
+   Tests_Path   : constant String := "rose/core/tests/1";
    Made_Name    : constant String := "rose-core-package-test-1.0.0.zip";
    --  The test package, as scripts/make-test-packages makes it, the
    --  names that the packages server gives it, and where the library
@@ -84,7 +84,8 @@ package body Package_Holder is
 
    function Reinstalled return Boolean;
    --  Install the test package again, from the library's
-   --  rose/core/tests, so that test-boot finds it installed, and petal
+   --  rose/core/tests/1, the test install's package (#2336), so that
+   --  test-boot finds it installed, and petal
    --  binding its command's roles to the package's directories (#2078).
 
    procedure Report (Failure : String);

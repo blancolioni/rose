@@ -21,13 +21,13 @@ copy hello.txt http://10.0.2.100/upload/
 echo == url-put-refused
 copy hello.txt http://10.0.2.100/forbidden/notes.txt
 echo == https-good
-with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://good.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/1/tls-fixture-ca.pem https://good.test/hello.txt
 echo == https-expired
-with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://expired.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/1/tls-fixture-ca.pem https://expired.test/hello.txt
 echo == https-wrong-host
-with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://wrong.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/1/tls-fixture-ca.pem https://wrong.test/hello.txt
 echo == https-unknown-issuer
-with resolver-service=fixed_resolver https_get //library/rose/core/tests/tls-fixture-ca.pem https://unknown.test/hello.txt
+with resolver-service=fixed_resolver https_get //library/rose/core/tests/1/tls-fixture-ca.pem https://unknown.test/hello.txt
 echo == florist-source-good
 sudo packages florist install -y fixture:package_source_test@1.0.0
 sudo packages florist list
@@ -74,7 +74,7 @@ sudo packages florist list
 sudo packages florist update -y
 sudo packages florist unhold package_source_test@1
 echo == florist-update-withdrawn
-sudo packages florist install -y --archive //library/rose/core/tests/rose-core-package-source-test-2.1.0.zip
+sudo packages florist install -y --archive //library/rose/core/tests/1/rose-core-package-source-test-2.1.0.zip
 sudo packages florist update -y package_source_test
 sudo packages florist remove package_source_test@1
 echo == florist-hold-needs
@@ -99,7 +99,7 @@ sudo packages florist search
 echo == florist-source-remove
 sudo packages florist remove package_source_test
 echo == serve-start
-sudo network serve //library/rose/core/tests/serve &site
+sudo network serve //library/rose/core/tests/1/serve &site
 ping -c 2 127.0.0.1
 echo == serve-file
 copy http://127.0.0.1/served.txt .

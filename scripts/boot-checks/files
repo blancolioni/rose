@@ -6,7 +6,7 @@ copy //system/version .
 cat version
 copy version-copy //system
 echo == retype
-copy //library/rose/core/tests/sample.zip sample.zip
+copy //library/rose/core/tests/1/sample.zip sample.zip
 kind sample.zip
 retype sample.zip Archives.Zip_Archive
 kind sample.zip
@@ -20,7 +20,7 @@ retype sample.zip text.lines
 kind sample.zip
 remove sample.zip
 echo == zip-tree
-copy //library/rose/core/tests/sample.zip tree.zip
+copy //library/rose/core/tests/1/sample.zip tree.zip
 retype tree.zip Archives.Zip_Archive
 list tree.zip
 cat tree.zip/hello.txt
@@ -116,20 +116,20 @@ with standard-output=fixed_random random_test
 with create-endpoint=fixed_random fixed_random
 with clock-admin-service=fixed_random set_date 2026-12-03T12:00:00Z
 echo == zip-view
-list //library/rose/core/tests/sample.zip;archives.zip_archive
-cat //library/rose/core/tests/sample.zip;Archives.Zip_Archive/hello.txt
-cd //library/rose/core/tests/sample.zip;ARCHIVES.ZIP_ARCHIVE/docs
+list //library/rose/core/tests/1/sample.zip;archives.zip_archive
+cat //library/rose/core/tests/1/sample.zip;Archives.Zip_Archive/hello.txt
+cd //library/rose/core/tests/1/sample.zip;ARCHIVES.ZIP_ARCHIVE/docs
 pwd
 cat readme.txt
 cd ..
 pwd
 cd
-cat //library/rose/core/tests/sample.zip;No.Such_Kind/hello.txt
-cd //library/rose/core/tests/sample.zip;Text.Lines
-cd //library/rose/core/tests/no-such.zip;Archives.Zip_Archive
-cd //library/rose/core/tests/sample.zip/docs
-cd //library/rose/core/tests/boot-checks/pipelines/x
-copy //library/rose/core/tests/sample.zip view.zip
+cat //library/rose/core/tests/1/sample.zip;No.Such_Kind/hello.txt
+cd //library/rose/core/tests/1/sample.zip;Text.Lines
+cd //library/rose/core/tests/1/no-such.zip;Archives.Zip_Archive
+cd //library/rose/core/tests/1/sample.zip/docs
+cd //library/rose/core/tests/1/boot-checks/pipelines/x
+copy //library/rose/core/tests/1/sample.zip view.zip
 kind view.zip
 list view.zip;Archives.Zip_Archive/docs
 echo no > view.zip;Archives.Zip_Archive/new.txt
@@ -141,7 +141,7 @@ remove view-dir/view.zip
 rmdir view-dir
 remove view.zip
 echo == tail
-tail -n 2 //library/rose/core/tests/boot-checks/pipelines
+tail -n 2 //library/rose/core/tests/1/boot-checks/pipelines
 echo == text-files
 text_file_test tft
 text_file_test -f tft

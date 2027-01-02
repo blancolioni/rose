@@ -1,4 +1,4 @@
-with "../../../projects/sdk.gpr";
+with "../../../../projects/sdk.gpr";
 
 project State_Test is
 

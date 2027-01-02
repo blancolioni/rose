@@ -84,13 +84,13 @@ package body Init.Library is
 
    Max_Directories : constant := 64;
    --  The library and the directories below it. Each is a process. A
-   --  test install has 36: the library itself; the group directories
+   --  test install has 26: the library itself; the group directories
    --  rose, language, ui and time (ADR 0077, section 9); eight for the
    --  display's settings and trellis's scripts; five for Leander's
-   --  modules; eight for rose/core/tests; three for Raven's Scheme
-   --  libraries; two for rose/core, with the system's zone setting
-   --  (#2161); two for the samples; and one each for rose/core/demos,
-   --  stories and ui/html.
+   --  modules; three for Raven's Scheme libraries; two for rose/core,
+   --  with the system's zone setting (#2161); and one each for
+   --  rose/core/demos, stories and ui/html. The tests' files and the
+   --  samples are the package Rose.Core.Tests (#2336).
    --  Once these trees are installed as packages, whose libraries the
    --  packages server links in from their archives, init launches only
    --  the library, and the table goes (#1504).

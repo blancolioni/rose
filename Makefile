@@ -20,7 +20,7 @@ PROJDRIVERS=projects/drivers_$(ARCH).gpr
 DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock random caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net e1000 net dns ntp http zones packages observe usb usb-hid serial-input usb-storage media block_probe usb-uhci mmio_probe
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
-LIBRARY=stories/zork1.z3 samples/files.list display/README \
+LIBRARY=stories/zork1.z3 display/README \
     display/settings/background/colour \
     display/settings/background/placement \
     display/settings/layouts \
@@ -33,13 +33,15 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
     display/settings/toolbar/edge \
     display/settings/toolbar/height \
     display/settings/sign-in/width \
-    display/settings/sign-in/height \
-    $(wildcard samples/hac/*.ad[sb])
+    display/settings/sign-in/height
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
 # converted to QOI (ADR 0051, sections 3 and 4).
-# The state test's files are in its package's directory, rose/core/tests
-# (ADR 0060), copied from the test's source directory.
+# The files of the package Rose.Core.Tests (#2336) are made below
+# build/library-generated/rose/core/tests, at their paths in its
+# library, and go in its archive, not in the library: TESTS_GENERATED
+# below. The state test's files are the package's own (ADR 0060),
+# copied from src/packages/rose-core-tests/library.
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
 # The files of petal lines that test-boot runs with petal's run (#1642),
 # and the Haskell program it runs with leander, in
@@ -83,16 +85,7 @@ TRELLIS_MODULES=Trellis/Host.hs Trellis.hs
 TRELLIS_IMAGES=$(TRELLIS_MODULES:.hs=.skix)
 TRELLIS_HOST_BINDING_DIR=build/trellis-host
 LIBRARY_GENERATED=display/settings/background/image \
-    $(addprefix rose/core/tests/,$(STATE_TEST_LIBRARY)) \
-    $(addprefix rose/core/tests/boot-checks/,$(BOOT_CHECKS)) \
-    rose/core/tests/sample.zip \
-    rose/core/tests/contract.zip \
-    rose/core/tests/tls-fixture-ca.pem \
-    $(addprefix rose/core/tests/,$(PACKAGE_TESTS)) \
-    $(addprefix rose/core/tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language/raven/,$(RAVEN_LIBRARY)) \
-    rose/core/tests/raven/test-suite.scm \
-    rose/core/tests/leander/RunTests.hs \
     $(addprefix language/leander/modules/,$(LEANDER_MODULES)) \
     $(addprefix language/leander/modules/,$(LEANDER_IMAGES)) \
     $(addprefix language/leander/modules/,$(TRELLIS_MODULES)) \
@@ -106,6 +99,18 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose/core/roots.pem \
     time/zones
 GENERATED_LIBRARY_DIR=build/library-generated
+# The files of the package Rose.Core.Tests (#2336), which a test install
+# has in //library/rose/core/tests/1: those that the build makes, below
+# GENERATED_LIBRARY_DIR/rose/core/tests, and the samples, from the
+# tree. tests-package puts them in the package's archive, at the same
+# paths in its library.
+TESTS_GENERATED=$(STATE_TEST_LIBRARY) \
+    $(addprefix boot-checks/,$(BOOT_CHECKS)) \
+    sample.zip contract.zip tls-fixture-ca.pem \
+    $(PACKAGE_TESTS) \
+    $(addprefix serve/,$(SERVE_TEST_SITE)) \
+    raven/test-suite.scm leander/RunTests.hs
+TESTS_SAMPLES=samples/files.list $(wildcard samples/hac/*.ad[sb])
 # The tz database (ADR 0079, section 2; #2155): the source release that
 # the build fetches from IANA, checked against its SHA-512, which was
 # taken from the release whose PGP signature by the tz maintainer
@@ -196,6 +201,13 @@ DELVE_PACKAGE=build/packages/$(ARCH)/game-delve-$(DELVE_VERSION).zip
 KILO_DIR=src/packages/editor-kilo
 KILO_VERSION := $(call package_version,$(KILO_DIR)/editor-kilo.idl)
 KILO_PACKAGE=build/packages/$(ARCH)/editor-kilo-$(KILO_VERSION).zip
+# The test install's package, Rose.Core.Tests (#2336): its files, with
+# the command state_test. The install media carries it, and the install
+# list installs it test_only. It isn't one of MEDIA_PACKAGES, which
+# the nightly build publishes: it is for the boot test alone.
+TESTS_DIR=src/packages/rose-core-tests
+TESTS_VERSION := $(call package_version,$(TESTS_DIR)/rose-core-tests.idl)
+TESTS_PACKAGE=build/packages/$(ARCH)/rose-core-tests-$(TESTS_VERSION).zip
 # Where a command of a package is put, stripped, for its archive: never
 # in build/ARCH/install, so that it reaches a system only in its package.
 PACKAGED_DIR=build/$(ARCH)/packaged
@@ -214,14 +226,22 @@ MEDIA_PACKAGES=game-delve=$(DELVE_PACKAGE) \
     editor-kilo=$(KILO_PACKAGE)
 MEDIA_PACKAGE_TARGETS=delve-package kilo-package
 MEDIA_PACKAGE_NAMES=$(foreach p,$(MEDIA_PACKAGES),$(firstword $(subst =, ,$(p))))
+# What install-packages puts on the media: MEDIA_PACKAGES, and the test
+# install's package (#2336).
+INSTALL_PACKAGES=$(MEDIA_PACKAGES) rose-core-tests=$(TESTS_PACKAGE)
+INSTALL_PACKAGE_TARGETS=$(MEDIA_PACKAGE_TARGETS) tests-package
+INSTALL_PACKAGE_NAMES=$(MEDIA_PACKAGE_NAMES) rose-core-tests
 # A release build (ADR 0077, section 7; #2242): make RELEASE=yes. Its
 # packages server trusts only the release keys in keys/, so every package
 # that its ISO installs has to be signed by the release key, which never
 # comes to a build machine. RELEASE_SIGNED_ARCHIVES are those packages: the
-# install media's, and the test packages that the self tests install or
-# refuse for a reason other than their key. (package-test-other-key stays
-# signed by a key nobody trusts, and package-test-changed, which doesn't
-# match its manifest, can't be signed again: both are still refused.)
+# install media's, with the test install's. The test packages that the
+# self tests install are archives in the test install's package (#2336):
+# sign-packages signs again each of them that the build's test key
+# signed, and then the package that holds them. (package-test-other-key
+# stays signed by a key nobody trusts, and package-test-changed, which
+# doesn't match its manifest, can't be signed again: both are still
+# refused.)
 # packages-for-signing collects them in FOR_SIGNING; the maintainer signs
 # them with scripts/sign-packages into RELEASE_PACKAGES; and the release
 # build checks them and puts them on the ISO in place of its own.
@@ -254,15 +274,7 @@ FLORIST_SOURCES_KEY=$(PACKAGE_TEST_KEY).key
 endif
 FOR_SIGNING=build/packages-for-signing/$(ARCH)
 RELEASE_PACKAGES=build/release-packages/$(ARCH)
-RELEASE_SIGNED_TESTS=rose-core-package-test-1.0.0.zip \
-    package-test-other-target.zip rose-core-package-needs-test-1.0.0.zip \
-    rose-core-package-missing-test-1.0.0.zip \
-    rose-core-package-test-1.1.0.zip \
-    rose-core-package-needs-later-test-1.0.0.zip \
-    rose-core-package-test-2.0.0.zip \
-    package-test-case.zip package-test-dotted.zip package-test-short.zip
-RELEASE_SIGNED_ARCHIVES=$(foreach p,$(MEDIA_PACKAGES),$(lastword $(subst =, ,$(p)))) \
-    $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(RELEASE_SIGNED_TESTS))
+RELEASE_SIGNED_ARCHIVES=$(foreach p,$(INSTALL_PACKAGES),$(lastword $(subst =, ,$(p))))
 RELEASE_TAKE=python3 ./scripts/release-packages take \
     --signed $(RELEASE_PACKAGES) $(addprefix --key ,$(RELEASE_KEYS))
 # The command of the test package, which is built for it alone, and never
@@ -334,6 +346,7 @@ all:
     install-packages \
     delve-package \
     kilo-package \
+    tests-package \
     user-library \
     leander-library \
     leander-package \
@@ -476,7 +489,7 @@ check-install-list: florist-sources
 	python3 ./scripts/check-install-list $(GENERATED_INSTALL_LIST) \
 	    $(INSTALL_FLAGS) "$(DRIVERS)" "$(UTILITIES)" \
 	    "$(LIBRARY) $(LIBRARY_GENERATED) $$(cut -d' ' -f1 $(FLORIST_SOURCES_FILES))" \
-	    "$(MEDIA_PACKAGE_NAMES)"
+	    "$(INSTALL_PACKAGE_NAMES)"
 
 install-list: $(INSTALL_DIR)/list
 
@@ -1069,10 +1082,6 @@ library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED)) \
 	    cp $(GENERATED_LIBRARY_DIR)/$$f $(INSTALL_DIR)/library/$$f \
 	        || exit 1; \
 	done
-ifeq ($(RELEASE),yes)
-	$(RELEASE_TAKE) $(foreach t,$(RELEASE_SIGNED_TESTS),\
-	    $(GENERATED_LIBRARY_DIR)/rose/core/tests/$(t)=$(INSTALL_DIR)/library/rose/core/tests/$(t))
-endif
 
 # The display's default image (ADR 0051, section 4): the same rose as the
 # boot menu's.
@@ -1081,7 +1090,7 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 	mkdir -p $(dir $@)
 	python3 ./scripts/png-to-qoi.py $< $@
 
-$(GENERATED_LIBRARY_DIR)/rose/core/tests/%: src/utilities/state_test/library/%
+$(GENERATED_LIBRARY_DIR)/rose/core/tests/%: $(TESTS_DIR)/library/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
@@ -1234,15 +1243,15 @@ leander-package: leander library $(PACKAGE_TEST_KEY).key
 
 # The packages that the install media carries (#2079), in
 # build/ARCH/install/packages, which is made again each time, so that a
-# package taken out of MEDIA_PACKAGES isn't left there.
-install-packages: $(MEDIA_PACKAGE_TARGETS)
+# package taken out of INSTALL_PACKAGES isn't left there.
+install-packages: $(INSTALL_PACKAGE_TARGETS)
 	rm -rf $(INSTALL_DIR)/packages
 	mkdir -p $(INSTALL_DIR)/packages
-	for p in $(MEDIA_PACKAGES); do \
+	for p in $(INSTALL_PACKAGES); do \
 	    cp $${p#*=} $(INSTALL_DIR)/packages/$${p%%=*}.zip || exit 1; \
 	done
 ifeq ($(RELEASE),yes)
-	$(RELEASE_TAKE) $(foreach p,$(MEDIA_PACKAGES),\
+	$(RELEASE_TAKE) $(foreach p,$(INSTALL_PACKAGES),\
 	    $(lastword $(subst =, ,$(p)))=$(INSTALL_DIR)/packages/$(firstword $(subst =, ,$(p))).zip)
 endif
 
@@ -1258,8 +1267,7 @@ endif
 # The first step of a release build (#2242): the packages that the
 # release key has to sign, built and collected in FOR_SIGNING, for the
 # maintainer to sign on the machine that holds the key.
-packages-for-signing: check-release $(MEDIA_PACKAGE_TARGETS) \
-    $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(RELEASE_SIGNED_TESTS))
+packages-for-signing: check-release $(INSTALL_PACKAGE_TARGETS)
 	python3 ./scripts/release-packages collect --output $(FOR_SIGNING) \
 	    $(RELEASE_SIGNED_ARCHIVES)
 
@@ -1287,6 +1295,27 @@ kilo-package: kilo $(PACKAGE_TEST_KEY).key
 	    --command kilo=$(PACKAGED_DIR)/kilo
 	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
 	    $(KILO_PACKAGE)
+
+# The test install's package (#2336): state_test, and the files of
+# TESTS_GENERATED and TESTS_SAMPLES in its library. The archives among
+# them are stored, not deflated again.
+tests-package: state_test $(PACKAGE_TEST_KEY).key \
+    $(addprefix $(GENERATED_LIBRARY_DIR)/rose/core/tests/,$(TESTS_GENERATED)) \
+    $(TESTS_SAMPLES)
+	test -n "$(TESTS_VERSION)" || { \
+	    echo "tests-package: $(TESTS_DIR)/rose-core-tests.idl has no" \
+	        "Version"; exit 1; }
+	python3 ./scripts/make-package $(TESTS_PACKAGE) \
+	    --package Rose.Core.Tests --version $(TESTS_VERSION) \
+	    $(call package_description,$(TESTS_DIR)/rose-core-tests.idl) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) $(PREVIOUS_RELEASE) \
+	    --command state_test=$(PACKAGED_DIR)/state_test \
+	    $(foreach f,$(TESTS_GENERATED),\
+	        --file $(f)=$(GENERATED_LIBRARY_DIR)/rose/core/tests/$(f)) \
+	    $(foreach f,$(TESTS_SAMPLES),--file $(f)=$(f)) \
+	    --store 'library/*.zip'
+	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
+	    $(TESTS_PACKAGE)
 
 $(PACKAGE_TEST_KEY).key:
 	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)

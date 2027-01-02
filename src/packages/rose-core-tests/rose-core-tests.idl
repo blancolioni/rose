@@ -1,0 +1,20 @@
+--  The test install's files and the commands that the boot test runs
+--  with them (#2336): a package that the install media installs from its
+--  archive, test_only, so that only a test install has it. Its library,
+--  //library/rose/core/tests/1, has the boot checks, the test packages,
+--  the samples and the rest; state_test is its command, and its
+--  qualified name is rose.core.tests.state_test. The package keeps its
+--  IDL here, in its own directory, with its command, rather than in
+--  interfaces/, so that the user library never generates it. Its
+--  version is the package's, which the Makefile's tests-package reads
+--  from here, so that petal, which reads a command's package and version
+--  from its metadata, finds its major. The other aspects come from
+--  Rose.Core.
+
+package Rose.Core.Tests
+  with Title    => "Rose tests",
+       Version  => "1.0.0",
+       Summary  => "The files and commands of a test install's boot test",
+       Keywords => "tests, boot"
+is
+end Rose.Core.Tests;

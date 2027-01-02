@@ -810,7 +810,7 @@ if [ "$NETWORK_CARD" != none ]; then
 fi
 
 # The checks that don't test the keyboard are not typed (#1642). They
-# are files of petal lines in //library/rose/core/tests/boot-checks
+# are files of petal lines in //library/rose/core/tests/1/boot-checks
 # (scripts/boot-checks), which petal's run runs as if they had been
 # typed, without echoing them. Each section of a file starts with a line
 # "== NAME", which echo writes, and the file all ends with "== end". One
@@ -824,7 +824,7 @@ run_checks () {
     # run_checks FILE: send the one line that runs boot-checks/FILE, and
     # count CONSOLE's lines for check_section
     checks_mark=$(console_mark)
-    send_line "run //library/rose/core/tests/boot-checks/$1"
+    send_line "run //library/rose/core/tests/1/boot-checks/$1"
 }
 
 check_section () {
@@ -962,7 +962,7 @@ in_section "^stories$" \
 check_section record-file-kinds 60
 in_section "^text-test.txt: ordinary file$" \
     || { show_section; fail "cat > FILE did not make an ordinary file"; }
-in_section "^samples: directory$" \
+in_section "^rose: directory$" \
     || { show_section; fail "kind did not name a directory"; }
 in_section "there is no entry 'no-such-entry'" \
     || { show_section; fail "kind did not refuse a missing entry"; }
@@ -995,7 +995,7 @@ in_section "^stories$" \
 # one's standard input, through a pipe, and petal waits for all of them.
 # cat reads the text that the first cat writes; sort reads the records
 # that list writes, and they reach the console through petal's text
-# adapter, as a table. Descending, stories comes before samples, which
+# adapter, as a table. Descending, stories comes before rose, which
 # list doesn't do by itself.
 echo "Running pipelines"
 check_section pipe-text 120
@@ -1006,7 +1006,7 @@ show_section | head -4
 rows=$(show_section | grep -n \
     -e '^name  *kind  *size  *modified$' \
     -e '^stories  *directory ' \
-    -e '^samples  *directory ' \
+    -e '^rose  *directory ' \
     | cut -d: -f1 | tr '\n' ' ')
 set -- $rows
 [ $# -eq 3 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
@@ -1060,7 +1060,7 @@ in_section "^petal: " \
 check_section since-file-pipe 60
 rows=$(show_section | grep -n \
     -e '^stories  *directory ' \
-    -e '^samples  *directory ' \
+    -e '^rose  *directory ' \
     | cut -d: -f1 | tr '\n' ' ')
 set -- $rows
 [ $# -eq 2 ] && [ "$1" -lt "$2" ] \
@@ -1122,7 +1122,7 @@ echo "Timing commands"
 check_section time 60
 in_section "^Rose Version " \
     || { show_section; fail "time cat //system/version did not run cat"; }
-in_section "^samples  *directory" \
+in_section "^rose  *directory" \
     || { show_section; fail "time did not run a pipeline"; }
 show_section | grep "^took "
 # The last four digits of each, the microseconds within 10 ms, without
@@ -1174,7 +1174,7 @@ in_section "^petal, launching: " \
     || { show_section; fail "profile did not show petal's launching"; }
 in_section "^  processes\.launch\.launch_command.*: " \
     || { show_section; fail "profile did not show the launch under petal"; }
-in_section "^samples  *directory" \
+in_section "^rose  *directory" \
     || { show_section; fail "profile did not run a pipeline"; }
 in_section "^1 list: " \
     || { show_section; fail "profile did not write a root for list"; }
@@ -1955,8 +1955,8 @@ in_section "^hello, world$" \
     || { show_section; fail "cat did not read a file in a view"; }
 in_section "^This archive is a directory as well as a file.$" \
     || { show_section; fail "cat did not read a file in the current directory in a view"; }
-in_section "^//library/rose/core/tests/sample.zip;Archives.Zip_Archive/docs$" \
-    && in_section "^//library/rose/core/tests/sample.zip;Archives.Zip_Archive$" \
+in_section "^//library/rose/core/tests/1/sample.zip;Archives.Zip_Archive/docs$" \
+    && in_section "^//library/rose/core/tests/1/sample.zip;Archives.Zip_Archive$" \
     || { show_section; fail "cd did not go into and out of a view"; }
 in_section "petal knows no kind 'No.Such_Kind'" \
     || { show_section; fail "a view of an unknown kind was not refused"; }
@@ -2089,7 +2089,8 @@ in_section "^directories test passed" \
     || { show_section; fail "directories_test failed"; }
 
 # //state and //cache (ADR 0060, #1488). state_test's package has files in
-# library/rose/core/tests. The first run reads them through //state,
+# library/rose/core/tests/1 (#2336). The first run reads them through
+# //state,
 # overrides and restores them, and fills //cache; the second, a separate
 # process, reads the cache back, deletes it and finds it made again.
 echo "Package state over the library"
@@ -2113,7 +2114,7 @@ in_section "^                         (read as //state, with //cache)$" \
     || { show_section; fail "--help did not say Package_State is //state"; }
 in_section "^  Files.Package_Library  //library/rose/core/tests  (read as //state)$" \
     || { show_section; fail "--help did not list Package_Library"; }
-in_section "^  Core.Tests_Library     //library/rose/core/tests$" \
+in_section "^  Core.Tests_Library     //library/rose/core/tests/1$" \
     || { show_section; fail "--help did not list the library role"; }
 in_section "^  Files.Current_Writable_Directory  the current directory, writable$" \
     || { show_section; fail "--help did not list the current directory"; }
@@ -2134,14 +2135,16 @@ in_section "^petal: " \
     && fail "petal reported an error reading Raven's libraries"
 
 # HAC (#1332) compiles and runs the Ada programs in
-# //library/samples/hac. With -d, hac uses the library directory, which
-# it can only read: greet.adb withs Greetings, which hac finds beside it,
+# //library/rose/core/tests/1/samples/hac. With -d, hac uses the library
+# directory, which it can only read: greet.adb withs Greetings, which
+# hac finds beside it,
 # and round_trip.adb can't write its file there, so it ends with the
 # exception, which hac reports. Copied to the home directory,
 # round_trip.adb writes the file and reads it back. hac's Directory is
 # Directory, Fixed_Directory or Writable_Directory, and petal passes the
-# widest view it holds (#1453): //library fixed, and home writable,
-# which hac says with -v 1. pause.adb delays, which waits on hac's timer
+# widest view it holds (#1453): the samples read-only, since they are in
+# a package's library, which packages links in read-only (#2336), and
+# home writable, which hac says with -v 1. pause.adb delays, which waits on hac's timer
 # role (#363).
 echo "Running Ada programs with hac"
 check_section hac 420
@@ -2149,8 +2152,8 @@ in_section "^Hello, Rose, from HAC on Rose" \
     || { show_section; fail "hac did not run greet.adb"; }
 in_section "round_trip.adb raised" \
     || { show_section; fail "hac wrote in //library"; }
-in_section "^HAC: the program's directory is fixed" \
-    || { show_section; fail "petal did not give hac //library fixed"; }
+in_section "^HAC: the program's directory is read-only" \
+    || { show_section; fail "petal did not give hac the samples read-only"; }
 in_section "^HAC: the program's directory is writable" \
     || { show_section; fail "petal did not give hac home writable"; }
 in_section "^read back: written by HAC" \
@@ -2668,7 +2671,7 @@ fi
 # line editor as keys when that turns line editing off (#1576).
 echo "Typing ahead while a command runs"
 mark=$(console_mark)
-type_text "sort size //library/samples/files.list
+type_text "sort size //library/rose/core/tests/1/samples/files.list
 echo typed ahead
 ech"
 sleep 1
@@ -2744,7 +2747,7 @@ wait_for_console "^after keytest" 60 "$mark" \
 # it has no glyph for.
 echo "Writing UTF-8 to the console"
 mark=$(console_mark)
-send_line "cat //library/rose/core/tests/boot-checks/utf8"
+send_line "cat //library/rose/core/tests/1/boot-checks/utf8"
 wait_for_console "^utf8: " 30 "$mark" \
     || { console_since "$mark" | tail; fail "cat of the UTF-8 file did not finish"; }
 console_since "$mark" | grep -q "^utf8: é € ł Ω" \
